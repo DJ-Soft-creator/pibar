@@ -585,7 +585,9 @@ const de = {
   "The server refuses the connection: is the model server running, and are address and port right?":
     "Der Server lehnt die Verbindung ab: Läuft der Modellserver, stimmen Adresse und Port?",
   "Pi's error output": "Fehlerausgabe von Pi",
-  "optional, e.g. Release 1.5": "optional, z. B. Release 1.5",
+  "optional, e.g. Release 1.5 – empty: date & time": "optional, z. B. Release 1.5 – leer: Datum & Uhrzeit",
+  Manual: "Manuell",
+  "Date & time": "Datum & Uhrzeit",
   "Choose folder": "Ordner auswählen",
   Archive: "Archiv",
   "Remember as default folder for {host}": "Als Standardordner für {host} merken",

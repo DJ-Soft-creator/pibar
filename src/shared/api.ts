@@ -378,6 +378,8 @@ export interface AppConfig {
     sessionColorLabels?: Record<string, string>;
     /** Quick start presets at the top of the new-session dialog: up to 4, each with its own folder */
     sessionPresets?: SessionPreset[];
+    /** How the "New session" dialog names a session: own name (default) or date and time (src/shared/sessionNames.ts) */
+    sessionNaming?: "manual" | "timestamp";
     /** Text size of the whole window as a factor (1 = 100 %), see src/main/layout.ts */
     fontScale?: number;
   };

@@ -26,6 +26,7 @@ import { icon, IconName } from "../shared/icons";
 import { cleanTitle, relTime, shortPath, splitScreenText, stripAnswerStyle } from "../shared/format";
 import { PLAN_TOOLS, stripPlanMode } from "../shared/planMode";
 import { presetForNewSession, splitModelKey } from "../shared/presets";
+import { newSessionName, timestampName, type SessionNaming } from "../shared/sessionNames";
 import { filterSet, passesFilter, type SessionFilterMode } from "../shared/listFilter";
 import { highlight, isSearching, matchesQuery, roleLabel } from "../shared/search";
 import {
@@ -1364,7 +1365,37 @@ export function newSessionDialog(
   const hosts = state.config.hosts;
   if (!hosts.length) return settingsDialog();
   const selHost = h("select", {}, ...hosts.map((x) => h("option", { value: x.id, selected: x.id === hostId }, x.name)));
-  const inName = h("input", { type: "text", placeholder: t("optional, e.g. Release 1.5") }) as HTMLInputElement;
+  const inName = h("input", { type: "text" }) as HTMLInputElement;
+  // Naming: own name, or date and time of the start (remembered for the next new session)
+  let naming: SessionNaming = state.config.ui.sessionNaming === "timestamp" ? "timestamp" : "manual";
+  let typedName = "";
+  const namingSwitch = h("div", { class: "seg" });
+  const renderNaming = () => {
+    const btn = (mode: SessionNaming, label: string) =>
+      h(
+        "button",
+        {
+          type: "button",
+          class: `seg-btn ${naming === mode ? "active" : ""}`,
+          onclick: () => {
+            if (naming === mode) return;
+            if (naming === "manual") typedName = inName.value;
+            naming = mode;
+            state.config.ui.sessionNaming = mode;
+            saveConfig();
+            renderNaming();
+            if (mode === "manual") inName.focus();
+          },
+        },
+        label,
+      );
+    namingSwitch.replaceChildren(btn("manual", t("Manual")), btn("timestamp", t("Date & time")));
+    const stamp = naming === "timestamp";
+    inName.disabled = stamp;
+    inName.value = stamp ? timestampName() : typedName;
+    inName.placeholder = stamp ? "" : t("optional, e.g. Release 1.5 – empty: date & time");
+  };
+  renderNaming();
   const inDir = h("input", { type: "text", placeholder: t("~/project") }) as HTMLInputElement;
   // from a project: folder and host are fixed, so the session really starts in the project's folder
   const locked = !!opts.locked && !!opts.dir?.trim();
@@ -1446,16 +1477,10 @@ export function newSessionDialog(
       host.defaultDir = dir;
       saveConfig();
     }
-    const name = inName.value.trim();
-    const tab = await openSession(
-      selHost.value,
-      null,
-      inDir.value.trim() || "~",
-      name || t("New session"),
-      opts.preset,
-    );
+    const name = newSessionName(naming, inName.value);
+    const tab = await openSession(selHost.value, null, inDir.value.trim() || "~", name, opts.preset);
     applyGroup(tab);
-    if (name && tab.alive) await nameNewSession(tab, name);
+    if (tab.alive) await nameNewSession(tab, name);
   };
   for (const i of [inName, inDir, selHost] as HTMLElement[])
     i.addEventListener("keydown", (e: KeyboardEvent) => {
@@ -1464,14 +1489,15 @@ export function newSessionDialog(
         go();
       }
     });
-  setTimeout(() => inName.focus(), 0);
+  setTimeout(() => (naming === "manual" ? inName : inDir).focus(), 0);
   const close = openModal(
     opts.title ?? t("New session"),
     h(
       "div",
       {},
       ...(locked ? [] : [quickStart]),
-      h("div", { class: "row" }, h("label", {}, t("Name")), inName),
+      h("div", { class: "row" }, h("label", {}, t("Name")), namingSwitch),
+      h("div", { class: "row" }, h("label", {}, ""), inName),
       h("div", { class: "row" }, h("label", {}, t("Host")), selHost),
       h("div", { class: "row" }, h("label", {}, t("Group")), groupSel),
       fixedPreset ? h("div", { class: "row" }, h("label", {}, t("Preset")), h("span", {}, fixedPreset.name)) : null,

@@ -201,6 +201,9 @@ pub struct UiPrefs {
     /// Quick start presets at the top of the new-session dialog: up to 4, each with its own folder
     #[serde(default)]
     pub session_presets: Vec<SessionPreset>,
+    /// How the new-session dialog names a session: "manual" (own name, default) or "timestamp" (date and time)
+    #[serde(default)]
+    pub session_naming: String,
     /// Text size of the whole window as a factor (1 = 100 %, see `FONT_SCALES` in src/main/layout.ts)
     #[serde(default = "one")]
     pub font_scale: f64,
@@ -301,6 +304,7 @@ impl Default for UiPrefs {
             session_by_host: HashMap::new(),
             color_profile: String::new(),
             session_presets: vec![],
+            session_naming: String::new(),
             font_scale: 1.0,
         }
     }

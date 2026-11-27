@@ -242,6 +242,7 @@ Alle Tasks: Datei `webapp/src/server/host/<modul>.ts`, Shell-Skripte wörtlich a
 ### E5 – Neue Session / fortsetzen
 - **Referenz:** `sessionTab.ts`, `src/main/folderPicker.ts`.
 - **Was:** Neue Session auf Host + Ordner (Ordnerauswahl via `list_dirs`), Projekt-Shortcut, alte Session fortsetzen, Lock-Dialog (B9).
+- **Name:** wie Desktop – Umschalter „Manuell“ / „Datum & Uhrzeit“ (`YYYY-MM-DD_hh-mm-ss`), leeres Feld = Datum & Uhrzeit; Logik aus `src/shared/sessionNames.ts` (`newSessionName`), Wahl merken (`ui.sessionNaming`), Name per `set_session_name` an Pi. Session bleibt danach umbenennbar.
 - **Fertig wenn:** Neue Session in der Webapp erscheint danach im Desktop – und umgekehrt.
 
 ### E6 – Modell & Presets
