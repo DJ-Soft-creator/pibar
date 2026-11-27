@@ -2,6 +2,7 @@
 // thinking, preset, planMode, chatMode, contextMode, temperature, name …), the shared settings of the admin
 // (app_config_get: presets, quick actions) and the chat settings of the user (default view, answer style, auto
 // scroll, background), saved with the user's own settings on the server.
+import type { SessionNaming } from "@shared/sessionNames";
 import type { ChatMode, ModelPreset, Project, QuickAction, SessionMeta } from "@shared/api";
 import { cleanQuickActions } from "@shared/quickActions";
 import { invoke } from "../bridge";
@@ -65,6 +66,8 @@ export interface ChatSettings {
   background?: boolean;
   /** Preset new sessions start with (id of a shared preset), "" = Pi's default */
   defaultPreset?: string;
+  /** How new sessions are named: own name (default) or date and time (src/shared/sessionNames.ts) */
+  sessionNaming?: SessionNaming;
 }
 
 export function chatSettings(): ChatSettings {

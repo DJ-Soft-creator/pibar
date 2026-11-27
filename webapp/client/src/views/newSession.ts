@@ -1,12 +1,14 @@
 // Start a new session (task E5): a sheet with the folder (default: the project's folder, else the given one, else the
 // host's default folder; a folder picker over list_dirs like src/main/folderPicker.ts, typing a path always works),
-// the preset it starts with (project preset, else the user's last choice) and an optional name. Then the chat opens;
+// the preset it starts with (project preset, else the user's last choice) and the name (own name or date and time,
+// src/shared/sessionNames.ts). Then the chat opens;
 // Pi creates the session file with the first message. Used by the session list ("+", projects) and the chat.
 import { api, type DirListing, type Project } from "@shared/api";
 import { errMsg, h, openModal } from "@shared/dom";
 import { shortModel, thinkingLabel } from "@shared/format";
 import { t } from "@shared/i18n";
 import { presetForNewSession } from "@shared/presets";
+import { newSessionName, timestampName, type SessionNaming } from "@shared/sessionNames";
 import { openChat, state, type ChatTarget } from "../state";
 import { button } from "../ui";
 import "./chat.css";
@@ -102,7 +104,36 @@ export function startNewSession(o: NewSessionOptions) {
     const host = state.hosts.find((x) => x.id === o.hostId);
     const folder = h("input", { type: "text", spellcheck: false, autocapitalize: "off", "aria-label": t("Folder") });
     folder.value = project?.dir || o.cwd || host?.defaultDir || "~";
-    const name = h("input", { type: "text", placeholder: t("optional"), "aria-label": t("Name") });
+    const name = h("input", { type: "text", "aria-label": t("Name") });
+    // Naming like the desktop: own name, or date and time of the start (remembered for the next new session)
+    let naming: SessionNaming = chatSettings().sessionNaming === "timestamp" ? "timestamp" : "manual";
+    let typed = "";
+    const namingSwitch = h("div", { class: "seg" });
+    const renderNaming = () => {
+      const btn = (mode: SessionNaming, label: string) =>
+        h(
+          "button",
+          {
+            type: "button",
+            class: naming === mode ? "on" : "",
+            "aria-pressed": naming === mode ? "true" : "false",
+            onclick: () => {
+              if (naming === mode) return;
+              if (naming === "manual") typed = name.value;
+              naming = mode;
+              void saveChatSettings({ sessionNaming: mode });
+              renderNaming();
+            },
+          },
+          label,
+        );
+      namingSwitch.replaceChildren(btn("manual", t("Manual")), btn("timestamp", t("Date & time")));
+      const stamp = naming === "timestamp";
+      name.disabled = stamp;
+      name.value = stamp ? timestampName() : typed;
+      name.placeholder = stamp ? "" : t("optional, e.g. Release 1.5 – empty: date & time");
+    };
+    renderNaming();
     let preset = presetForNewSession(shared.presets, project?.preset, chatSettings().defaultPreset)?.id ?? "";
     const presetBox = h("div", { class: "preset-grid" });
     const renderPresets = () => {
@@ -137,8 +168,9 @@ export function startNewSession(o: NewSessionOptions) {
     const start = () => {
       const cwd = folder.value.trim() || "~";
       close();
-      const target: ChatTarget = { hostId: o.hostId, hostName: o.hostName, path: null, cwd, title: name.value.trim() };
-      setStartOptions(target, { preset: preset || undefined, meta: name.value.trim() ? { name: name.value.trim() } : undefined });
+      const title = newSessionName(naming, name.value);
+      const target: ChatTarget = { hostId: o.hostId, hostName: o.hostName, path: null, cwd, title };
+      setStartOptions(target, { preset: preset || undefined, meta: { name: title } });
       // the last choice is the default of the next new session (a project's preset does not count as a choice)
       if (!project?.preset && preset !== (chatSettings().defaultPreset ?? "")) void saveChatSettings({ defaultPreset: preset });
       openChat(target);
@@ -165,7 +197,7 @@ export function startNewSession(o: NewSessionOptions) {
           ),
         ),
         shared.presets.length ? h("div", { class: "field" }, h("span", { class: "field-label" }, t("Preset")), presetBox) : null,
-        h("label", { class: "field" }, h("span", { class: "field-label" }, t("Name")), name),
+        h("div", { class: "field" }, h("span", { class: "field-label" }, t("Name")), namingSwitch, name),
       ),
       [button(t("Cancel"), () => close()), button(t("Start"), start, "primary")],
     );
