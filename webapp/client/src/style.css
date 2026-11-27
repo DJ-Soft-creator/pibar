@@ -68,8 +68,25 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
+html,
+body {
+  overscroll-behavior: none;
+}
+
+/* Glued to the visible viewport (src/viewport.ts): stays fully visible while the on-screen keyboard is open. */
 #app {
-  height: 100%;
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--vv-h, 100%);
+  transform: translateY(var(--vv-top, 0px));
+  overflow: hidden;
+}
+
+/* Keyboard open: tab bar would only eat space; its bottom safe area lies under the keyboard anyway. */
+.kb-open .tabbar {
+  display: none;
 }
 
 button,
@@ -484,7 +501,10 @@ code {
 
 .modal-backdrop {
   position: fixed;
-  inset: 0;
+  left: 0;
+  right: 0;
+  top: var(--vv-top, 0px);
+  height: var(--vv-h, 100%);
   background: rgba(0, 0, 0, 0.4);
   display: flex;
   align-items: flex-end;
@@ -619,6 +639,9 @@ code {
   min-height: 0;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
+  /* the chat scrolls itself to the end; the browser's own scroll anchoring would pull against it */
+  overflow-anchor: none;
+  overscroll-behavior: contain;
   padding: 12px calc(var(--safe-right) + 14px) 12px calc(var(--safe-left) + 14px);
 }
 

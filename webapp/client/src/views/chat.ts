@@ -43,6 +43,12 @@ export class ChatView {
   private waiting: PiEvent[] | null = [];
   private unlisten: (() => void)[] = [];
   private stick = true;
+  /** Finger on the chat right now (touch scrolling) */
+  private touching = false;
+  /** Last touch Y, to see the scroll direction while the finger moves */
+  private touchY = 0;
+  /** Time of the last scroll input by the user, incl. the momentum scroll after the finger lifts */
+  private userAt = 0;
   private questions: QuestionGroup[] = [];
   disposed = false;
 
@@ -71,6 +77,7 @@ export class ChatView {
       h("button", { class: "icon-btn", type: "button", "aria-label": t("Session options"), onclick: () => this.options() }, "⋯"),
     );
     this.scroller = h("div", { class: "chat-msgs", onscroll: () => this.onScroll() }, this.list.el);
+    this.wireTouch();
     this.activity = h("div", { class: "chat-status", hidden: true });
     this.questionBar = h("div", { class: "question-bar", hidden: true });
     this.undoBar = h("div", { class: "undo-bar", hidden: true });
@@ -342,14 +349,56 @@ export class ChatView {
     );
   }
 
-  private onScroll() {
+  /** The user is scrolling: finger down, or the momentum scroll after it (iOS) still running */
+  private userScrolling() {
+    return this.touching || performance.now() - this.userAt < 350;
+  }
+
+  private wireTouch() {
     const m = this.scroller;
-    this.stick = m.scrollHeight - m.scrollTop - m.clientHeight < 80;
+    const now = () => (this.userAt = performance.now());
+    m.addEventListener("touchstart", (e) => {
+      this.touching = true;
+      this.touchY = e.touches[0]?.clientY ?? 0;
+      now();
+    }, { passive: true });
+    m.addEventListener("touchmove", (e) => {
+      const y = e.touches[0]?.clientY ?? 0;
+      // finger moves down = content scrolls up: pause following at once
+      if (y > this.touchY + 2) this.stick = false;
+      this.touchY = y;
+      now();
+    }, { passive: true });
+    const end = () => {
+      this.touching = false;
+      now();
+    };
+    m.addEventListener("touchend", end, { passive: true });
+    m.addEventListener("touchcancel", end, { passive: true });
+    m.addEventListener("wheel", (e) => {
+      now();
+      if (e.deltaY < 0) this.stick = false;
+    }, { passive: true });
+  }
+
+  private onScroll() {
+    // only the user's own scrolling decides about following; own scrolling and content growth don't
+    if (!this.userScrolling()) return;
+    this.userAt = performance.now(); // momentum scroll keeps the user in control until it stops
+    const m = this.scroller;
+    const gap = m.scrollHeight - m.scrollTop - m.clientHeight;
+    if (gap > 80) this.stick = false;
+    else if (gap < 8) this.stick = true;
   }
 
   scrollDown(force = false) {
     const mode = chatSettings().autoScroll ?? "auto";
-    if (force || mode === "always" || (mode === "auto" && this.stick)) this.scroller.scrollTop = this.scroller.scrollHeight;
+    if (!force && !(mode === "always" || (mode === "auto" && this.stick))) return;
+    // never move the view under the finger or during momentum scrolling: that fights the gesture and jitters
+    if (!force && mode !== "always" && this.userScrolling()) return;
+    const m = this.scroller;
+    const end = m.scrollHeight - m.clientHeight;
+    if (Math.abs(m.scrollTop - end) > 1) m.scrollTop = end;
   }
 
   // ------------------------------------------------------------------ sending

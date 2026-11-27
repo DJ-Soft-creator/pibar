@@ -436,12 +436,22 @@ export function createApp(store: Store, opts: AppOptions): express.Express {
   });
 
   // ------------------------------------------------ static client + fallback
-  app.use(express.static(opts.clientDir));
+  // index.html (and sw.js) never from the cache, so a deploy shows at once; the Vite assets have hashed names → long cache
+  const noCache = (res: Response) => res.setHeader("Cache-Control", "no-cache");
+  app.use(
+    express.static(opts.clientDir, {
+      setHeaders: (res, path) => {
+        if (/\/assets\//.test(path)) res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+        else noCache(res);
+      },
+    }),
+  );
   app.use("/api", (_req: Request, res: Response) => {
     res.status(404).json({ error: "Not found" });
   });
   app.get("*", (req: Request, res: Response, next: NextFunction) => {
     if (req.path === "/ws" || req.path.startsWith("/ws/")) return next();
+    noCache(res);
     res.sendFile(join(opts.clientDir, "index.html"), (err) => {
       if (err && !res.headersSent) res.status(404).end();
     });

@@ -1,6 +1,7 @@
 // Entry of the webapp client: check the login (/api/me), then the app shell – page area plus a tab bar at the
 // bottom (Sessions · Chat · Files · More) – and the WebSocket. Routes live in the URL hash (state.ts).
 import "./style.css";
+import { initViewport } from "./viewport";
 import { h, wireCardToggle } from "@shared/dom";
 import { t } from "@shared/i18n";
 import { account, hosts, onUnauthorized } from "./rest";
@@ -17,6 +18,7 @@ import { renderLogin } from "./views/login";
 import { renderMore } from "./views/more";
 import { renderSessions } from "./views/sessions";
 
+initViewport();
 const app = document.getElementById("app") as HTMLElement;
 let socket: SocketHandle | null = null;
 let page: HTMLElement | null = null;
