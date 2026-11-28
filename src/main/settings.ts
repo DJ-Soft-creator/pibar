@@ -6,6 +6,7 @@ import { h, errMsg, openModal, toast, type KeysWith } from "../shared/dom";
 import { thinkingLabel, THINKING_LEVELS } from "../shared/format";
 import { LANGUAGES, t, type Msg } from "../shared/i18n";
 import { scaleLabel } from "../shared/textScale";
+import { playNotifySound, soundFileProblem, soundMode, soundVolume, type NotifySound } from "../shared/notifySound";
 import { cleanPresets, movePreset } from "../shared/presets";
 import { VIEWS } from "../shared/chatViews";
 import { isContextMode, type ContextMode } from "../shared/contextMode";
@@ -344,6 +345,85 @@ export function settingsDialog() {
     style: "width:auto",
   }) as HTMLInputElement;
 
+  // Sound when Pi is done: its own switch next to the notification (off, soft tone, own file) plus volume and a test
+  let soundFile = state.config.ui.notifySoundFile ?? "";
+  let soundName = state.config.ui.notifySoundName ?? "";
+  const soundSel = h(
+    "select",
+    {},
+    ...(
+      [
+        ["off", t("No sound")],
+        ["soft", t("Soft tone")],
+        ["custom", t("Own sound …")],
+      ] as const
+    ).map(([v, l]) => h("option", { value: v, selected: v === soundMode(state.config.ui.notifySound) }, l)),
+  ) as HTMLSelectElement;
+  const soundVol = h("input", {
+    type: "range",
+    min: "0",
+    max: "1",
+    step: "0.05",
+    value: String(soundVolume(state.config.ui.notifySoundVolume)),
+    title: t("Volume"),
+    style: "width:110px",
+  }) as HTMLInputElement;
+  const soundPick = h("input", { type: "file", accept: "audio/*", style: "display:none" }) as HTMLInputElement;
+  const soundNameEl = h("span", { class: "muted small" });
+  const soundChoose = h(
+    "button",
+    { class: "ghost small", type: "button", onclick: () => soundPick.click() },
+    t("Choose file …"),
+  );
+  const syncSound = () => {
+    const custom = soundSel.value === "custom";
+    soundChoose.style.display = custom ? "" : "none";
+    soundNameEl.textContent = custom ? soundName || t("no file yet") : "";
+    soundVol.disabled = soundSel.value === "off";
+  };
+  soundSel.addEventListener("change", () => {
+    syncSound();
+    if (soundSel.value === "custom" && !soundFile) soundPick.click();
+  });
+  soundPick.addEventListener("change", () => {
+    const f = soundPick.files?.[0];
+    soundPick.value = "";
+    if (!f) return;
+    const problem = soundFileProblem(f);
+    if (problem) {
+      toast(problem === "type" ? t("Not an audio file") : t("The sound file is larger than 1 MB"), "err");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      soundFile = String(reader.result ?? "");
+      soundName = f.name;
+      syncSound();
+      playNotifySound("custom", Number(soundVol.value), soundFile);
+    };
+    reader.readAsDataURL(f);
+  });
+  const soundTest = h(
+    "button",
+    {
+      class: "ghost small",
+      type: "button",
+      onclick: () => playNotifySound(soundSel.value as NotifySound, Number(soundVol.value), soundFile),
+    },
+    t("Test"),
+  );
+  const soundCtl = h(
+    "div",
+    { class: "sound-ctl", style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap" },
+    soundSel,
+    soundChoose,
+    soundNameEl,
+    soundVol,
+    soundTest,
+    soundPick,
+  );
+  syncSound();
+
   // Text size of the whole window: − / + steps in percent, applied right away (see src/main/layout.ts)
   const sizeVal = h("span", { class: "size-val" }, scaleLabel(state.config.ui.fontScale));
   const showSize = () => (sizeVal.textContent = scaleLabel(state.config.ui.fontScale));
@@ -573,6 +653,10 @@ export function settingsDialog() {
     state.config.ui.termAutoOpen = termOwn.checked;
     state.config.ui.autoScroll = autoScroll.value as ScrollMode;
     state.config.ui.notifyDone = notifyDone.checked;
+    state.config.ui.notifySound = soundMode(soundSel.value);
+    state.config.ui.notifySoundVolume = soundVolume(Number(soundVol.value));
+    state.config.ui.notifySoundFile = soundFile;
+    state.config.ui.notifySoundName = soundName;
     state.config.ui.background = background.checked;
     state.config.ui.subagentMode = subagentMode.value === "parallel" ? "parallel" : "sequential";
     await saveConfig();
@@ -653,6 +737,7 @@ export function settingsDialog() {
         ` ${t("Notify me when Pi is done (while PiBar is in the background)")}`,
       ),
     ),
+    h("div", { class: "row" }, h("label", {}, t("Sound")), soundCtl),
     h(
       "div",
       { class: "row" },

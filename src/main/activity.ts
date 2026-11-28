@@ -5,6 +5,7 @@ import { isPermissionGranted, requestPermission, sendNotification } from "@tauri
 import { h } from "../shared/dom";
 import { cleanTitle } from "../shared/format";
 import { t } from "../shared/i18n";
+import { playNotifySound, soundMode, soundVolume } from "../shared/notifySound";
 import type { SessionTab } from "./sessionTab";
 import { state } from "./state";
 
@@ -71,7 +72,12 @@ export function markSettled(tab: SessionTab) {
   const looking = tab === state.active && document.hasFocus();
   if (!looking) {
     tab.unseen = true;
-    if (!document.hasFocus() && state.config.ui.notifyDone !== false) void notifyDone(tab);
+    if (!document.hasFocus()) {
+      const ui = state.config.ui;
+      if (ui.notifyDone !== false) void notifyDone(tab);
+      // the sound has its own switch: notification, sound, both or neither
+      playNotifySound(soundMode(ui.notifySound), soundVolume(ui.notifySoundVolume), ui.notifySoundFile);
+    }
   }
   updateBadge();
 }

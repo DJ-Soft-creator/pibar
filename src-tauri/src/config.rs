@@ -153,6 +153,17 @@ pub struct UiPrefs {
     /// System notification when a session finishes while PiBar is in the background
     #[serde(default = "yes")]
     pub notify_done: bool,
+    /// Sound when a session finishes while PiBar is in the background: "off", "soft" or "custom"
+    #[serde(default)]
+    pub notify_sound: String,
+    /// Own sound as a data URL and its file name
+    #[serde(default)]
+    pub notify_sound_file: String,
+    #[serde(default)]
+    pub notify_sound_name: String,
+    /// Volume of the sound, 0 … 1
+    #[serde(default = "half")]
+    pub notify_sound_volume: f64,
     /// Default for new sessions: a preset id, or a model "<provider>/<id>" with a thinking level; empty = Pi's default
     #[serde(default)]
     pub default_preset: String,
@@ -261,6 +272,10 @@ fn one() -> f64 {
     1.0
 }
 
+fn half() -> f64 {
+    0.5
+}
+
 impl Default for UiPrefs {
     fn default() -> Self {
         UiPrefs {
@@ -288,6 +303,10 @@ impl Default for UiPrefs {
             show_git: false,
             show_times: false,
             notify_done: true,
+            notify_sound: String::new(),
+            notify_sound_file: String::new(),
+            notify_sound_name: String::new(),
+            notify_sound_volume: 0.5,
             default_preset: String::new(),
             default_model: String::new(),
             default_thinking: String::new(),

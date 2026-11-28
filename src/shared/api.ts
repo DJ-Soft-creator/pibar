@@ -346,6 +346,13 @@ export interface AppConfig {
     showTimes?: boolean;
     /** Notification when a session finishes while PiBar is in the background (default on) */
     notifyDone?: boolean;
+    /** Sound when Pi is done (while PiBar is in the background), separate from the notification: see src/shared/notifySound.ts */
+    notifySound?: "off" | "soft" | "custom";
+    /** Own sound as a data URL (at most 1 MB) and its file name */
+    notifySoundFile?: string;
+    notifySoundName?: string;
+    /** Volume of the sound, 0 … 1 (default 0.5) */
+    notifySoundVolume?: number;
     /** Default for new sessions: preset id, or model "<provider>/<id>" plus thinking level ("" = Pi's default) */
     defaultPreset?: string;
     defaultModel?: string;
