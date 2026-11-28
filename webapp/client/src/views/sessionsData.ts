@@ -193,6 +193,12 @@ export async function loadHost(hostId: string) {
   rerender();
 }
 
+/** A working session not in the list yet (its file is written a moment later): look again a few times */
+function retryMissing(hostId: string, key: string, tries = 3) {
+  if (tries <= 0 || sessionOf(key) || !data.working.has(key)) return;
+  window.setTimeout(() => void loadHost(hostId).then(() => retryMissing(hostId, key, tries - 1)), 2000);
+}
+
 /** Reload everything the list shows (pull to refresh, ↻) */
 export function reloadAll() {
   void loadMeta();
@@ -222,7 +228,7 @@ export function wireData() {
       // an answer finished while nobody looked at it: mark it until the session is opened
       if (was && !data.working.has(key) && !looking(key)) data.unseen.add(key);
       // a new session got its file, or a run ended: the list (order, times) changed
-      if (was !== data.working.has(key)) void loadHost(m.hostId);
+      if (was !== data.working.has(key)) void loadHost(m.hostId).then(() => retryMissing(m.hostId as string, key));
       rerender();
     }
   });

@@ -59,6 +59,8 @@ interface PiProc extends PiInfo {
   buffer: BufferedEvent[];
   seq: number;
   lastActivity: number;
+  /** An own get_state to learn the session file is under way */
+  asking: boolean;
 }
 
 export interface PiListener {
@@ -66,6 +68,8 @@ export interface PiListener {
   onEvent(handle: number, seq: number, event: unknown): void;
   /** The process ended (stderr tail for the error box) */
   onExit(handle: number, stderr: string): void;
+  /** The process now works on another session file (a new session got its file, fork, switch_session) */
+  onPath?(handle: number): void;
 }
 
 export interface OpenOptions {
@@ -125,7 +129,7 @@ export class PiManager {
   info(handle: number): PiInfo | null {
     const p = this.procs.get(handle);
     if (!p) return null;
-    const { child: _c, pending: _p, stderr: _s, buffer: _b, seq: _q, lastActivity: _l, ...info } = p;
+    const { child: _c, pending: _p, stderr: _s, buffer: _b, seq: _q, lastActivity: _l, asking: _a, ...info } = p;
     return info;
   }
 
@@ -207,6 +211,7 @@ export class PiManager {
       buffer: [],
       seq: 0,
       lastActivity: Date.now(),
+      asking: false,
     };
     this.procs.set(handle, proc);
     this.pump(proc);
@@ -238,6 +243,7 @@ export class PiManager {
       }
       if (typeof v !== "object" || v === null) return;
       const msg = v as Record<string, unknown>;
+      if (msg.type === "response" && msg.command === "get_state") this.notePath(p, msg);
       if (msg.type === "response" && typeof msg.id === "string") {
         const waiting = p.pending.get(msg.id);
         if (waiting) {
@@ -280,6 +286,31 @@ export class PiManager {
     if (p.buffer.length > BUFFER_EVENTS) p.buffer.splice(0, p.buffer.length - BUFFER_EVENTS);
     this.listener?.onEvent(p.handle, seq, msg);
     for (const l of this.extra) l.onEvent(p.handle, seq, msg);
+    // the session file: a new session gets it with its first message, a fork or switch changes it
+    const t = msg.type;
+    if (t === "agent_settled" || (!p.sessionPath && (t === "agent_start" || t === "message_end"))) this.askPath(p);
+  }
+
+  /** Ask Pi for its session file (get_state); the answer goes through notePath */
+  private askPath(p: PiProc) {
+    if (p.follow || !p.alive || p.asking) return;
+    p.asking = true;
+    this.send(p.handle, { type: "get_state" })
+      .catch(() => {})
+      .finally(() => {
+        p.asking = false;
+      });
+  }
+
+  /** Take the session file from a get_state answer (any, also a client's); a session without messages has none yet */
+  private notePath(p: PiProc, msg: Record<string, unknown>) {
+    const d = msg.data as { sessionFile?: unknown; messageCount?: unknown } | undefined;
+    if (!d || typeof d.sessionFile !== "string" || !d.sessionFile) return;
+    if (typeof d.messageCount === "number" && d.messageCount <= 0) return;
+    if (d.sessionFile === p.sessionPath) return;
+    p.sessionPath = d.sessionFile;
+    this.listener?.onPath?.(p.handle);
+    for (const l of this.extra) l.onPath?.(p.handle);
   }
 
   /**

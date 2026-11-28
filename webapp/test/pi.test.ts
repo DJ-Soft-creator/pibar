@@ -244,3 +244,29 @@ test("server: users without the host get neither the process nor its events", as
   assert.equal((await s.cmd("pi_close", { handle })).status, 200);
   assert.equal(s.pi.info(handle), null);
 });
+
+test("PiManager: a new session learns its file with the first message and reports it (session list, activity)", async (t) => {
+  const f = fakeHost(t);
+  const pi = new PiManager(f.exec);
+  t.after(() => pi.closeAll());
+  const paths: (string | null)[] = [];
+  let settled = false;
+  pi.setListener({
+    onEvent: (_h, _s, ev) => {
+      if ((ev as Ev).type === "agent_settled") settled = true;
+    },
+    onExit: () => {},
+    onPath: (h) => paths.push(pi.info(h)?.sessionPath ?? null),
+  });
+  const { handle } = pi.open(f.host, "~", {});
+  assert.equal(pi.info(handle)?.sessionPath, null);
+  await pi.send(handle, { type: "get_state" }); // no messages yet: no file
+  assert.equal(pi.info(handle)?.sessionPath, null);
+  await pi.send(handle, { type: "prompt", message: "Hallo" });
+  await until(() => settled && paths.length > 0);
+  const path = pi.info(handle)?.sessionPath;
+  assert.ok(path && path.endsWith(".jsonl"));
+  assert.deepEqual(paths, [path]);
+  // the running session is now found by its file (a second device joins it)
+  assert.equal(pi.findSession(f.host.id, path), handle);
+});

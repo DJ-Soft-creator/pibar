@@ -125,6 +125,9 @@ export function createSocketHub(server: Server, store: Store, pi?: PiManager): S
           send(ws, { type: "event", event: "pi-event", payload: { handle, event }, seq });
         }
       },
+      onPath(handle) {
+        activity(handle, pi.info(handle)?.alive ?? false);
+      },
       onExit(handle, stderr) {
         activity(handle, false);
         for (const [ws, set] of subs) {
