@@ -5,8 +5,8 @@
 import type { ChatMode } from "@shared/api";
 import type { BranchChoice } from "@shared/branches";
 import { copyText, errMsg, h, renderMarkdown, toast } from "@shared/dom";
-import { shortModel, splitContext, splitFiles, splitScreenText, stripAnswerStyle } from "@shared/format";
-import { t } from "@shared/i18n";
+import { msgTime, shortModel, splitContext, splitFiles, splitScreenText, stripAnswerStyle } from "@shared/format";
+import { getLang, t } from "@shared/i18n";
 import { isStaleInstallError } from "@shared/piErrors";
 import type { AssistantMessage, Content, PiEvent, PiMessage, ToolArgs } from "@shared/piProtocol";
 import { stripPlanMode } from "@shared/planMode";
@@ -69,6 +69,14 @@ const STATUS_LABEL: Record<string, () => string> = {
   aborted: () => t("Stopped."),
 };
 
+/** Time of a message ("14:32", "Yesterday 14:32", …), full date as tooltip; like timeLabel in src/main/sessionTab.ts */
+function timeLabel(ts: unknown): HTMLElement | null {
+  const n = typeof ts === "number" ? ts : typeof ts === "string" ? Date.parse(ts) : NaN;
+  if (!Number.isFinite(n) || n <= 0) return null;
+  const d = new Date(n);
+  return h("time", { class: "msg-time", datetime: d.toISOString(), title: d.toLocaleString(getLang(), { dateStyle: "full", timeStyle: "medium" }) }, msgTime(n));
+}
+
 export class MessageList {
   readonly el: HTMLElement;
   private cur: { el: HTMLElement; parts: Map<number, Part> } | null = null;
@@ -125,7 +133,7 @@ export class MessageList {
 
   // ------------------------------------------------------------------ own messages
 
-  userBubble(content: Content | undefined) {
+  userBubble(content: Content | undefined, ts?: unknown) {
     this.cur = null;
     let text = stripPlanMode(stripAnswerStyle(contentText(content)));
     const screen = splitScreenText(text);
@@ -149,6 +157,7 @@ export class MessageList {
     const acts = h(
       "div",
       { class: "msg-acts" },
+      timeLabel(ts),
       act(t("Copy"), "⧉", "copy"),
       act(t("Use as new message"), "↧", "reuse"),
       act(t("Edit and resend (new branch from here)"), "✎", "edit"),
@@ -367,12 +376,12 @@ export class MessageList {
       .trim();
     if (text) {
       this.lastText = text;
-      cur.el.append(this.answerActions(text, m));
+      cur.el.append(this.answerActions(text, m, m.timestamp ?? (stored ? undefined : Date.now())));
     }
     this.cb.grew();
   }
 
-  private answerActions(text: string, m: AssistantMessage): HTMLElement {
+  private answerActions(text: string, m: AssistantMessage, ts: unknown): HTMLElement {
     const copy = h("button", {
       class: "msg-act",
       type: "button",
@@ -388,7 +397,9 @@ export class MessageList {
       ? h("button", { class: "msg-act", type: "button", "aria-label": t("Read aloud"), title: t("Read aloud"), onclick: () => (isSpeaking() ? stopSpeaking() : void speakText(text).catch((e: unknown) => toast(errMsg(e), "err"))) }, "🔊")
       : null;
     const used = m.model ? h("span", { class: "msg-model", title: `${m.provider ?? ""}/${m.model}` }, shortModel(m.model)) : null;
-    return h("div", { class: "msg-acts answer-acts" }, used, copy, speak);
+    const time = timeLabel(ts);
+    if (time && !used) time.classList.add("lead");
+    return h("div", { class: "msg-acts answer-acts" }, used, time, copy, speak);
   }
 
   /** Error of an answer with hints (src/shared/piErrors.ts) and the diagnosis (src/main/diagnose.ts) */
@@ -409,7 +420,7 @@ export class MessageList {
   }
 
   renderStored(m: PiMessage) {
-    if (m.role === "user") this.userBubble(m.content);
+    if (m.role === "user") this.userBubble(m.content, m.timestamp);
     else if (m.role === "assistant") {
       this.renderAssistant(m, true);
       this.cur = null;
@@ -423,7 +434,7 @@ export class MessageList {
   onEvent(ev: PiEvent) {
     switch (ev.type) {
       case "message_start":
-        if (ev.message?.role === "user") this.userBubble(ev.message.content);
+        if (ev.message?.role === "user") this.userBubble(ev.message.content, ev.message.timestamp ?? Date.now());
         else if (ev.message?.role === "assistant") this.beginAssistant();
         break;
       case "message_update": {
