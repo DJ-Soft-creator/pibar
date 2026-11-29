@@ -21,13 +21,17 @@ Warteschlangen wirklich gebraucht werden.
 
 ## Offene Punkte
 
-### 1. Nachrichten einreihen (Warteschlange pro Session) – geplant, Variante C
+### 1. Nachrichten einreihen (Warteschlange pro Session) – Desktop umgesetzt, Webapp offen
 
 - **Wunsch:** Nachrichten in eine Warteschlange schicken, die abgearbeitet wird, sobald die anderen Sessions fertig sind.
 - **Heute:** Nur die erste Nachricht einer Session wartet auf einen Slot (Webapp); eine zweite wird mit 409 abgelehnt.
   Am Desktop gibt es keine Warteschlange über Sessions hinweg.
 - **Plan:** Liste wartender Nachrichten pro Session in der App; die App arbeitet sie ab, solange sie offen ist. Anzeige
   über dem Eingabefeld wie Pis Queue, einzelne Einträge entfernen/zurückholen, ■ leert alles.
+
+- **Stand Desktop:** umgesetzt in [`sendQueue.ts`](../src/main/sendQueue.ts) (⌥⇧Enter / Menü am Senden-Knopf), nur im
+  Speicher des Fensters. **Offen:** dasselbe in der Webapp (dort heute 409 für die zweite wartende Nachricht) und
+  Speichern über einen Neustart.
 
 ### 2. Zwei Geräte gleichzeitig
 

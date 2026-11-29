@@ -1228,6 +1228,15 @@ const de = {
   "Subagents at once": "Subagents gleichzeitig",
   "As in the settings": "Wie in den Einstellungen",
   "{n} at the same time": "{n} gleichzeitig",
+  // send queue
+  "waits for {provider} · {n}": "wartet auf {provider} · {n}",
+  "waits · {n}": "wartet · {n}",
+  "Send to the queue": "In die Warteschlange",
+  "Starts when the other sessions are done (⌥⇧↩)": "Startet, wenn die anderen Sessions fertig sind (⌥⇧↩)",
+  "Queued – it starts when the other sessions are done.":
+    "Eingereiht – startet, wenn die anderen Sessions fertig sind.",
+  "To the queue: starts when the other sessions are done":
+    "In die Warteschlange: startet, wenn die anderen Sessions fertig sind",
 } as const;
 
 export type Msg = keyof typeof de;

@@ -69,6 +69,7 @@ import {
   groupCollapsed,
   toggleGroup,
 } from "./sessionGroups";
+import { sendQueueSettled } from "./sendQueue";
 import { sessionKids, subagentClosed } from "./subagents";
 import { versionChevron, versionKids, versionMap, type VersionNode } from "./sessionVersions";
 import {
@@ -1222,6 +1223,8 @@ export const tabCallbacks: TabCallbacks = {
   },
   onSettled: async (x) => {
     markSettled(x);
+    // the next queued message (of this or another session) may start now (src/main/sendQueue.ts)
+    sendQueueSettled(x);
     // Pi may have written files or committed: refresh the file panel of the visible session
     if (x === state.active) void reloadFiles();
     const before = x.key;
@@ -1325,6 +1328,8 @@ export function closeSession(tab: SessionTab) {
   const key = tab.key;
   subagentClosed(tab);
   tab.close();
+  // its queued messages go with it; the provider may be free for another session's message
+  sendQueueSettled(tab);
   state.tabs.delete(key);
   state.tabsByHandle.delete(tab.handle);
   // a session that never got a file takes its settings (name, colour, group) with it

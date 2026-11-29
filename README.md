@@ -78,6 +78,11 @@ License
   and it stays there
 - **Messages while Pi works**: Enter queues the message (Pi gets it when done), ⌥Enter puts it in between (before
   Pi's next step); waiting messages stay visible above the input and can be switched, taken back or removed
+- **Send to the queue** (⌥⇧Enter or the menu of the send button): the message waits until its session is idle and no
+  other open session works with the same provider, then it starts – queued messages of all sessions run one after
+  another per provider (handy for one local LLM server). Shown above the input as "waits for macmini · 2", can be
+  taken back into the input or removed. The queue lives in the open app: it is gone after a restart and another
+  device does not see it
 - **Chat colours** (settings): colour profiles with background and text colour for thinking, tool calls, answers and
   your own messages – separately for dark and light, entered as hex values (`#2b3a55`); a profile per host, so each
   server can look different

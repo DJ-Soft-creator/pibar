@@ -85,6 +85,11 @@ MIT-Lizenz
 - **Nachrichten, während Pi arbeitet**: Enter reiht ein (Pi bekommt sie, wenn es fertig ist), ⌥Enter schiebt sie
   dazwischen (vor Pis nächstem Schritt); wartende Nachrichten bleiben über dem Eingabefeld sichtbar und lassen sich
   umstellen, zurückholen oder löschen
+- **In die Warteschlange** (⌥⇧Enter oder das Menü des Senden-Knopfs): die Nachricht wartet, bis ihre Session frei
+  ist und keine andere offene Session mit demselben Provider arbeitet, dann startet sie – eingereihte Nachrichten aller
+  Sessions laufen pro Provider nacheinander (praktisch für einen lokalen LLM-Server). Über dem Eingabefeld als „wartet
+  auf macmini · 2“ zu sehen, lässt sich zurück ins Eingabefeld holen oder entfernen. Die Warteschlange lebt in der
+  offenen App: nach einem Neustart ist sie weg, und ein anderes Gerät sieht sie nicht
 - **Chat-Farben** (Einstellungen): Farbprofile mit Hintergrund- und Textfarbe für Denken, Toolaufrufe, Antworten und
   eigene Nachrichten – getrennt für dunkel und hell, als Hex-Werte (`#2b3a55`) eingetragen; ein Profil pro Host, so
   kann jeder Server anders aussehen

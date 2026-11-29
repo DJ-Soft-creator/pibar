@@ -24,6 +24,7 @@ const LIST: [string, Msg][] = [
   ["⌘ Enter", "Send (also from a multi-line text)"],
   ["⇧ Enter", "New line"],
   ["⇧ ⌘ Enter", "Send in the background (runs on without PiBar)"],
+  ["⌥ ⇧ Enter", "To the queue: starts when the other sessions are done"],
   ["Right click", "Right-click on the send button: menu for the background"],
   ["Esc · ⌘ .", "Stop Pi"],
   ["⌘ ↑", "Empty input: take back your last message"],

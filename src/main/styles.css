@@ -4096,6 +4096,11 @@ button.ghost.danger-text {
 .queue-when.steer {
   color: var(--accent);
 }
+/* sent "to the queue": waits for the other sessions (src/main/sendQueue.ts) */
+.queue-when.queued {
+  color: var(--muted);
+  font-style: italic;
+}
 .queue-text {
   flex: 1;
   min-width: 0;
