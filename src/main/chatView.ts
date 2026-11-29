@@ -600,6 +600,8 @@ function renderQueue(tab: SessionTab | null) {
         ),
         act(t("Back into the input"), "✎", () => {
           void edit((list) => list.filter((x) => !same(x, it)));
+          // a draft already in the input is parked and comes back after the edited message is sent
+          if (elInput.value.trim() && parkedDraft === null) parkedDraft = elInput.value;
           fillInput(shown);
         }),
         act(t("Remove"), "×", () => edit((list) => list.filter((x) => !same(x, it)))),
@@ -607,6 +609,9 @@ function renderQueue(tab: SessionTab | null) {
     }),
   );
 }
+
+/** Draft that was in the input when a queued message was taken back to edit; restored after sending */
+let parkedDraft: string | null = null;
 
 /** Put a text into the input (earlier message to edit or reuse) */
 export function fillInput(text: string) {
@@ -621,6 +626,14 @@ async function sendInput(when: QueueWhen | "background" | "queue" = "followUp") 
   const text = elInput.value.trim();
   if ((!text && !hasAttachments()) || !tab || !tab.alive) return;
   elInput.value = "";
+  // the parked draft comes back right away; on failure the sent text returns and the draft is parked again
+  const draft = parkedDraft;
+  parkedDraft = null;
+  if (draft !== null) fillInput(draft);
+  const restore = () => {
+    if (draft !== null) parkedDraft = draft;
+    elInput.value = text;
+  };
   autoGrow();
   tab.undo = null; // working on in the branch: no undo any more
   renderToolbar();
@@ -642,7 +655,7 @@ async function sendInput(when: QueueWhen | "background" | "queue" = "followUp") 
       return;
     }
     if (when === "background" || tab.background) {
-      if (!(await tab.sendToBackground(msg, images))) elInput.value = text;
+      if (!(await tab.sendToBackground(msg, images))) restore();
       autoGrow();
       renderSendButton();
       return;
@@ -650,7 +663,8 @@ async function sendInput(when: QueueWhen | "background" | "queue" = "followUp") 
     await tab.send(msg, images, when);
   } catch (e) {
     toast(errMsg(e), "err");
-    elInput.value = text;
+    restore();
+    autoGrow();
   }
 }
 
