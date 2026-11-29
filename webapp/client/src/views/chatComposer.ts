@@ -202,6 +202,15 @@ export class Composer {
     this.input.focus();
   }
 
+  /** Draft that was in the input when queued messages were taken back to edit; restored after sending */
+  private parkedDraft: string | null = null;
+
+  /** Put queued messages back into the input to edit them; a draft already there is parked until they are sent */
+  fillForEdit(text: string) {
+    if (this.input.value.trim() && this.parkedDraft === null) this.parkedDraft = this.input.value;
+    this.fill(text);
+  }
+
   insert(text: string) {
     const v = this.input.value;
     this.fill(v ? `${v}${v.endsWith(" ") || v.endsWith("\n") ? "" : " "}${text}` : text);
@@ -265,7 +274,8 @@ export class Composer {
     try {
       const ok = await this.cb.send(text, this.attachments, this.when);
       if (ok) {
-        this.input.value = "";
+        this.input.value = this.parkedDraft ?? "";
+        this.parkedDraft = null;
         this.attachments = [];
         this.renderChips();
         this.onInput();

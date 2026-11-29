@@ -31,6 +31,7 @@ import { defaultViewMode, type SessionTab } from "./sessionTab";
 import { defaultHostId, loadAllSessions, newSessionDialog, openQuestions, undoBranch } from "./sessions";
 import { settingsDialog } from "./settings";
 import { saveConfig, state } from "./state";
+import { enqueueSend, onSendQueue, queuedFor, removeQueued } from "./sendQueue";
 
 const elChatScroll = $("chat-scroll");
 const elEmpty = $("empty");
@@ -555,14 +556,34 @@ function renderQueue(tab: SessionTab | null) {
         ...tab.queue.followUp.map((text) => ({ text, when: "followUp" as const })),
       ]
     : [];
-  bar.hidden = !items.length;
-  if (!tab || !items.length) return bar.replaceChildren();
+  // messages sent "to the queue" wait here until the other sessions are done (src/main/sendQueue.ts)
+  const waiting = tab ? queuedFor(tab) : [];
+  bar.hidden = !items.length && !waiting.length;
+  if (!tab || (!items.length && !waiting.length)) return bar.replaceChildren();
   const edit = (fn: (list: QueueItem[]) => QueueItem[]) =>
     tab.editQueue(fn).catch((e) => toast(`${t("Queue")}: ${errMsg(e)}`, "err"));
   const same = (a: QueueItem, b: QueueItem) => a.text === b.text && a.when === b.when;
   const act = (title: string, label: string, fn: () => void) =>
     h("button", { type: "button", class: "msg-act", title, "aria-label": title, onclick: fn }, label);
+  const queued = ({ item, place, provider }: ReturnType<typeof queuedFor>[number]) => {
+    const shown = stripPlanMode(stripAnswerStyle(item.text));
+    return h(
+      "div",
+      { class: "queue-item", title: shown },
+      h(
+        "span",
+        { class: "queue-when queued" },
+        provider ? t("waits for {provider} · {n}", { provider, n: place }) : t("waits · {n}", { n: place }),
+      ),
+      h("span", { class: "queue-text" }, shown.replace(/\s+/g, " ")),
+      act(t("Back into the input"), "✎", () => {
+        if (removeQueued(item.id)) fillInput(shown);
+      }),
+      act(t("Remove"), "×", () => void removeQueued(item.id)),
+    );
+  };
   bar.replaceChildren(
+    ...waiting.map(queued),
     ...items.map((it) => {
       const shown = stripPlanMode(stripAnswerStyle(it.text));
       const other: QueueWhen = it.when === "steer" ? "followUp" : "steer";
@@ -579,6 +600,8 @@ function renderQueue(tab: SessionTab | null) {
         ),
         act(t("Back into the input"), "✎", () => {
           void edit((list) => list.filter((x) => !same(x, it)));
+          // a draft already in the input is parked and comes back after the edited message is sent
+          if (elInput.value.trim() && parkedDraft === null) parkedDraft = elInput.value;
           fillInput(shown);
         }),
         act(t("Remove"), "×", () => edit((list) => list.filter((x) => !same(x, it)))),
@@ -586,6 +609,9 @@ function renderQueue(tab: SessionTab | null) {
     }),
   );
 }
+
+/** Draft that was in the input when a queued message was taken back to edit; restored after sending */
+let parkedDraft: string | null = null;
 
 /** Put a text into the input (earlier message to edit or reuse) */
 export function fillInput(text: string) {
@@ -595,11 +621,19 @@ export function fillInput(text: string) {
   elInput.setSelectionRange(text.length, text.length);
 }
 
-async function sendInput(when: QueueWhen | "background" = "followUp") {
+async function sendInput(when: QueueWhen | "background" | "queue" = "followUp") {
   const tab = state.active;
   const text = elInput.value.trim();
   if ((!text && !hasAttachments()) || !tab || !tab.alive) return;
   elInput.value = "";
+  // the parked draft comes back right away; on failure the sent text returns and the draft is parked again
+  const draft = parkedDraft;
+  parkedDraft = null;
+  if (draft !== null) fillInput(draft);
+  const restore = () => {
+    if (draft !== null) parkedDraft = draft;
+    elInput.value = text;
+  };
   autoGrow();
   tab.undo = null; // working on in the branch: no undo any more
   renderToolbar();
@@ -615,8 +649,13 @@ async function sendInput(when: QueueWhen | "background" = "followUp") {
     texts.length || images.length ? t("Have a look at the attached files.") : t("Have a look at the context.");
   const msg = withContext(withFiles(text || fallback, texts), refs);
   try {
+    if (when === "queue") {
+      enqueueSend(tab, msg, images);
+      autoGrow();
+      return;
+    }
     if (when === "background" || tab.background) {
-      if (!(await tab.sendToBackground(msg, images))) elInput.value = text;
+      if (!(await tab.sendToBackground(msg, images))) restore();
       autoGrow();
       renderSendButton();
       return;
@@ -624,17 +663,24 @@ async function sendInput(when: QueueWhen | "background" = "followUp") {
     await tab.send(msg, images, when);
   } catch (e) {
     toast(errMsg(e), "err");
-    elInput.value = text;
+    restore();
+    autoGrow();
   }
 }
 
-/** Menu on the send button: one message in the background, or all messages of this session */
+/** Menu on the send button: one message to the queue or in the background, or all messages of this session */
 function backgroundMenu() {
   const tab = state.active;
   if (!tab) return;
   openMenu(
     elSend,
     [
+      { heading: t("Queue") },
+      {
+        label: t("Send to the queue"),
+        desc: t("Starts when the other sessions are done (⌥⇧↩)"),
+        onSelect: () => void sendInput("queue"),
+      },
       { heading: t("In the background") },
       {
         label: t("Send in the background"),
@@ -664,6 +710,7 @@ export function setBackground(tab: SessionTab, on: boolean) {
 export function wireChatView() {
   wireAutoScroll();
   wireCardToggle();
+  onSendQueue(() => renderQueue(state.active));
   $("composer").addEventListener("submit", (e) => {
     e.preventDefault();
     sendInput();
@@ -673,6 +720,12 @@ export function wireChatView() {
     if (e.key === "Enter" && e.shiftKey && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
       sendInput("background");
+      return;
+    }
+    // ⌥⇧Enter: to the queue – starts when the other sessions are done (src/main/sendQueue.ts)
+    if (e.key === "Enter" && e.shiftKey && e.altKey && !(e.metaKey || e.ctrlKey)) {
+      e.preventDefault();
+      sendInput("queue");
       return;
     }
     // journal mode: Enter is a new line, only ⌘Enter sends

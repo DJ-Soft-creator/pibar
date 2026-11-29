@@ -450,7 +450,7 @@ export class ChatView {
   private async unqueue() {
     try {
       const items = await this.session.clearQueue();
-      if (items.length) this.composer.fill(items.join("\n\n"));
+      if (items.length) this.composer.fillForEdit(items.join("\n\n"));
     } catch (e) {
       toast(errMsg(e), "err");
     }
