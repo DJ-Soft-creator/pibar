@@ -206,6 +206,12 @@ const de = {
     "Screenshot: Bereich ziehen (⌘⇧2) · ⇧-Klick: ganzer Bildschirm",
   "Where does the message go?": "Wohin geht die Nachricht?",
   "Send (Enter)": "Senden (Enter)",
+  "Send (⌘Enter) · ⇧⌘↩ in the background": "Senden (⌘Enter) · ⇧⌘↩ im Hintergrund",
+  "Journal mode: large editor (⌘E)": "Journal-Modus: großer Editor (⌘E)",
+  "Journal mode on – click for the normal input (⌘E)": "Journal-Modus an – Klick für die normale Eingabe (⌘E)",
+  "Journal entry …  (Enter for a new line, ⌘Enter to send)": "Journal-Eintrag …  (Enter neue Zeile, ⌘Enter senden)",
+  "Journal mode on/off: large editor, Enter = new line, ⌘Enter sends":
+    "Journal-Modus an/aus: großer Editor, Enter = neue Zeile, ⌘Enter sendet",
   Image: "Bild",
   "Text (OCR)": "Text (OCR)",
   Both: "Beides",

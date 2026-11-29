@@ -10,6 +10,7 @@ import { state } from "./state";
 import { jumpToEnd } from "./autoScroll";
 import { focusSearch } from "./search";
 import { toggleTerminal } from "./terminal";
+import { toggleJournal } from "./journalMode";
 
 export interface ShortcutActions {
   input: HTMLTextAreaElement;
@@ -27,6 +28,7 @@ const LIST: [string, Msg][] = [
   ["Esc · ⌘ .", "Stop Pi"],
   ["⌘ ↑", "Empty input: take back your last message"],
   ["⌘ L", "Into the input"],
+  ["⌘ E", "Journal mode on/off: large editor, Enter = new line, ⌘Enter sends"],
   ["⌘ J", "Jump to the end of the chat"],
   ["⌘ ⌥ J", "Terminal at the bottom (⌘⌥J)"],
   ["⌘ F", "Search (⌘F)"],
@@ -100,6 +102,7 @@ export function wireShortcuts(a: ShortcutActions) {
     else if (e.shiftKey && e.code === "KeyU" && tab) run(() => setMeta(tab.key, { unread: true }));
     else if (key === "f") run(focusSearch);
     else if (key === "l") run(() => a.input.focus());
+    else if (key === "e" && tab) run(toggleJournal);
     else if (key === "j") run(e.altKey ? toggleTerminal : jumpToEnd);
     else if (key === "." && tab?.streaming) run(() => tab.abort());
     else if (key === "/" || e.code === "Slash") run(shortcutsDialog);

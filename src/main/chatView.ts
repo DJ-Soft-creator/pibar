@@ -25,6 +25,7 @@ import { applyTermTheme } from "./terminal";
 import { cleanupDialog } from "./cleanup";
 import { displayTitle, setMeta } from "./sessionGroups";
 import { slashKey, wireSlashMenu } from "./slashMenu";
+import { isJournal, journalMaxHeight, renderJournal, wireJournal } from "./journalMode";
 import { renderUsage, wireUsage } from "./usageStats";
 import { defaultViewMode, type SessionTab } from "./sessionTab";
 import { defaultHostId, loadAllSessions, newSessionDialog, openQuestions, undoBranch } from "./sessions";
@@ -75,7 +76,9 @@ function renderSendButton() {
         ? t("Stop (Esc)")
         : mode === "steer"
           ? t("Queue: Pi gets it when done (Enter) · ⌥Enter: in between, before Pi's next step")
-          : t("Send (Enter) · ⇧⌘↩ in the background")) +
+          : isJournal(tab)
+            ? t("Send (⌘Enter) · ⇧⌘↩ in the background")
+            : t("Send (Enter) · ⇧⌘↩ in the background")) +
     (tab?.background ? ` · ${t("This session sends in the background")}` : "") +
     (tab?.contextMode ? ` · ${contextLabel(tab.contextMode)}` : "") +
     ` · ${t("Right-click: background menu")}`;
@@ -352,6 +355,7 @@ function swapComposer(prev: SessionTab | null, next: SessionTab) {
     prev.draft = elInput.value;
     prev.draftAttachments = swapAttachments([]);
   }
+  renderJournal(next);
   elInput.value = next.draft;
   swapAttachments(next.draftAttachments);
   next.draftAttachments = [];
@@ -367,6 +371,7 @@ export function showEmpty() {
   swapAttachments([]);
   autoGrow();
   renderBackground(null);
+  renderJournal(null);
   renderSendButton();
   applyViewMode();
   renderPlan();
@@ -400,6 +405,7 @@ export function renderToolbar() {
   renderDock();
   $("undo-bar").hidden = !tab?.undo;
   renderBackground(tab);
+  renderJournal(tab);
   renderQueue(tab);
   $("question-bar").hidden = !tab?.questions.length || tab.streaming;
 
@@ -529,7 +535,7 @@ function autoGrow() {
     parseFloat(cs.paddingBottom) +
     parseFloat(cs.borderTopWidth) +
     parseFloat(cs.borderBottomWidth);
-  const max = Math.round(line * INPUT_LINES + extra);
+  const max = isJournal(state.active) ? journalMaxHeight() : Math.round(line * INPUT_LINES + extra);
   keepScroll(() => {
     elInput.style.height = "auto";
     const want = elInput.scrollHeight + parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth);
@@ -669,6 +675,8 @@ export function wireChatView() {
       sendInput("background");
       return;
     }
+    // journal mode: Enter is a new line, only ⌘Enter sends
+    if (e.key === "Enter" && isJournal(state.active) && !(e.metaKey || e.ctrlKey)) return;
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
       // while Pi works: Enter (and ⌘Enter) queue the message (after Pi is done), ⌥Enter puts it in between
@@ -676,6 +684,7 @@ export function wireChatView() {
     }
   });
   elInput.addEventListener("input", autoGrow);
+  wireJournal(autoGrow);
   elSend.addEventListener("click", (e) => {
     if (sendMode !== "stop") return; // submit → sendInput
     e.preventDefault();

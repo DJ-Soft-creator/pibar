@@ -223,6 +223,8 @@ export interface SessionMeta {
   order?: number;
   /** Plan mode of this session (see shared/planMode.ts): read-only tools and a plan hint with each message */
   planMode?: boolean;
+  /** Journal mode of this session (src/main/journalMode.ts): large editor, Enter = new line, ⌘Enter sends */
+  journal?: boolean;
   /** Key of the parent session ("<hostId>|<sessionPath>") when this is a subagent session started by PiBar */
   parentKey?: string;
   /** Agent definition this subagent session runs as (src-tauri/src/agents.rs) */

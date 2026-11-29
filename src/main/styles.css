@@ -3293,6 +3293,11 @@ button.ghost.danger-text {
 .input-wrap textarea.scrolls {
   overflow-y: auto;
 }
+/* journal mode (journalMode.ts): the input becomes a large editor for longer texts */
+.composer.journal .input-wrap textarea {
+  min-height: 40vh;
+  line-height: 1.6;
+}
 .dock {
   position: relative;
   align-self: flex-end;

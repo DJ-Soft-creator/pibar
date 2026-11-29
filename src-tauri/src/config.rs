@@ -380,6 +380,8 @@ pub struct SessionMeta {
     pub unread: bool,
     /// Plan mode of this session (src/shared/planMode.ts): read-only tools and a plan hint with each message
     pub plan_mode: bool,
+    /// Journal mode of this session (src/main/journalMode.ts): large editor, Enter = new line, ⌘Enter sends
+    pub journal: bool,
     /// Sampling temperature of this session (0–2, Pi extension pibar-temperature); None = the model's default
     #[serde(skip_serializing_if = "Option::is_none")]
     pub temperature: Option<f64>,
