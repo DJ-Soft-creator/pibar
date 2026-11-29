@@ -61,6 +61,8 @@ interface PiProc extends PiInfo {
   lastActivity: number;
   /** An own get_state to learn the session file is under way */
   asking: boolean;
+  /** Model the process works with, as far as its answers told (get_state, set_model, cycle_model); null = not known yet */
+  model: { provider: string; id: string } | null;
 }
 
 export interface PiListener {
@@ -129,7 +131,7 @@ export class PiManager {
   info(handle: number): PiInfo | null {
     const p = this.procs.get(handle);
     if (!p) return null;
-    const { child: _c, pending: _p, stderr: _s, buffer: _b, seq: _q, lastActivity: _l, asking: _a, ...info } = p;
+    const { child: _c, pending: _p, stderr: _s, buffer: _b, seq: _q, lastActivity: _l, asking: _a, model: _m, ...info } = p;
     return info;
   }
 
@@ -212,6 +214,7 @@ export class PiManager {
       seq: 0,
       lastActivity: Date.now(),
       asking: false,
+      model: null,
     };
     this.procs.set(handle, proc);
     this.pump(proc);
@@ -243,6 +246,7 @@ export class PiManager {
       }
       if (typeof v !== "object" || v === null) return;
       const msg = v as Record<string, unknown>;
+      this.noteModel(p, msg);
       if (msg.type === "response" && msg.command === "get_state") this.notePath(p, msg);
       if (msg.type === "response" && typeof msg.id === "string") {
         const waiting = p.pending.get(msg.id);
@@ -289,6 +293,30 @@ export class PiManager {
     // the session file: a new session gets it with its first message, a fork or switch changes it
     const t = msg.type;
     if (t === "agent_settled" || (!p.sessionPath && (t === "agent_start" || t === "message_end"))) this.askPath(p);
+  }
+
+  /** Take the model from the answer to get_state, set_model or cycle_model (what the LLM limits go by, llmGate.ts) */
+  private noteModel(p: PiProc, msg: Record<string, unknown>) {
+    if (msg.type !== "response" || msg.success === false) return;
+    const cmd = msg.command;
+    if (cmd !== "get_state" && cmd !== "set_model" && cmd !== "cycle_model") return;
+    const d = msg.data;
+    if (typeof d !== "object" || d === null) return;
+    const m = cmd === "set_model" ? d : (d as { model?: unknown }).model;
+    if (typeof m !== "object" || m === null) return;
+    const { provider, id } = m as { provider?: unknown; id?: unknown };
+    if (typeof provider === "string" && provider && typeof id === "string") p.model = { provider, id };
+  }
+
+  /** The model a process works with, null = not known yet (no answer to get_state or set_model so far) */
+  modelOf(handle: number): { provider: string; id: string } | null {
+    return this.procs.get(handle)?.model ?? null;
+  }
+
+  /** A message of PiBar itself in the event stream of a process (e.g. "waiting for a free slot"): buffered and sent like Pi's events */
+  notice(handle: number, msg: Record<string, unknown>) {
+    const p = this.procs.get(handle);
+    if (p) this.event(p, msg);
   }
 
   /** Ask Pi for its session file (get_state); the answer goes through notePath */

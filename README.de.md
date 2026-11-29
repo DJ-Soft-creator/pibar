@@ -51,8 +51,15 @@ MIT-Lizenz
   Extension live (Klick zeigt die Tool-Karte), und „Neuer Subagent …“ im Session-Menü startet eine eigene Kind-Session
   mit einer Agenten-Definition des Hosts (`~/.pi/agent/agents/*.md` oder `.pi/agents`: Tools, Modell, System-Prompt);
   sie läuft mit dem Modell des Agenten, dem dieser Session oder einem im Dialog gewählten – nie mit Pis Standard.
-  Standardmäßig laufen sie nacheinander (Einstellungen → Chat → Subagents stellt auf parallel um), und ein laufender
-  Subagent hat einen ■-Stopp-Knopf
+  Standardmäßig laufen sie nacheinander; pro Session erlaubt „Subagents gleichzeitig“ im Session-Menü 2–4 zugleich
+  (Einstellungen → Chat → Subagents ist der Standard für alle Sessions), und ein laufender Subagent hat einen
+  ■-Stopp-Knopf
+- **LLM-Limits (Webapp)**: der Admin legt pro Provider (der Teil vor dem `/` im Modellnamen) fest, wie viele Anfragen
+  gleichzeitig laufen dürfen – z. B. `macmini` = 1, `pc` = 2, ein Cloud-Provider = 4 – und optional, wie viele pro User
+  (Mehr → LLM-Limits). Weitere Anfragen warten in einer Warteschlange, die die User abwechselnd bedient: der Chat zeigt
+  „Wartet auf macmini – Platz 2“, ■ nimmt die Nachricht zurück. Ein Platz gilt für eine ganze Antwort; ein Provider
+  ohne Zeile hat kein Limit. Die Limits gelten nur auf dem Webapp-Server – nicht für die Desktop-App und nicht für
+  Läufe im Hintergrund
 - **Werkzeugleiste** an der Eingabe: ein dezentes `+`; kommt die Maus in die Nähe, blenden weitere Knöpfe ein –
   **Dateien anhängen** (Textdateien und Bilder, auch per Drag & Drop oder Einfügen; als Chips über der Eingabe),
   **Screenshot**, **Skills** und **Tools**

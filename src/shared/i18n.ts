@@ -1204,6 +1204,30 @@ const de = {
   "{file} is the recording; the command prints the text. It runs inside the webapp's Docker container, so the program must be installed there (the standard image has none).":
     "{file} ist die Aufnahme; der Befehl gibt den Text aus. Er läuft im Docker-Container der Webapp, das Programm muss also dort installiert sein (das Standard-Image hat keins).",
   // (end of webapp: settings & extras)
+  // LLM limits
+  "Waiting for {provider} – place {n}": "Wartet auf {provider} – Platz {n}",
+  "Could not start": "Konnte nicht starten",
+  "LLM limits": "LLM-Limits",
+  "Per user": "Pro User",
+  "e.g. macmini": "z. B. macmini",
+  "no extra limit": "kein eigenes Limit",
+  "All users together, 1–{max}": "Alle User zusammen, 1–{max}",
+  "Optional, below the total": "Optional, unter dem Gesamtwert",
+  "No limits yet – every provider runs without a limit.": "Noch keine Limits – jeder Provider läuft ohne Begrenzung.",
+  "Running now": "Läuft gerade",
+  "Nothing is running right now.": "Gerade läuft nichts.",
+  Refresh: "Aktualisieren",
+  "+ Add limit": "+ Limit hinzufügen",
+  "{provider}: {active} running, {waiting} waiting (no limit)":
+    "{provider}: {active} laufen, {waiting} warten (kein Limit)",
+  "{provider}: {active} of {max} running, {waiting} waiting": "{provider}: {active} von {max} laufen, {waiting} warten",
+  "How many prompts may run at the same time per provider (the part before the / in the model name). A prompt keeps its place for a whole answer; more wait in a queue that serves the users in turn. A provider without a row has no limit.":
+    "Wie viele Anfragen pro Provider gleichzeitig laufen dürfen (der Teil vor dem / im Modellnamen). Eine Anfrage behält ihren Platz für eine ganze Antwort; weitere warten in einer Warteschlange, die die User abwechselnd bedient. Ein Provider ohne Zeile hat kein Limit.",
+  "The limits count on this server only: the desktop app and runs in the background are not counted.":
+    "Die Limits gelten nur auf diesem Server: die Desktop-App und Läufe im Hintergrund werden nicht mitgezählt.",
+  "Subagents at once": "Subagents gleichzeitig",
+  "As in the settings": "Wie in den Einstellungen",
+  "{n} at the same time": "{n} gleichzeitig",
 } as const;
 
 export type Msg = keyof typeof de;

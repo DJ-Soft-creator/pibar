@@ -5,6 +5,7 @@
 import { argOptBool, argOptString, argOptStringArray, CommandError, type CommandContext, type CommandRegistry } from "../commands.js";
 import { canUseHost } from "../helpers.js";
 import type { PiManager } from "../host/pi.js";
+import type { LlmGate } from "../llmGate.js";
 import { isSessionFile } from "../host/sessions.js";
 import { isRecord } from "../validation.js";
 
@@ -17,7 +18,7 @@ function handleOf(ctx: CommandContext, pi: PiManager, args: Record<string, unkno
   return handle;
 }
 
-export function registerPiCommands(registry: CommandRegistry, pi: PiManager) {
+export function registerPiCommands(registry: CommandRegistry, pi: PiManager, gate?: LlmGate) {
   registry.register("pi_open", {
     host: true,
     run: async (ctx, args) => {
@@ -60,8 +61,14 @@ export function registerPiCommands(registry: CommandRegistry, pi: PiManager) {
     run: async (ctx, args) => {
       const handle = handleOf(ctx, pi, args);
       if (!isRecord(args.cmd) || typeof args.cmd.type !== "string") throw new CommandError(400, "cmd must be a Pi command");
-      return pi.send(handle, args.cmd);
+      // a prompt that starts a turn waits for a free slot of its provider (llmGate.ts)
+      return gate ? gate.send(handle, ctx.user.id, args.cmd) : pi.send(handle, args.cmd);
     },
+  });
+  /** What the LLM limits are busy with now: per provider the limit, running and waiting prompts (admins) */
+  registry.register("llm_status", {
+    admin: true,
+    run: () => gate?.status() ?? [],
   });
   registry.register("pi_reply", {
     run: (ctx, args) => {

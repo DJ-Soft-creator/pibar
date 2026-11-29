@@ -156,9 +156,10 @@ export class Composer {
     this.quickBar.replaceChildren(...list.map((a) => h("button", { type: "button", class: "quick-btn", title: a.text, onclick: () => this.cb.quick(a) }, a.name)));
   }
 
-  setState(streaming: boolean, detached: boolean, background: boolean) {
+  /** `waiting`: the message waits for a free slot of its provider – only Stop is offered (it takes the message back) */
+  setState(streaming: boolean, detached: boolean, background: boolean, waiting = false) {
     this.streaming = streaming;
-    this.stopBtn.hidden = !streaming;
+    this.stopBtn.hidden = !streaming && !waiting;
     this.bgChip.hidden = !background || streaming;
     this.sendBtn.disabled = detached;
     this.input.placeholder = detached ? t("Runs in the background …") : streaming ? t("Message while Pi works") : t("Message to Pi");

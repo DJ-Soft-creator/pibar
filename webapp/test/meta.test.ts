@@ -113,6 +113,20 @@ test("app config: validation, secrets hidden and kept, file mode 0600", (t) => {
   assert.deepEqual(keepSecrets({ apiKey: "new", apiKeySet: true }, { apiKey: "old" }), { apiKey: "new" });
 });
 
+test("app config: LLM limits are validated, cleaned and survive a restart", (t) => {
+  const dir = tmp(t);
+  assert.match(String(validateSettings({ llmLimits: [{ provider: "pc", max: 0 }] })), /pc/);
+  assert.match(String(validateSettings({ llmLimits: [{ provider: "pc", max: 1 }, { provider: "PC", max: 2 }] })), /twice/);
+  const ok = validateSettings({ llmLimits: [{ provider: " macmini ", max: "1" }, { provider: "cloud", max: 4, perUser: 9 }] });
+  assert.ok(typeof ok !== "string");
+  assert.deepEqual(ok.llmLimits, [{ provider: "macmini", max: 1 }, { provider: "cloud", max: 4 }]);
+  const s = new AppConfigStore(dir);
+  s.save({ ...s.settings, llmLimits: [{ provider: "macmini", max: 1 }, { provider: "cloud", max: 4, perUser: 2 }] });
+  assert.deepEqual(new AppConfigStore(dir).settings.llmLimits, [{ provider: "macmini", max: 1 }, { provider: "cloud", max: 4, perUser: 2 }]);
+  // old files without the field load with no limits
+  assert.deepEqual((validateSettings({ presets: [] }) as { llmLimits: unknown }).llmLimits, []);
+});
+
 test("meta commands: host rights on session keys and projects; every user has an own organisation", async (t) => {
   const dir = tmp(t);
   const metas = new UserMetaStores(dir);

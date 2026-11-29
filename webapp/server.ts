@@ -11,6 +11,7 @@ import { HostExec, LocalRunner, SshRunner } from "./src/server/host/hostexec.js"
 import { toTarget } from "./src/server/hosts.js";
 import { PiManager } from "./src/server/host/pi.js";
 import { AppConfigStore } from "./src/server/appConfig.js";
+import { LlmGate } from "./src/server/llmGate.js";
 import { ApiTokenStore } from "./src/server/apiTokens.js";
 import { importLegacyConfig, MetaStore, UserMetaStores } from "./src/server/meta.js";
 import { startWebPush } from "./src/server/push.js";
@@ -55,13 +56,18 @@ if (!legacyMeta.exists && store.legacyConfig) {
 }
 const metas = new UserMetaStores(dataDir, legacyMeta);
 const appConfig = new AppConfigStore(dataDir);
+// LLM limits (prompts at the same time per provider and user): the queue in front of Pi's prompts
+const llmGate = new LlmGate(pi);
+llmGate.setLimits(appConfig.settings.llmLimits);
+llmGate.start();
+appConfig.onChange(() => llmGate.setLimits(appConfig.settings.llmLimits));
 
 const app = createApp(store, {
   clientDir,
   cookieSecure,
   appConfig,
   commands: {
-    registry: createRegistry({ pi, metas, appConfig }),
+    registry: createRegistry({ pi, metas, appConfig, llmGate }),
     exec,
     resolveHost: (id) => {
       const h = store.hosts.get(id);
@@ -84,6 +90,7 @@ pi.startSweeper((handle) => watched.isWatched(handle));
 // stop the Pi processes with the container (docker stop sends SIGTERM)
 for (const sig of ["SIGTERM", "SIGINT"] as const) {
   process.on(sig, () => {
+    llmGate.stop();
     pi.closeAll();
     process.exit(0);
   });

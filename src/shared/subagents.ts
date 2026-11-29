@@ -88,9 +88,11 @@ export function resolveAgentModel(
 }
 
 /**
- * Does a new subagent have to wait its turn? In sequential mode (the default, also when the setting is unset) it
- * waits while another one is running; in parallel mode it never waits. Only PiBar's own child sessions are gated.
+ * Does a new subagent have to wait its turn? `limit` is how many may run at once (subagentLimit in llmLimits.ts); the
+ * old modes still work: "sequential" (also unset) = one at a time, "parallel" = never waits. Only PiBar's own child
+ * sessions are gated.
  */
-export function subagentWaits(mode: "sequential" | "parallel" | undefined, activeCount: number): boolean {
-  return mode !== "parallel" && activeCount > 0;
+export function subagentWaits(limit: number | "sequential" | "parallel" | undefined, activeCount: number): boolean {
+  if (typeof limit === "number") return activeCount >= limit;
+  return limit !== "parallel" && activeCount > 0;
 }

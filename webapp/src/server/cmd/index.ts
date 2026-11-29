@@ -3,6 +3,7 @@
 import { CommandRegistry } from "../commands.js";
 import type { AppConfigStore } from "../appConfig.js";
 import type { PiManager } from "../host/pi.js";
+import type { LlmGate } from "../llmGate.js";
 import type { UserMetaStores } from "../meta.js";
 import { registerBgCommands } from "./bg.js";
 import { registerDiagCommands } from "./diag.js";
@@ -30,6 +31,8 @@ export interface RegistryDeps {
   /** Organisation of the session list and shared settings; without them meta_* / app_config_get are missing */
   metas?: UserMetaStores;
   appConfig?: AppConfigStore;
+  /** The queue behind the LLM limits; without it prompts go straight to Pi */
+  llmGate?: LlmGate;
 }
 
 export function createRegistry(deps: RegistryDeps = {}): CommandRegistry {
@@ -45,7 +48,7 @@ export function createRegistry(deps: RegistryDeps = {}): CommandRegistry {
   registerDiagCommands(registry);
   registerVoiceCommands(registry, deps);
   if (deps.pi) {
-    registerPiCommands(registry, deps.pi);
+    registerPiCommands(registry, deps.pi, deps.llmGate);
     registerBgCommands(registry, deps.pi);
   }
   if (deps.metas && deps.appConfig) registerMetaCommands(registry, deps.metas, deps.appConfig);

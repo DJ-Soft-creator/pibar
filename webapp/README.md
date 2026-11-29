@@ -121,6 +121,28 @@ Model presets, quick actions, chat colours (profiles per host, light and dark) a
 all users and stored in `DATA_DIR/app-config.json` (mode 0600). API keys of the voice services stay on the server:
 the admin pages only show whether a key is stored, an empty key field keeps it.
 
+## LLM limits (admin → More)
+
+Which provider may run how many prompts at the same time, e.g. `macmini` = 1 (llama-swap on the Mac mini, one request at
+a time), `pc` = 2, a cloud provider = 4, optionally with a per-user cap. The key is the provider part of the model
+(`provider/model id`), so every host and model with the same provider name shares one limit. Stored in
+`app-config.json` as `llmLimits`; the admin page also shows what each provider is busy with right now (`llm_status`).
+
+How it works (`src/server/llmGate.ts`, queue in `slotGate.ts`):
+
+- A prompt that starts a new turn asks for a slot of its provider (the model comes from `get_state` / `set_model`
+  answers of the Pi process). Free → it runs at once; full → it waits and the chat gets `pibar_queue` events
+  ("Waiting for macmini – place 2"). ■ (`abort`) takes a waiting prompt back.
+- The slot is held for the whole turn and given back at `agent_settled`, when the process ends, when Pi refuses the
+  prompt or handles it without a turn (slash command), or after 6 hours (lease, so a crashed turn cannot block).
+- The queue serves the users in turn (fewest running first, then the one served longest ago), so one user with many
+  sessions does not block the others; the per-user cap is checked per provider across all hosts.
+- A message that arrives while the session's own turn runs goes to Pi's queue (steer / follow-up) and needs no slot.
+- Lowering a limit never stops a running prompt; raising it starts waiting ones at once.
+
+Not counted: sessions the desktop app runs itself and runs in the background (`bg_*`). The desktop's own limit is
+per session: "Subagents at once" in the session menu (`SessionMeta.parallel`).
+
 ## Voice
 
 Dictation, text improvement and reading aloud call OpenAI-compatible APIs (OpenAI, Groq, speaches, Ollama,

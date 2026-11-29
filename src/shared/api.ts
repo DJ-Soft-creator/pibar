@@ -138,6 +138,19 @@ export interface ModelPreset {
   thinking: string;
 }
 
+/**
+ * Limit of simultaneous prompts for one provider (the part before the "/" of "provider/model id"): "macmini" = 1,
+ * "pc" = 2, a cloud provider = 4. `perUser` caps what one user may run at once at that provider. Managed by the
+ * webapp's admin (app-config.json) and enforced by its queue, see src/shared/llmLimits.ts.
+ */
+export interface LlmLimit {
+  provider: string;
+  /** Prompts at the same time, all users together (1–99) */
+  max: number;
+  /** Prompts at the same time per user, below `max`; absent = only the total counts */
+  perUser?: number;
+}
+
 /** Quick action button under the input, on the right (Rust: QuickActionCfg in config.rs) */
 export interface QuickAction {
   id: string;
@@ -225,6 +238,11 @@ export interface SessionMeta {
   planMode?: boolean;
   /** Journal mode of this session (src/main/journalMode.ts): large editor, Enter = new line, ⌘Enter sends */
   journal?: boolean;
+  /**
+   * How many subagents of this session run at the same time: 1 = one after another, more = that many in parallel;
+   * absent = the global setting (ui.subagentMode). See subagentLimit in src/shared/llmLimits.ts.
+   */
+  parallel?: number;
   /** Key of the parent session ("<hostId>|<sessionPath>") when this is a subagent session started by PiBar */
   parentKey?: string;
   /** Agent definition this subagent session runs as (src-tauri/src/agents.rs) */

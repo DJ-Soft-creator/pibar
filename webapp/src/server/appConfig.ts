@@ -1,9 +1,10 @@
 // Settings of the webapp that all users share, managed by the admin (app-config.json): model presets, quick action
-// buttons, chat colour profiles, the descriptions of the session colours, and the voice services. Field shapes as in
+// buttons, chat colour profiles, the descriptions of the session colours, the voice services and the LLM limits. Field shapes as in
 // AppConfig of src/shared/api.ts. API keys of the voice services stay on the server: publicConfig() leaves them out.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
+import { cleanLlmLimits, validateLlmLimits, type LlmLimit } from "./slotGate.js";
 import { isRecord } from "./validation.js";
 
 export interface AppSettings {
@@ -17,6 +18,8 @@ export interface AppSettings {
   sessionColorLabels: Record<string, string>;
   /** Voice services (VoiceCfg-like); apiKey fields are secret */
   voice: Record<string, unknown>;
+  /** LlmLimit[]: { provider, max, perUser? } – prompts at the same time per provider, see llmGate.ts */
+  llmLimits: LlmLimit[];
 }
 
 export const defaultSettings = (): AppSettings => ({
@@ -25,6 +28,7 @@ export const defaultSettings = (): AppSettings => ({
   colorProfiles: [],
   sessionColorLabels: {},
   voice: {},
+  llmLimits: [],
 });
 
 const isList = (v: unknown): v is Record<string, unknown>[] => Array.isArray(v) && v.every(isRecord);
@@ -46,6 +50,11 @@ export function validateSettings(body: unknown): AppSettings | string {
   if (body.voice !== undefined) {
     if (!isRecord(body.voice)) return "voice must be an object";
     out.voice = body.voice;
+  }
+  if (body.llmLimits !== undefined) {
+    const bad = validateLlmLimits(body.llmLimits);
+    if (bad) return bad;
+    out.llmLimits = cleanLlmLimits(body.llmLimits as LlmLimit[]);
   }
   return out;
 }

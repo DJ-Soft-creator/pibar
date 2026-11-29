@@ -95,6 +95,7 @@ function renderPage() {
     case "admin/quick-actions":
     case "admin/colors":
     case "admin/voice":
+    case "admin/llm-limits":
       if (isAdmin()) void renderAdminConfig(page, route);
       else go("more");
       break;

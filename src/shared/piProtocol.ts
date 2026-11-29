@@ -109,6 +109,14 @@ export type PiEvent =
   /** The queue of messages waiting while Pi works changed (complete lists) */
   | { type: "queue_update"; steering?: string[]; followUp?: string[] }
   | { type: "agent_start" | "turn_start" | "agent_settled" }
+  /** The webapp server holds the prompt back until the provider has a free slot (webapp/src/server/llmGate.ts) */
+  | {
+      type: "pibar_queue";
+      state: "waiting" | "started" | "cancelled" | "failed";
+      provider?: string;
+      position?: number;
+      error?: string;
+    }
   | { type: "message_start" | "message_end"; message?: PiMessage }
   | { type: "message_update"; assistantMessageEvent?: AssistantMessageEvent }
   | { type: "tool_execution_start"; toolCallId: string; toolName?: string; args?: ToolArgs }

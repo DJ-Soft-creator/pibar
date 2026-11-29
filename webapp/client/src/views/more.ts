@@ -120,6 +120,7 @@ export function renderMore(root: HTMLElement, onLogout: () => void, rerender: ()
             button(t("Quick actions"), () => go("admin/quick-actions")),
             button(t("Chat colours"), () => go("admin/colors")),
             button(t("Voice"), () => go("admin/voice")),
+            button(t("LLM limits"), () => go("admin/llm-limits")),
           ),
         ),
       ]

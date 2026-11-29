@@ -62,6 +62,7 @@ Bewusste Abweichungen und Restpunkte:
 | Dateien: Baum, Ansicht, Bearbeiten, Diff, Upload/Download, Löschen, Git-Historie, Commit | vorhanden |
 | Diktieren, Text verbessern, Vorlesen | vorhanden (Dienste in den Webapp-Einstellungen) |
 | Einstellungen: Presets, Quick Actions, Farbprofile, Farbbeschreibungen, Sprache, Design, Textgröße | vorhanden |
+| LLM-Limits: gleichzeitige Anfragen pro Provider und User (Warteschlange, Admin-Seite), Subagents gleichzeitig pro Session | vorhanden (nur Webapp-Server; Desktop und Hintergrund-Runs zählen nicht mit) |
 | Terminal, Quick-Bar, globale Hotkeys, Doppeltipp, Bildschirmfoto/OCR, App-Badge | bewusst weggelassen (Desktop-only) |
 | Abgleich mit dem Desktop | Zwei-Wege-Sync mit API-Token, Session-Sperre in beide Richtungen |
 

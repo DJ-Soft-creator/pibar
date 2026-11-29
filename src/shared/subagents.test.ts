@@ -124,4 +124,11 @@ describe("subagentWaits", () => {
     expect(subagentWaits("parallel", 0)).toBe(false);
     expect(subagentWaits("parallel", 3)).toBe(false);
   });
+
+  it("a number is how many may run at once", () => {
+    expect(subagentWaits(1, 0)).toBe(false);
+    expect(subagentWaits(1, 1)).toBe(true);
+    expect(subagentWaits(3, 2)).toBe(false);
+    expect(subagentWaits(3, 3)).toBe(true);
+  });
 });

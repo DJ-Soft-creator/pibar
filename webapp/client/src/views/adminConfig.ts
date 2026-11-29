@@ -1,5 +1,5 @@
 // Shared settings for admins (tasks I4, I5, J1/J2 settings): model presets, quick actions, chat colours and colour
-// descriptions, voice services. Stored on the server: the page loads GET /api/app-config (API keys only as
+// descriptions, voice services, LLM limits. Stored on the server: the page loads GET /api/app-config (API keys only as
 // "apiKeySet"), changes its part and sends the whole object back with PUT (an empty key with apiKeySet keeps it).
 import "./adminConfig.css";
 import { errMsg, h } from "@shared/dom";
@@ -10,6 +10,7 @@ import { currentRoute, type Route } from "../state";
 import { empty, header } from "../ui";
 import { renderColors } from "./adminColors";
 import { backToMore } from "./adminForm";
+import { renderLimits } from "./adminLimits";
 import { renderPresets, renderQuickActions } from "./adminPresets";
 import { renderVoice } from "./adminVoice";
 
@@ -24,6 +25,7 @@ const TITLES: Partial<Record<Route, () => string>> = {
   "admin/quick-actions": () => t("Quick actions"),
   "admin/colors": () => t("Chat colours"),
   "admin/voice": () => t("Voice"),
+  "admin/llm-limits": () => t("LLM limits"),
 };
 
 export async function renderAdminConfig(root: HTMLElement, section: Route) {
@@ -58,6 +60,9 @@ export async function renderAdminConfig(root: HTMLElement, section: Route) {
       break;
     case "admin/voice":
       renderVoice(body, settings, save);
+      break;
+    case "admin/llm-limits":
+      renderLimits(body, settings, save);
       break;
     default:
       body.append(empty(section));

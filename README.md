@@ -49,7 +49,13 @@ License
   live (a click shows the tool card), and "New subagent …" in the session menu starts a child session of its own with
   an agent definition of the host (`~/.pi/agent/agents/*.md` or `.pi/agents`: tools, model, system prompt); it runs
   with the agent's model, this session's model or one picked in the dialog – never Pi's default. They run one after
-  another by default (Settings → Chat → Subagents switches to parallel), and a running subagent has a ■ stop button
+  another by default; per session "Subagents at once" in the session menu allows 2–4 together (Settings → Chat →
+  Subagents is the default for all sessions), and a running subagent has a ■ stop button
+- **LLM limits (webapp)**: the admin sets per provider (the part before the `/` of the model name) how many prompts may
+  run at the same time – e.g. `macmini` = 1, `pc` = 2, a cloud provider = 4 – and optionally how many per user (More →
+  LLM limits). Further prompts wait in a queue that serves the users in turn: the chat shows "Waiting for macmini –
+  place 2", ■ takes the message back. A slot is held for a whole answer; a provider without a row has no limit. The
+  limits count on the webapp server only – not the desktop app and not runs in the background
 - **Tool dock** at the input: a quiet `+`; when the mouse comes near, more buttons fade in – **attach files** (text files
   and images, also by drag & drop or paste; shown as chips above the input), **screenshot**, **skills** and **tools**
 - **Skills and commands**: type `/` in the input (or use the dock) for the session's skills, prompt templates and

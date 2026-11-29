@@ -1,7 +1,7 @@
 // The shared settings of the webapp as every user sees them (app_config_get: presets, quick actions, colour
 // profiles, colour descriptions, voice services without API keys), kept in memory and reloaded when an admin saves
 // them (WebSocket message "config/app-updated"). Used by the chat colours and the voice functions.
-import type { ColorProfile, ModelPreset, QuickAction } from "@shared/api";
+import type { ColorProfile, LlmLimit, ModelPreset, QuickAction } from "@shared/api";
 import { invoke } from "./bridge";
 import { onSocketMessage } from "./socketBus";
 
@@ -28,6 +28,8 @@ export interface SharedConfig {
   colorProfiles: WebColorProfile[];
   sessionColorLabels: Record<string, string>;
   voice: WebVoiceCfg;
+  /** Prompts at the same time per provider (admin page "LLM limits") */
+  llmLimits: LlmLimit[];
 }
 
 let config: SharedConfig | null = null;

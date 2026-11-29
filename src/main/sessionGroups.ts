@@ -380,6 +380,15 @@ export function bulkMenu(keys: string[]): MenuEntry[] {
   ];
 }
 
+/** Choices of "Subagents at once" in the session menu: how many subagents of the session run together (undefined = as in the settings) */
+const SUBAGENT_CHOICES: [number | undefined, () => string][] = [
+  [undefined, () => t("As in the settings")],
+  [1, () => t("One after another")],
+  [2, () => t("{n} at the same time", { n: 2 })],
+  [3, () => t("{n} at the same time", { n: 3 })],
+  [4, () => t("{n} at the same time", { n: 4 })],
+];
+
 /** Right click or "⋯" on a session (on a selected one: actions for the whole selection) */
 export function sessionMenu(anchor: HTMLElement, s: SessionRef, at?: { x: number; y: number }) {
   const key = refKey(s);
@@ -407,6 +416,12 @@ export function sessionMenu(anchor: HTMLElement, s: SessionRef, at?: { x: number
       ? ([
           { separator: true },
           { label: t("New subagent …"), onSelect: () => s.tab && subagentDialog(s.tab) },
+          { heading: t("Subagents at once") },
+          ...SUBAGENT_CHOICES.map(([n, label]): MenuEntry => ({
+            label: label(),
+            selected: m.parallel === n,
+            onSelect: () => setMeta(key, { parallel: n }),
+          })),
         ] as MenuEntry[])
       : []),
     { separator: true },

@@ -98,6 +98,8 @@ export class ChatSession {
   piStats: PiSessionStats | null = null;
   live: LiveStats = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, lastContext: 0, responses: 0 };
   queue: { steering: string[]; followUp: string[] } = { steering: [], followUp: [] };
+  /** The last message waits for a free slot of its provider (LLM limits of the server); null = it does not */
+  slotWait: { provider: string; position: number } | null = null;
   contextMode: ContextMode = "";
   contextStripped: string[] = [];
   temperature: number | null = null;
@@ -569,6 +571,9 @@ export class ChatSession {
         return false;
       case "queue_update":
         this.queue = { steering: ev.steering ?? [], followUp: ev.followUp ?? [] };
+        return true;
+      case "pibar_queue":
+        this.slotWait = ev.state === "waiting" ? { provider: ev.provider ?? "", position: ev.position ?? 1 } : null;
         return true;
       case "extension_ui_request":
         if (ev.method === "setStatus" && ev.statusKey === "pibar-temperature") {

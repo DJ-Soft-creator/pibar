@@ -16,6 +16,7 @@ export type Route =
   | "admin/quick-actions"
   | "admin/colors"
   | "admin/voice"
+  | "admin/llm-limits"
   | "desktops";
 
 /** The session shown in the chat tab; path null = a new session (Pi creates the file with the first message) */
@@ -38,6 +39,7 @@ const ROUTES: Route[] = [
   "admin/quick-actions",
   "admin/colors",
   "admin/voice",
+  "admin/llm-limits",
   "desktops",
 ];
 

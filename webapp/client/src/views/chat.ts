@@ -256,6 +256,10 @@ export class ChatView {
       uiRequest(this.session.handle, ev, (text) => this.composer.fill(text));
     }
     if (!hidden) this.list.onEvent(ev);
+    if (ev.type === "pibar_queue") {
+      this.activity.textContent = "";
+      if (ev.state === "failed") toast(`${t("Could not start")}: ${ev.error ?? ""}`, "err");
+    }
     switch (ev.type) {
       case "agent_start":
         this.questions = [];
@@ -323,10 +327,11 @@ export class ChatView {
     this.modelChip.classList.toggle("preset", !!s.presetId);
     this.modelChip.disabled = !s.alive;
     this.list.setMode(s.viewMode());
-    this.activity.hidden = !s.streaming;
-    if (!s.streaming) this.activity.textContent = "";
+    this.activity.hidden = !s.streaming && !s.slotWait;
+    if (s.slotWait) this.activity.textContent = t("Waiting for {provider} – place {n}", { provider: s.slotWait.provider, n: s.slotWait.position });
+    else if (!s.streaming) this.activity.textContent = "";
     else if (!this.activity.textContent) this.activity.textContent = s.detached ? t("Runs in the background …") : t("Pi is working …");
-    this.composer.setState(s.streaming, s.detached, s.background);
+    this.composer.setState(s.streaming, s.detached, s.background, !!s.slotWait);
     this.composer.setQueue(s.queue.steering, s.queue.followUp);
     renderStatusLine(this.statusLine, s);
     this.questionBar.hidden = !this.questions.length || s.streaming;

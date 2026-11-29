@@ -4,6 +4,7 @@
 import { api, type AgentInfo } from "../shared/api";
 import { h, errMsg, openModal, toast } from "../shared/dom";
 import { t } from "../shared/i18n";
+import { subagentLimit } from "../shared/llmLimits";
 import { subagentWorking, resolveAgentModel, subagentWaits, type SubagentRun } from "../shared/subagents";
 import { isWorking } from "./activity";
 import { metaOf, refKey, setMeta } from "./sessionGroups";
@@ -114,24 +115,39 @@ export function sessionKids(
   );
 }
 
-// ---------- Concurrency: one after another (default) or at the same time ----------
-// Small hardware often cannot run several jobs at once, so by default a new subagent waits until the running one is
-// done. The setting "Subagents" (settings.ts, ui.subagentMode) switches to parallel. Only PiBar's own child sessions
-// are gated here; the runs of Pi's subagent extension happen inside Pi's process.
-const active = new Set<SessionTab>();
-const waiting: Array<() => void> = [];
+// ---------- Concurrency: one after another (default) or several at the same time ----------
+// Small hardware often cannot run several jobs at once, so by default a new subagent waits until the running one of
+// its session is done. How many may run at once is chosen per session (SessionMeta.parallel, "Subagents at once" in
+// the session menu); without a choice the setting "Subagents" (settings.ts, ui.subagentMode) decides. Only PiBar's
+// own child sessions are gated here; the runs of Pi's subagent extension happen inside Pi's process.
+/** Running subagent tabs (they hold a slot until their first task settles) → the session that started them */
+const active = new Map<SessionTab, SessionTab>();
+const waiting: Array<{ parent: SessionTab; run: () => void }> = [];
 
-function parallel(): boolean {
-  return state.config.ui.subagentMode === "parallel";
+/** Subagents of one session that hold a slot now */
+function activeOf(parent: SessionTab): number {
+  let n = 0;
+  for (const p of active.values()) if (p === parent) n++;
+  return n;
 }
 
-/** Start queued subagents as slots free up: all of them in parallel mode, one at a time otherwise. */
+/** How many subagents of this session may run at once */
+export function parallelOf(parent: SessionTab): number {
+  return subagentLimit(metaOf(parent.key).parallel, state.config.ui.subagentMode);
+}
+
+/** Forget subagent tabs that are gone */
+function prune(): void {
+  for (const tab of [...active.keys()]) if (!tab.alive) active.delete(tab);
+}
+
+/** Start queued subagents as slots free up, in the order they were asked for */
 function pump(): void {
-  for (const tab of [...active]) if (!tab.alive) active.delete(tab);
-  if (parallel()) {
-    while (waiting.length) waiting.shift()!();
-  } else if (!active.size && waiting.length) {
-    waiting.shift()!();
+  prune();
+  for (const q of [...waiting]) {
+    if (subagentWaits(parallelOf(q.parent), activeOf(q.parent))) continue;
+    waiting.splice(waiting.indexOf(q), 1);
+    q.run(); // takes its slot at once (openAgentSession), so the next one in the loop sees it
   }
 }
 
@@ -140,16 +156,16 @@ export function subagentClosed(tab: SessionTab): void {
   if (active.delete(tab)) pump();
 }
 
-/** Start a subagent now, or queue it when subagents run one after another and one is already going. */
+/** Start a subagent now, or queue it when its session already runs as many as it may at once. */
 export function requestSubagent(parent: SessionTab, agent: AgentInfo, task: string, modelChoice = ""): void {
-  for (const tab of [...active]) if (!tab.alive) active.delete(tab);
+  prune();
   const run = () => {
     openAgentSession(parent, agent, task, modelChoice).catch((e) => toast(errMsg(e), "err"));
   };
-  if (!subagentWaits(state.config.ui.subagentMode, active.size)) {
+  if (!subagentWaits(parallelOf(parent), activeOf(parent))) {
     run();
   } else {
-    waiting.push(run);
+    waiting.push({ parent, run });
     toast(t("Subagent queued – it starts when the running one is done."));
   }
 }
@@ -174,7 +190,7 @@ export async function openAgentSession(
     },
   };
   const tab = new SessionTab(parent.hostId, parent.cwd, null, agent.name, cb);
-  active.add(tab);
+  active.set(tab, parent);
   try {
     const prompt = await api.agentPromptFile(parent.hostId, agent.path);
     tab.toolset = agent.tools ?? null;
