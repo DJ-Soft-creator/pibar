@@ -6,7 +6,6 @@
 import "./sessions.css";
 import type { Project } from "@shared/api";
 import { h } from "@shared/dom";
-import { shortPath } from "@shared/format";
 import { t } from "@shared/i18n";
 import { colorLabel } from "@shared/sessionColors";
 import { isSearching, matchesQuery } from "@shared/search";
@@ -31,8 +30,10 @@ import {
   toggleCollapsed,
   wireData,
 } from "./sessionsData";
-import { groupSheet, newSessionInProject, projectDialog, projectSheet, viewSheet } from "./sessionsOrg";
+import { groupSheet, viewSheet } from "./sessionsOrg";
+import { newSessionInProject, projectDialog, projectSheet } from "./sessionsProjectDialog";
 import { remindersBlock } from "./sessionsReminders";
+import { projectBlock } from "./sessionsProjects";
 import { hostRows, marks, projectIdOf, sessionSections, type ListRow, type RowActions } from "./sessionsRows";
 import { hitsBlock, researchHosts, search, setQuery } from "./sessionsSearch";
 import { selection, selectionBar, setSelecting } from "./sessionsSelect";
@@ -185,7 +186,8 @@ function fill() {
     (!searching || matchesQuery([r.title, r.s.title, r.cwd], search.query)) &&
     (!filtering || passesFilter({ ...r, open: r.key === open }, p.filter, p.colors));
   const rowsByHost = new Map(hosts.map((x) => [x.id, hostRows(x.id).filter(keep)]));
-  const shownProjects = projects().filter((pr) => rowsByHost.has(pr.hostId));
+  // subprojects are drawn inside their main project's block
+  const shownProjects = projects().filter((pr) => !pr.parentId && rowsByHost.has(pr.hostId));
   const projectRows = (pr: Project) => (rowsByHost.get(pr.hostId) ?? []).filter((r) => projectIdOf(r) === pr.id);
   const inProject = new Set(shownProjects.flatMap((pr) => projectRows(pr).map((r) => r.key)));
   const visible: string[] = [];
@@ -252,43 +254,15 @@ function fill() {
     );
   }
 
+  // main projects with their subprojects nested inside (sessionsProjects.ts)
   const projBlocks = shownProjects
-    .map((pr) => ({ pr, rows: projectRows(pr) }))
-    .filter((x) => !trimmed || x.rows.length)
-    .map(({ pr, rows }) => {
-      visible.push(...rows.map((r) => r.key));
-      const id = `p:${pr.id}`;
-      const closed = isCollapsed(id);
-      const where = [shortPath(pr.dir) || "~", state.hosts.length > 1 ? state.hosts.find((x) => x.id === pr.hostId)?.name : ""]
-        .filter(Boolean)
-        .join(" · ");
-      return h(
-        "section",
-        { class: `sl-block sl-proj ${closed ? "collapsed" : ""}` },
-        h(
-          "div",
-          { class: "sl-block-row" },
-          h(
-            "button",
-            { type: "button", class: "sl-block-head", "aria-expanded": closed ? "false" : "true", onclick: () => toggleCollapsed(id) },
-            h("span", { class: "sl-chev" }, "▾"),
-            h("span", { class: "sl-block-name" }, pr.name, h("small", {}, where)),
-            ...marks(rows),
-            h("span", { class: "sl-count" }, String(rows.length)),
-          ),
-          iconBtn(t("New session in {project}", { project: pr.name }), "+", () => newSessionInProject(pr), "sl-add"),
-          iconBtn(`${t("More …")} ${pr.name}`, "⋯", () => projectSheet(pr), "sl-add"),
-        ),
-        closed
-          ? null
-          : h(
-              "div",
-              { class: "sl-block-body" },
-              ...sessionSections(rows, id, actions, searching),
-              rows.length ? null : h("div", { class: "sl-hint" }, t("No sessions yet")),
-            ),
-      );
-    });
+    .map((pr) => {
+      const rows = projectRows(pr);
+      const el = projectBlock(pr, rows, { actions, searching, trimmed, newSession: newSessionInProject, sheet: projectSheet });
+      if (el) visible.push(...rows.map((r) => r.key));
+      return el;
+    })
+    .filter((x): x is HTMLElement => !!x);
   if (!trimmed || projBlocks.length) {
     out.push(
       h(

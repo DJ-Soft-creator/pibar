@@ -14,11 +14,21 @@ import { registerBgCommands } from "../src/server/cmd/bg.js";
 import { registerDiagCommands } from "../src/server/cmd/diag.js";
 import { registerModelCommands } from "../src/server/cmd/models.js";
 import { registerSnapshotCommands } from "../src/server/cmd/snapshot.js";
-import { agentPromptFile, isAgentPath, listAgents, parseAgent, parseListing, splitFrontmatter } from "../src/server/host/agents.js";
+import {
+  agentPromptFile,
+  isAgentPath,
+  isAgentPromptFile,
+  joinPrompt,
+  listAgents,
+  parseAgent,
+  parseListing,
+  specFile,
+  splitFrontmatter,
+} from "../src/server/host/agents.js";
 import { bgArgs, bgPaths, bgRunning, bgStop, followScript, hash, piName } from "../src/server/host/bg.js";
 import { DIAG_SCRIPT, diagnose, diagScript } from "../src/server/host/diag.js";
 import { listModels, parseModels } from "../src/server/host/models.js";
-import { PiManager, toolArgs } from "../src/server/host/pi.js";
+import { PiManager, promptArgs, toolArgs } from "../src/server/host/pi.js";
 import {
   checkCommit,
   checkRefPart,
@@ -125,6 +135,24 @@ test("agents on the fake host: list user and project agents, write the prompt fi
   assert.equal(isAgentPath("/home/user/notes/secret.md"), false);
   assert.equal(isAgentPath("/home/user/.pi/agent/agents/../x.md"), false);
   await assert.rejects(agentPromptFile(f.exec, f.host, "/etc/passwd"), /not an agent file/);
+  // the project's prompt file: own prompt, agent prompt, specification (agents.rs: spec_file)
+  const spec = await specFile(f.exec, f.host, "p1", "Own prompt\n", "# Project specification: App\n\nUse Rust.\n", file);
+  assert.match(spec, /\/\.pibar\/project-prompts\/spec-[0-9a-f]{16}\.md$/);
+  assert.equal(readFileSync(spec, "utf8"), "Own prompt\n\nYou are a scout.\n\n# Project specification: App\n\nUse Rust.\n");
+  // another file of the host is never read as agent prompt
+  const plain = await specFile(f.exec, f.host, "p1", "", "Spec only\n", "/etc/passwd");
+  assert.equal(readFileSync(plain, "utf8"), "Spec only\n");
+});
+
+test("project prompt: parts, agent prompt files and Pi's flags", () => {
+  assert.equal(joinPrompt(["Own\n", "", "Spec\n"]), "Own\n\nSpec\n");
+  assert.equal(joinPrompt(["", "Agent", "  \n"]), "Agent\n");
+  assert.equal(isAgentPromptFile("/home/u/.pibar/agent-prompts/prompt-1.md"), true);
+  assert.equal(isAgentPromptFile("/home/u/.pibar/agent-prompts/../x.md"), false);
+  assert.equal(isAgentPromptFile("/home/u/notes.md"), false);
+  assert.deepEqual(promptArgs({}), []);
+  assert.deepEqual(promptArgs({ appendPrompt: "/a.md" }), ["--append-system-prompt", "/a.md"]);
+  assert.deepEqual(promptArgs({ systemPrompt: "/s.md", appendPrompt: " " }), ["--system-prompt", "/s.md"]);
 });
 
 // ------------------------------------------------------------------ bg.rs
@@ -156,6 +184,13 @@ test("bg: arguments of a detached run (lib.rs: bg_start)", () => {
     ["--session", "/s.jsonl", "--public-mode", "--temperature", "0.7", "--provider", "fake", "--model", "m", "--thinking", "high", "--tools", "read", "Hi"],
   );
   assert.deepEqual(bgArgs({ session: "/s.jsonl", prompt: "x", temperature: 5, provider: " " }, toolArgs), ["--session", "/s.jsonl", "x"]);
+  assert.deepEqual(bgArgs({ session: "/s.jsonl", prompt: "x", systemPrompt: "/p.md" }, toolArgs), [
+    "--session",
+    "/s.jsonl",
+    "--system-prompt",
+    "/p.md",
+    "x",
+  ]);
 });
 
 /** A Pi in json mode for runs in the background: prints a short run as JSON lines (the prompt is its last argument) */
@@ -374,7 +409,7 @@ test("commands: registered with the Tauri names, need a host the user may use, c
   const pi = new PiManager(f.exec);
   t.after(() => pi.closeAll());
   registerBgCommands(registry, pi);
-  for (const name of ["list_models", "list_agents", "agent_prompt_file", "snapshot_take", "rewind_preview", "rewind_restore", "rewind_undo", "diagnose", "temp_install", "subsession_install", "bg_start", "bg_follow", "bg_running", "bg_stop"]) {
+  for (const name of ["list_models", "list_agents", "agent_prompt_file", "project_prompt_file", "snapshot_take", "rewind_preview", "rewind_restore", "rewind_undo", "diagnose", "temp_install", "subsession_install", "bg_start", "bg_follow", "bg_running", "bg_stop"]) {
     assert.equal(registry.get(name)?.host, true, name);
   }
   const user = { id: "u1", username: "user", role: "user", hostIds: ["fake"] } as unknown as UserRecord;
@@ -411,6 +446,11 @@ test("commands: registered with the Tauri names, need a host the user may use, c
   assert.equal((ok.json.result as unknown[]).length, 2);
   assert.equal((await cmd("list_models", { hostId: "other" })).status, 403);
   assert.equal((await cmd("agent_prompt_file", { hostId: "fake", path: "/home/user/x.md" })).status, 400);
+  // a project prompt may only take an agent prompt file in front, never another file of the host
+  assert.equal((await cmd("project_prompt_file", { hostId: "fake", key: "p1", content: "x", base: "/etc/passwd" })).status, 400);
+  const promptFile = await cmd("project_prompt_file", { hostId: "fake", key: "p1", lead: "Own", content: "Spec" });
+  assert.equal(promptFile.status, 200);
+  assert.equal(readFileSync(String(promptFile.json.result), "utf8"), "Own\n\nSpec\n");
   assert.equal((await cmd("snapshot_take", { hostId: "fake", dir: "x", sessionId: "sess-1", tag: "abcd" })).status, 400);
   assert.equal((await cmd("bg_running", { hostId: "fake", session: "/etc/passwd" })).status, 400);
   const running = await cmd("bg_running", { hostId: "fake", session: `${f.sessionsDir}/--x--/a.jsonl` });

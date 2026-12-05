@@ -66,8 +66,47 @@ const de = {
   "Set – part of the system prompt": "Gesetzt – Teil des Systemprompts",
   "e.g. goal, tech stack, conventions, what to avoid – Pi gets this in every session of the project":
     "z. B. Ziel, Tech-Stack, Konventionen, was zu vermeiden ist – Pi bekommt das in jeder Session des Projekts",
-  "The project specification is added to Pi's system prompt in every session of the project – from the next start of Pi (new session or reopened).":
-    "Die Projekt-Spezifikation wird in jeder Session des Projekts an Pis Systemprompt angehängt – ab dem nächsten Start von Pi (neue Session oder erneut geöffnet).",
+  "The project specification goes into Pi's system prompt in every session of the project – from the next start of Pi (new session or reopened).":
+    "Die Projekt-Spezifikation kommt in jeder Session des Projekts in Pis Systemprompt – ab dem nächsten Start von Pi (neue Session oder erneut geöffnet).",
+  "Pi system prompt": "Pi-Systemprompt",
+  // subprojects and colour names per project
+  "New subproject …": "Neues Unterprojekt …",
+  "A drawer inside {project}": "Eine Schublade in {project}",
+  "New subproject in {project}": "Neues Unterprojekt in {project}",
+  "Edit subproject": "Unterprojekt bearbeiten",
+  "Delete subproject": "Unterprojekt löschen",
+  "Its sessions and subprojects move one level up.": "Seine Sessions und Unterprojekte rücken eine Ebene nach oben.",
+  "The sessions stay, only without a project; its subprojects are deleted too.":
+    "Die Sessions bleiben, nur ohne Projekt; seine Unterprojekte werden mit gelöscht.",
+  "Main project": "Hauptprojekt",
+  "Move to subproject": "In Unterprojekt verschieben",
+  "Only sessions in the folder of {project} can go there.": "Nur Sessions im Ordner von {project} können dorthin.",
+  "Inherit from {parent}": "Von {parent} erben",
+  "Put the specification of {parent} first": "Spezifikation von {parent} voranstellen",
+  inherited: "geerbt",
+  "e.g. Webapp or 1.2": "z. B. Webapp oder 1.2",
+  "Subproject of {parent} in the folder {dir} – its full name is {parent}.Name":
+    "Unterprojekt von {parent} im Ordner {dir} – sein voller Name ist {parent}.Name",
+  "The parent project is gone.": "Das übergeordnete Projekt gibt es nicht mehr.",
+  "Put sessions into the subproject from their menu or by dragging them onto its heading.":
+    "Sessions kommen über ihr Menü oder per Ziehen auf die Überschrift ins Unterprojekt.",
+  "Put sessions into the subproject with “Move to project” in their sheet.":
+    "Sessions kommen über „In Projekt verschieben“ in ihrem Blatt ins Unterprojekt.",
+  "Colour names": "Farb-Namen",
+  "Own names of the session colours in this project": "Eigene Namen der Session-Farben in diesem Projekt",
+  'Own names of the session colours in this project (1–3 words, e.g. "Bug"). An empty field keeps the name of the settings.':
+    "Eigene Namen der Session-Farben in diesem Projekt (1–3 Wörter, z. B. „Bug“). Ein leeres Feld behält den Namen aus den Einstellungen.",
+  "System prompt Pi starts with": "Systemprompt, mit dem Pi startet",
+  "Own system prompt": "Eigener Systemprompt",
+  "None – only the project specification": "Keiner – nur die Projekt-Spezifikation",
+  "Own prompt": "Eigener Prompt",
+  "No Pi prompt": "Ohne Pi-Prompt",
+  "e.g. You are a careful senior developer. Answer briefly and in German. …":
+    "z. B. Du bist ein sorgfältiger Senior-Entwickler. Antworte kurz und auf Deutsch. …",
+  "Enter the own system prompt or choose another option.":
+    "Gib den eigenen Systemprompt ein oder wähle eine andere Option.",
+  "Pi's default keeps Pi's own instructions. An own system prompt replaces them, with none only the project specification is left. Pi still adds AGENTS.md, skills and the working folder.":
+    "Pi-Standard behält Pis eigene Anweisungen. Ein eigener Systemprompt ersetzt sie, bei „Keiner“ bleibt nur die Projekt-Spezifikation. AGENTS.md, Skills und den Arbeitsordner fügt Pi weiterhin an.",
   "Model preset": "Modell-Preset",
   "Default preset": "Standard-Preset",
   "Remember as default preset for {host}": "Als Standard-Preset für {host} merken",

@@ -1,6 +1,7 @@
 //! Agent definitions for subagent sessions (src/main/subagents.ts): read `~/.pi/agent/agents/*.md` and the nearest
 //! `.pi/agents/*.md` above the working folder on the host, parse their frontmatter, and write an agent's system
-//! prompt (the body without the frontmatter) to a file below `~/.pibar` that Pi gets via `--append-system-prompt`.
+//! prompt (the body without the frontmatter) to a file below `~/.pibar` that Pi gets via `--append-system-prompt`;
+//! also the project's prompt file (own system prompt, agent prompt, project specification).
 
 use crate::config::HostCfg;
 use crate::hostexec::{self, sq};
@@ -162,18 +163,29 @@ pub fn prompt_file(host: &HostCfg, path: &str) -> Result<String, String> {
     Ok(out.trim().to_string())
 }
 
-/// Write a project specification (src/main/projects.ts) below `~/.pibar/project-prompts` on the host and return the
-/// path for `--append-system-prompt`. `base` is the agent prompt file of a subagent session: it comes first, because
-/// Pi takes only one extra system prompt.
-pub fn spec_file(host: &HostCfg, key: &str, content: &str, base: Option<&str>) -> Result<String, String> {
+/// Write the project's prompt file (src/shared/projectPrompt.ts) below `~/.pibar/project-prompts` on the host and
+/// return its path, for `--append-system-prompt` or `--system-prompt`. The file holds `lead` (an own system prompt of
+/// the project), the agent prompt file `base` of a subagent session and `content` (the project specification), in
+/// this order: Pi takes one prompt file per flag.
+pub fn spec_file(host: &HostCfg, key: &str, lead: &str, content: &str, base: Option<&str>) -> Result<String, String> {
     let base = base.filter(|b| !b.trim().is_empty() && !b.contains('\n'));
+    let agent = match base {
+        Some(b) => hostexec::run_shell(host, &format!("cat {} 2>/dev/null || true", sq(b)), None).unwrap_or_default(),
+        None => String::new(),
+    };
+    let text = join_prompt(&[lead, &agent, content]);
     let file = format!("spec-{}.md", crate::bg::hash(&format!("{key}|{}", base.unwrap_or(""))));
-    let head = base.map(|b| format!("cat {} 2>/dev/null; printf '\\n\\n'; ", sq(b))).unwrap_or_default();
     let script = format!(
-        "mkdir -p \"$HOME/.pibar/project-prompts\" && f=\"$HOME/.pibar/project-prompts/{file}\" && {{ {head}cat; }} > \"$f\" && printf '%s\\n' \"$f\""
+        "mkdir -p \"$HOME/.pibar/project-prompts\" && f=\"$HOME/.pibar/project-prompts/{file}\" && cat > \"$f\" && printf '%s\\n' \"$f\""
     );
-    let out = hostexec::run_shell(host, &script, Some(content.as_bytes()))?;
+    let out = hostexec::run_shell(host, &script, Some(text.as_bytes()))?;
     Ok(out.trim().to_string())
+}
+
+/// Parts of a system prompt file, empty ones left out, separated by a blank line
+pub fn join_prompt(parts: &[&str]) -> String {
+    let kept: Vec<&str> = parts.iter().map(|p| p.trim_end()).filter(|p| !p.trim().is_empty()).collect();
+    format!("{}\n", kept.join("\n\n"))
 }
 
 #[cfg(test)]
@@ -181,6 +193,12 @@ mod tests {
     use super::*;
 
     const SCOUT: &str = "---\nname: scout\ndescription: Fast recon\ntools: read, grep, find, ls\nmodel: claude-haiku-4-5\n---\nYou are a scout.\n";
+
+    #[test]
+    fn joins_prompt_parts_without_empty_ones() {
+        assert_eq!(join_prompt(&["Own prompt\n", "", "# Spec\n\nText\n"]), "Own prompt\n\n# Spec\n\nText\n");
+        assert_eq!(join_prompt(&["", "Agent", "  \n"]), "Agent\n");
+    }
 
     #[test]
     fn parses_frontmatter_and_body() {

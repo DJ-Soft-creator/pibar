@@ -44,6 +44,8 @@ export function registerBgCommands(registry: CommandRegistry, pi: PiManager) {
           tools: argOptStringArray(args, "tools"),
           publicMode: argOptBool(args, "publicMode", false),
           temperature: typeof temperature === "number" ? temperature : null,
+          appendPrompt: argOptString(args, "appendPrompt") || null,
+          systemPrompt: argOptString(args, "systemPrompt") || null,
         },
         toolArgs,
       );

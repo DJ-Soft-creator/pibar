@@ -3,7 +3,16 @@
 // metadata and applied again when the session opens), plan mode, context mode, temperature, chat view, queue,
 // statistics, branches and sending (answer style, plan hint, file states before a message).
 // Behaviour follows SessionTab in src/main/sessionTab.ts (applyChoice, adoptChoice, sendToBackground …).
-import { api, type ChatMode, type ModelInfo, type PiCommand, type PiModel, type Project, type SessionMeta } from "@shared/api";
+import {
+  api,
+  type ChatMode,
+  type ModelInfo,
+  type PiCommand,
+  type PiModel,
+  type Project,
+  type PromptFiles,
+  type SessionMeta,
+} from "@shared/api";
 import { isChatMode } from "@shared/chatViews";
 import { rememberLevels } from "@shared/thinkingLevels";
 import {
@@ -23,6 +32,8 @@ import { PLAN_TOOLS, withPlanMode } from "@shared/planMode";
 import { parseLimit } from "@shared/llmLimits";
 import { resolveChoice, splitModelKey } from "@shared/presets";
 import { projectAt } from "@shared/projects";
+import { mainOf, resolveProject, type ResolvedProject } from "@shared/subprojects";
+import { promptPlan } from "@shared/projectPrompt";
 import { clampTemp, isTemp, parseTemperatureStatus, temperatureCommand } from "@shared/temperature";
 import { invoke } from "../bridge";
 import type { ChatTarget } from "../state";
@@ -143,8 +154,8 @@ export class ChatSession {
   async open(): Promise<Attached> {
     const [view, shared] = await Promise.all([loadMeta().catch((): MetaView => ({ sessionMeta: {}, projects: [] })), sharedConfig()]);
     this.shared = shared;
-    this.project = projectAt(view.projects, this.target.hostId, this.target.cwd || "~");
     this.meta = (this.key ? view.sessionMeta[this.key] : undefined) ?? { ...(this.start.meta ?? {}) };
+    this.project = this.findProject(view);
     if (!this.key && this.start.meta) this.pendingMeta = { ...this.start.meta };
     this.planMode = !!this.meta.planMode;
     this.background = this.meta.background === "on" ? true : this.meta.background === "off" ? false : !!chatSettings().background;
@@ -156,20 +167,57 @@ export class ChatSession {
     return this.attach();
   }
 
+  /**
+   * The (sub)project of this session with its inherited settings (@shared/subprojects, like sessionsProjects.ts): the
+   * main project chosen in the list ("Move to project") or by folder, then the subproject of the family's top session
+   */
+  private findProject(view: MetaView): ResolvedProject | undefined {
+    const list = view.projects;
+    const own = (this.meta as SessionMeta & { project?: string }).project;
+    const chosen = own ? list.find((p) => p.id === own && !p.parentId && p.hostId === this.target.hostId) : undefined;
+    const main = chosen ?? projectAt(list, this.target.hostId, this.target.cwd || "~");
+    if (!main) return undefined;
+    // a subagent session goes where its parent goes
+    let top = this.meta;
+    for (let i = 0; i < 8 && top.parentKey && view.sessionMeta[top.parentKey]; i++) top = view.sessionMeta[top.parentKey];
+    const sub = top.subproject ? list.find((p) => p.id === top.subproject) : undefined;
+    return resolveProject(list, sub && sub.id !== main.id && mainOf(list, sub)?.id === main.id ? sub : main);
+  }
+
   private toolset(): string[] | null {
     if (this.planMode) return [...PLAN_TOOLS];
     if (this.start.tools !== undefined) return this.start.tools;
     return this.meta.tools ?? null;
   }
 
+  /**
+   * Prompt files for Pi (@shared/projectPrompt, like SessionTab.promptFiles of the desktop): the project decides whether
+   * Pi keeps its default system prompt (the specification is appended), gets the project's own one or none; the agent
+   * prompt of a subagent session goes into the same file. If it cannot be written, Pi starts with its default.
+   */
+  private async promptFiles(): Promise<PromptFiles> {
+    const agent = this.start.appendPrompt ?? this.meta.agentPrompt ?? null;
+    const plan = promptPlan(this.project);
+    if (!this.project || !plan) return { append: agent };
+    try {
+      const file = await api.projectPromptFile(this.target.hostId, this.project.id, plan.lead, plan.content, agent);
+      return plan.replace ? { system: file } : { append: file };
+    } catch (e) {
+      toast(`${t("Project specification")}: ${errMsg(e)}`, "err");
+      return { append: agent };
+    }
+  }
+
   /** Start or join Pi; `force` takes over a session another live Pi holds (desktop app, see @shared/sessionLock) */
   async attach(force = false): Promise<Attached> {
+    const prompts = await this.promptFiles();
     const a = await invoke<Attached>("pi_attach", {
       hostId: this.target.hostId,
       cwd: this.target.cwd || "~",
       sessionPath: this.target.path,
       tools: this.toolset(),
-      appendPrompt: this.start.appendPrompt ?? this.meta.agentPrompt ?? null,
+      appendPrompt: prompts.append ?? null,
+      systemPrompt: prompts.system ?? null,
       force,
     });
     this.handle = a.handle;
@@ -708,6 +756,8 @@ export class ChatSession {
         this.toolset(),
         this.contextMode === "public" && this.contextAvailable(),
         this.tempAvailable() ? this.temperature : null,
+        // project prompt and agent prompt also for the detached run
+        await this.promptFiles(),
       );
       this.startRun(handle);
       await this.saveMeta({ backgroundAt: Date.now() });

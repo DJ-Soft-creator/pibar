@@ -15,22 +15,26 @@ import { copySessionDialog } from "./sessionCopy";
 import { closeSession, loadSessions, renderHosts } from "./sessions";
 import { MAX_PARALLEL, SUBAGENT_LIMITS } from "../shared/llmLimits";
 import { installSubsession, subagentDialog } from "./subagents";
+import { colorLabelsFor, colorLabelsForKeys, subprojectEntries } from "./subprojects";
 import { saveConfig, state } from "./state";
 import { refreshTermTabs } from "./terminal";
 
-/** Name shown for a colour: the user's description (Settings → Session colours), otherwise the built-in name */
-export function colorName(c: string): string {
-  return colorLabel(c, state.config.ui.sessionColorLabels);
+/**
+ * Name shown for a colour: the user's description (Settings → Session colours, or `labels` of a session's project,
+ * src/main/subprojects.ts colorLabelsFor), otherwise the built-in name
+ */
+export function colorName(c: string, labels = state.config.ui.sessionColorLabels): string {
+  return colorLabel(c, labels);
 }
 
 /** Tooltip of a swatch: "Urgent (Red)" with a description, otherwise just the name */
-function swatchTitle(c: string): string {
-  return colorTitle(c, state.config.ui.sessionColorLabels);
+function swatchTitle(c: string, labels = state.config.ui.sessionColorLabels): string {
+  return colorTitle(c, labels);
 }
 
 /** Legend under the swatches: only colours with a description */
-function swatchLegend(): { color: string; label: string }[] {
-  return colorLegend(state.config.ui.sessionColorLabels);
+function swatchLegend(labels = state.config.ui.sessionColorLabels): { color: string; label: string }[] {
+  return colorLegend(labels);
 }
 
 export function metaOf(key: string): SessionMeta {
@@ -206,13 +210,14 @@ export function groupPickerMenu(anchor: HTMLElement, keys: string[]) {
 
 export function colorMenu(anchor: HTMLElement, keys: string[]) {
   const colors = new Set(keys.map((k) => metaOf(k).color ?? ""));
+  const labels = colorLabelsForKeys(keys);
   openMenu(anchor, [
     { heading: t("Colour") },
     {
       colors: true,
       current: colors.size === 1 ? [...colors][0] : "-",
-      title: swatchTitle,
-      legend: swatchLegend(),
+      title: (c) => swatchTitle(c, labels),
+      legend: swatchLegend(labels),
       onPick: (color) => setMetaMany(keys, { color }),
     },
   ]);
@@ -337,6 +342,7 @@ async function deleteSessions(keys: string[]) {
 export function bulkMenu(keys: string[]): MenuEntry[] {
   const allPinned = keys.every((k) => metaOf(k).pinned);
   const open = keys.map((k) => state.tabs.get(k)).filter((x) => x?.alive);
+  const bulkLabels = colorLabelsForKeys(keys);
   return [
     { heading: t("{n} selected", { n: keys.length }) },
     { label: allPinned ? t("Unpin") : t("Pin to top"), onSelect: () => setMetaMany(keys, { pinned: !allPinned }) },
@@ -346,8 +352,8 @@ export function bulkMenu(keys: string[]): MenuEntry[] {
     {
       colors: true,
       current: "-",
-      title: swatchTitle,
-      legend: swatchLegend(),
+      title: (c) => swatchTitle(c, bulkLabels),
+      legend: swatchLegend(bulkLabels),
       onPick: (color) => setMetaMany(keys, { color }),
     },
     { separator: true },
@@ -395,6 +401,8 @@ export function sessionMenu(anchor: HTMLElement, s: SessionRef, at?: { x: number
   if (selection.has(key) && selection.size > 1) return openMenu(anchor, bulkMenu([...selection]), "right", at);
   const m = metaOf(key);
   const saved = !!s.path;
+  // colour names of the session's project (its own over those of the settings)
+  const labels = colorLabelsFor(s.hostId, s.cwd, key);
   // name, pin, colour and group work from the start, also for a session without a file (see refKey)
   const entries: MenuEntry[] = [
     { label: t("Rename …"), onSelect: () => renameDialog(s) },
@@ -442,13 +450,14 @@ export function sessionMenu(anchor: HTMLElement, s: SessionRef, at?: { x: number
     {
       colors: true,
       current: m.color ?? "",
-      title: swatchTitle,
-      legend: swatchLegend(),
+      title: (c) => swatchTitle(c, labels),
+      legend: swatchLegend(labels),
       onPick: (color) => setMeta(key, { color }),
     },
     { separator: true },
     { heading: t("Move to group") },
     ...groupEntries([key]),
+    ...subprojectEntries(key, s.hostId, s.cwd),
   ];
   if (saved)
     entries.push(

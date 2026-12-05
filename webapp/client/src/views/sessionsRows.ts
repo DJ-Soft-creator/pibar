@@ -26,6 +26,7 @@ import {
   toggleCollapsed,
   toggleGroup,
 } from "./sessionsData";
+import { labelsOf } from "./sessionsProjects";
 import { selection, toggleSelected } from "./sessionsSelect";
 
 /** Fixed id of the archive group (src/main/cleanup.ts) */
@@ -173,7 +174,7 @@ export function sessionRow(r: ListRow, act: RowActions, versions?: { root: strin
       tabindex: 0,
       "data-key": r.key,
       "aria-label": cleanTitle(r.title),
-      title: [cleanTitle(r.title), r.cwd, r.color ? colorLabel(r.color, data.labels) : ""].filter(Boolean).join("\n"),
+      title: [cleanTitle(r.title), r.cwd, r.color ? colorLabel(r.color, labelsOf(r)) : ""].filter(Boolean).join("\n"),
       onclick: () => (selecting ? toggleSelected(r.key) : openRow(r)),
       onkeydown: (e: KeyboardEvent) => {
         if (e.key === "Enter") (selecting ? toggleSelected(r.key) : openRow(r));

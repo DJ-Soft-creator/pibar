@@ -53,6 +53,7 @@ import { applyChatColors } from "./colors";
 import { broadcastActive } from "./quickBridge";
 import { blockDrop, blockGrip } from "./blockDrag";
 import { projects, projectOf, renderProjects } from "./projects";
+import { colorLabelsFor, resolvedById, subprojectOfKey } from "./subprojects";
 import { reminderFor, reminderDialog, renderReminders } from "./reminders";
 import {
   applyOrder,
@@ -355,7 +356,7 @@ export function renderHosts() {
     return built;
   };
   // sessions in a project's folder appear under the project instead of in the host's own list
-  const shown = projects().filter((p) => hosts.some((x) => x.id === p.hostId));
+  const shown = projects().filter((p) => !p.parentId && hosts.some((x) => x.id === p.hostId));
   const rowsOfProject = (p: Project) => rowsOf(p.hostId).filter((r) => projectOf(p.hostId, r.ref.cwd)?.id === p.id);
   const inProject = new Set(shown.flatMap((p) => rowsOfProject(p)).map((r) => refKey(r.ref)));
   // a host or project without a match has nothing to say while the list is trimmed – an unreachable host keeps its
@@ -435,7 +436,7 @@ export function renderHosts() {
       blockDrop(box, "host", host.id, (fromId, after) => moveHost(fromId, host.id, after));
       return box;
     }),
-    ...renderProjects(shownProjects, rowsOfProject),
+    ...renderProjects(shownProjects, rowsOfProject, trimmed),
   );
   // a view with nothing in it explains itself (and offers the way back to everything)
   if (only && !searching && !shownHosts.length && !shownProjects.length) elHostList.append(filterEmpty());
@@ -960,7 +961,7 @@ function sessionItem(row: ListRow, ts: string, versions?: VersionNode) {
         cleanTitle(title),
         cwd,
         row.id ? `ID: ${row.id}` : "",
-        m.color ? t("Colour: {name}", { name: colorName(m.color) }) : "",
+        m.color ? t("Colour: {name}", { name: colorName(m.color, colorLabelsFor(hostId, cwd, key)) }) : "",
       ]
         .filter(Boolean)
         .join("\n"),
@@ -1058,9 +1059,9 @@ function rekey(tab: SessionTab, before: string, inherit = false) {
   const all = (state.config.sessionMeta ??= {});
   const own = all[tab.key] ?? {};
   if (inherit) {
-    // a branch stays in the same group with the same colour
-    const kept = { group: meta.group, color: meta.color };
-    if (meta.group || meta.color) all[tab.key] = { ...kept, ...own };
+    // a branch stays in the same group with the same colour, and in the same subproject
+    const kept = { group: meta.group, color: meta.color, subproject: meta.subproject };
+    if (meta.group || meta.color || meta.subproject) all[tab.key] = { ...kept, ...own };
   } else {
     // name, colour, group and tools were chosen for the session before it had a file: they belong to it
     all[tab.key] = { ...meta, ...own };
@@ -1213,18 +1214,16 @@ export async function undoBranch(tab: SessionTab) {
 // ---------- Default model for new sessions ----------
 
 /**
- * Model preset a new session on this host/folder starts with: the project's preset, then the host's, then the one of
- * the settings (presetForNewSession). "" = none (default model of the settings or Pi's default).
+ * Model preset a new session on this host/folder starts with: the project's preset (of the subproject `projectId`, if
+ * given, with inherited settings), then the host's, then the one of the settings (presetForNewSession). "" = none
+ * (default model of the settings or Pi's default).
  */
-export function defaultPresetFor(hostId: string, cwd: string): string {
+export function defaultPresetFor(hostId: string, cwd: string, projectId?: string): string {
   const host = state.config.hosts.find((x) => x.id === hostId);
+  const project = resolvedById(projectId) ?? resolvedById(projectOf(hostId, cwd)?.id);
   return (
-    presetForNewSession(
-      state.config.presets ?? [],
-      projectOf(hostId, cwd)?.preset,
-      host?.defaultPreset,
-      state.config.ui.defaultPreset,
-    )?.id ?? ""
+    presetForNewSession(state.config.presets ?? [], project?.preset, host?.defaultPreset, state.config.ui.defaultPreset)
+      ?.id ?? ""
   );
 }
 
@@ -1235,7 +1234,7 @@ export function defaultPresetFor(hostId: string, cwd: string): string {
  */
 async function applyDefaults(tab: SessionTab, choice?: string) {
   const ui = state.config.ui;
-  const id = choice ?? defaultPresetFor(tab.hostId, tab.cwd);
+  const id = choice ?? defaultPresetFor(tab.hostId, tab.cwd, subprojectOfKey(tab.key) || undefined);
   const preset = id ? (state.config.presets ?? []).find((p) => p.id === id) : undefined;
   try {
     if (preset) await tab.setPreset(preset.id);
@@ -1317,8 +1316,11 @@ export async function openSession(
   title: string,
   /** preset picked in the new-session dialog ("" = none); undefined = project, host, settings (defaultPresetFor) */
   presetChoice?: string,
+  /** Subproject a new session starts in (src/main/subprojects.ts): set before Pi starts, so its prompt applies */
+  subproject?: string,
 ): Promise<SessionTab> {
   const tab = new SessionTab(hostId, cwd, path, title, tabCallbacks);
+  if (!path && subproject) setMeta(tab.key, { subproject });
   const meta = path ? state.config.sessionMeta?.[`${hostId}|${path}`] : undefined;
   if (path) tab.toolset = meta?.tools ?? null;
   // a subagent session keeps its agent prompt when it is opened again (src/main/subagents.ts)
@@ -1488,7 +1490,9 @@ export function newSessionDialog(
   // Model preset: pre-selected from project → host → settings, follows host and folder until one is clicked
   const modelPresets = state.config.presets ?? [];
   const project = opts.projectId ? projects().find((x) => x.id === opts.projectId) : undefined;
-  const suggested = () => defaultPresetFor(selHost.value, inDir.value.trim() || "~");
+  // a new session started from a subproject goes into it
+  const subproject = project?.parentId ? project.id : undefined;
+  const suggested = () => defaultPresetFor(selHost.value, inDir.value.trim() || "~", opts.projectId);
   let presetPick = suggested();
   let presetTouched = false;
   const rememberPreset = h("input", { type: "checkbox", style: "width:auto" }) as HTMLInputElement;
@@ -1522,7 +1526,9 @@ export function newSessionDialog(
     if (same) rememberPreset.checked = false;
     rememberPresetLabel.textContent = ` ${
       project
-        ? t("Remember as default preset for project {project}", { project: project.name })
+        ? t("Remember as default preset for project {project}", {
+            project: resolvedById(project.id)?.name ?? project.name,
+          })
         : t("Remember as default preset for {host}", { host: hostOf()?.name ?? "" })
     }`;
   };
@@ -1538,6 +1544,8 @@ export function newSessionDialog(
     if (!rememberPreset.checked || rememberPreset.disabled) return;
     if (project) {
       project.preset = presetPick;
+      // a subproject that inherited the preset keeps it for itself from now on
+      if (project.parentId && !(project.own ?? []).includes("preset")) project.own = [...(project.own ?? []), "preset"];
       project.updatedAt = Date.now();
     } else {
       const host = hostOf();
@@ -1597,7 +1605,7 @@ export function newSessionDialog(
     }
     savePresetDefault();
     const name = newSessionName(naming, inName.value);
-    const tab = await openSession(selHost.value, null, inDir.value.trim() || "~", name, presetPick);
+    const tab = await openSession(selHost.value, null, inDir.value.trim() || "~", name, presetPick, subproject);
     applyGroup(tab);
     if (tab.alive) await nameNewSession(tab, name);
   };

@@ -396,6 +396,8 @@ pub struct SessionMeta {
     pub agent_prompt: String,
     /// The subagent rows under this session are folded away (src/main/subagents.ts)
     pub kids_collapsed: bool,
+    /// Subproject (project id) the session lies in, below its main project; empty = the main project itself
+    pub subproject: String,
     /// Last change (ms) for the webapp sync (src/shared/metaSync.ts), 0 = not stamped yet
     pub updated_at: u64,
     /// Fields the UI or the webapp add that this struct does not know (e.g. reminders set on the phone): kept as
@@ -442,8 +444,22 @@ pub struct Project {
     /// Context mode its sessions start with (Pi extension mode-guard): "private", "public"; empty = the default of
     /// the settings (UiPrefs::default_mode). A session switched in the header keeps its own (SessionMeta::context_mode)
     pub context_mode: String,
-    /// Project specification: appended to Pi's system prompt of every session in the project (src/main/sessionTab.ts)
+    /// Project specification: part of Pi's system prompt of every session in the project (src/shared/projectPrompt.ts)
     pub spec: String,
+    /// Pi's own system prompt in the project's sessions: empty = Pi's default (the specification is appended),
+    /// "custom" = `custom_prompt` replaces it, "none" = only the specification (src/shared/projectPrompt.ts)
+    pub system_prompt: String,
+    /// Own system prompt of the project, used with `system_prompt` "custom"
+    pub custom_prompt: String,
+    /// Parent of a subproject (src/shared/subprojects.ts), empty = main project; a subproject has the host and
+    /// folder of its main project and takes sessions through SessionMeta::subproject
+    pub parent_id: String,
+    /// Settings a subproject keeps for itself ("preset", "view", "contextMode", "systemPrompt", "spec") instead of
+    /// inheriting them
+    pub own: Vec<String>,
+    /// Own names of the session colours in this project (colour → description); a colour without one keeps the
+    /// name of the settings (UiPrefs::session_color_labels)
+    pub color_labels: HashMap<String, String>,
     /// Last change (ms) for the webapp sync (src/shared/metaSync.ts)
     pub updated_at: u64,
     /// Unknown fields (newer UI, webapp) are kept

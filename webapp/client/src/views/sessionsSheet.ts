@@ -23,9 +23,11 @@ import {
 } from "./sessionsData";
 import { copySessionDialog } from "./sessionsCopy";
 import { exportDialog } from "./sessionsExport";
-import { projectDialog } from "./sessionsOrg";
+import { projectDialog } from "./sessionsProjectDialog";
 import { reminderDialog } from "./sessionsReminders";
-import { ARCHIVE, hostName, projectIdOf, type ListRow } from "./sessionsRows";
+import { ARCHIVE, hostName, type ListRow } from "./sessionsRows";
+import { effectiveProjectOf, labelsOf, labelsOfKeys, moveToProject } from "./sessionsProjects";
+import { descendants, pathName } from "@shared/subprojects";
 import { selection } from "./sessionsSelect";
 import { actionSheet, colorSheet, run, swatches, textPrompt, type SheetItem } from "./sessionsUi";
 
@@ -87,16 +89,34 @@ export function groupPicker(keys: string[]) {
 
 export function colorPicker(keys: string[]) {
   const colors = new Set(keys.map((k) => metaOf(k).color ?? ""));
-  colorSheet(t("Colour"), colors.size === 1 ? ([...colors][0] ?? "") : "-", (color) => setMetaMany(keys, { color }));
+  colorSheet(t("Colour"), colors.size === 1 ? ([...colors][0] ?? "") : "-", (color) => setMetaMany(keys, { color }), labelsOfKeys(keys));
 }
 
 function projectPicker(r: ListRow) {
   const cur = metaOf(r.key).project ?? "";
-  const own = projectIdOf(r);
+  const own = effectiveProjectOf(r)?.id;
+  const list = projects();
+  // main projects of the host, each followed by its subprojects (dotted names, indented)
   const items: SheetItem[] = [
-    ...projects()
-      .filter((p) => p.hostId === r.hostId)
-      .map((p) => ({ label: p.name, desc: p.dir, selected: own === p.id, onSelect: () => setMeta(r.key, { project: p.id }) })),
+    ...list
+      .filter((p) => !p.parentId && p.hostId === r.hostId)
+      .flatMap((p) => [
+        {
+          label: p.name,
+          desc: p.dir,
+          selected: own === p.id,
+          onSelect: async () => {
+            await setMeta(r.key, { project: p.id });
+            // out of a subproject: the family's top session carries it
+            await moveToProject([r], p);
+          },
+        },
+        ...descendants(list, p.id).map(({ project, depth }) => ({
+          label: `${"\u2003".repeat(depth)}${pathName(list, project)}`,
+          selected: own === project.id,
+          onSelect: () => moveToProject([r], project),
+        })),
+      ]),
     {
       label: t("By folder"),
       desc: t("The project whose folder holds the session's working folder"),
@@ -169,7 +189,7 @@ async function deleteKeys(keys: string[]) {
 export function sessionSheet(r: ListRow) {
   const m = metaOf(r.key);
   const title = cleanTitle(r.title) || t("New session");
-  const project = projects().find((p) => p.id === projectIdOf(r));
+  const project = effectiveProjectOf(r);
   const group = groups().find((g) => g.id === m.group);
   const unread = !!m.unread || data.unseen.has(r.key);
   const items: SheetItem[] = [
@@ -187,7 +207,11 @@ export function sessionSheet(r: ListRow) {
       color: group?.color ?? "",
       onSelect: () => groupPicker([r.key]),
     },
-    { label: t("Move to project"), desc: project?.name ?? t("No project"), onSelect: () => projectPicker(r) },
+    {
+      label: t("Move to project"),
+      desc: project ? pathName(projects(), project) : t("No project"),
+      onSelect: () => projectPicker(r),
+    },
     {
       label: m.remindAt ? t("Change reminder") : t("Remind me later"),
       onSelect: () => reminderDialog(r.key, title),
@@ -219,10 +243,14 @@ export function sessionSheet(r: ListRow) {
       "div",
       { class: "sl-sheet-top" },
       h("p", { class: "sl-sheet-where" }, [hostName(r.hostId), r.cwd].filter(Boolean).join(" · ")),
-      swatches(m.color ?? "", (color) => {
-        close();
-        run(() => setMeta(r.key, { color }));
-      }),
+      swatches(
+        m.color ?? "",
+        (color) => {
+          close();
+          run(() => setMeta(r.key, { color }));
+        },
+        labelsOf(r),
+      ),
     ),
   );
 }

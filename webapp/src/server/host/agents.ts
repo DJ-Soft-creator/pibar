@@ -1,6 +1,7 @@
 // Agent definitions for subagent sessions (port of src-tauri/src/agents.rs): read `~/.pi/agent/agents/*.md` and the
 // nearest `.pi/agents/*.md` above the working folder on the host, parse their frontmatter, and write an agent's system
-// prompt (the body without the frontmatter) to a file below `~/.pibar` that Pi gets via `--append-system-prompt`.
+// prompt (the body without the frontmatter) to a file below `~/.pibar` that Pi gets via `--append-system-prompt`;
+// also the project's prompt file (own system prompt, agent prompt, project specification, src/shared/projectPrompt.ts).
 import { hash } from "./bg.js";
 import { shellPath, sq, type HostExec, type HostTarget } from "./hostexec.js";
 
@@ -151,4 +152,31 @@ export async function agentPromptFile(exec: HostExec, host: HostTarget, path: st
   const file = `prompt-${hash(path)}.md`;
   const script = `mkdir -p "$HOME/.pibar/agent-prompts" && cat > "$HOME/.pibar/agent-prompts/${file}" && printf '%s\\n' "$HOME/.pibar/agent-prompts/${file}"`;
   return (await exec.runShell(host, script, { stdin: split.body })).trim();
+}
+
+/** An agent prompt file agentPromptFile wrote (`~/.pibar/agent-prompts/*.md`): the only file a project prompt may read */
+export function isAgentPromptFile(path: string): boolean {
+  if (/[\0-\x1f]/.test(path) || path.split("/").includes("..")) return false;
+  return /\/\.pibar\/agent-prompts\/[^/]+\.md$/.test(path);
+}
+
+/** Parts of a system prompt file, empty ones left out, separated by a blank line (agents.rs: join_prompt) */
+export function joinPrompt(parts: string[]): string {
+  return `${parts
+    .map((p) => p.trimEnd())
+    .filter((p) => p.trim())
+    .join("\n\n")}\n`;
+}
+
+/**
+ * Write the project's prompt file below `~/.pibar/project-prompts` on the host and return its path, for
+ * `--append-system-prompt` or `--system-prompt` (agents.rs: spec_file): `lead` (an own system prompt of the project),
+ * the agent prompt file `base` of a subagent session and `content` (the project specification), in this order.
+ */
+export async function specFile(exec: HostExec, host: HostTarget, key: string, lead: string, content: string, base: string | null): Promise<string> {
+  const agentFile = base && isAgentPromptFile(base) ? base : null;
+  const agent = agentFile ? await exec.runShell(host, `cat ${sq(agentFile)} 2>/dev/null || true`).catch(() => "") : "";
+  const file = `spec-${hash(`${key}|${agentFile ?? ""}`)}.md`;
+  const script = `mkdir -p "$HOME/.pibar/project-prompts" && f="$HOME/.pibar/project-prompts/${file}" && cat > "$f" && printf '%s\\n' "$f"`;
+  return (await exec.runShell(host, script, { stdin: joinPrompt([lead, agent, content]) })).trim();
 }

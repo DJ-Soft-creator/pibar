@@ -4,7 +4,7 @@ Desktop-Oberfläche für den [Pi Coding Agent](https://pi.dev): Sessions links, 
 rechts, dazu eine Quick-Leiste, die man von überall per Doppeltipp öffnet.
 Gebaut mit Tauri 2 (Rust-Kern + Web-Oberfläche), läuft auf macOS, Linux und Windows.
 
-**Version 1.8.0** · [English](README.md) · [Mitarbeiten (englisch)](CONTRIBUTING.md) · [Codemap](docs/CODEMAP.md) ·
+**Version 1.9.3** · [English](README.md) · [Mitarbeiten (englisch)](CONTRIBUTING.md) · [Codemap](docs/CODEMAP.md) ·
 MIT-Lizenz
 
 > Stand: Prototyp. Hauptziel ist macOS; Linux und Windows bauen, Doppeltipp, Bereichs-Screenshot und OCR gibt es bisher
@@ -165,6 +165,21 @@ MIT-Lizenz
   bleibt; arbeitet eine Session im Projekt, zeigt der Projektkopf den Spinner und die Zähler und die Karte ist eingefärbt
   (auch bei zugeklapptem Projekt und für einen Hintergrund-Lauf, dessen Tab geschlossen ist); per Rechtsklick oder `⋯`
   umbenennen, Ordner, Preset, Ansicht oder das Projekt ändern bzw. löschen (die Sessions bleiben)
+- **Projekt-Prompt**: ein Projekt kann eine **Spezifikation** tragen (Ziel, Stack, Konventionen), die in jeder Session
+  des Projekts in Pis Systemprompt kommt, und **Pis Systemprompt** wählen: Pi-Standard (die Spezifikation wird
+  angehängt), einen **eigenen Systemprompt** statt Pis oder **keinen** – dann nur die Spezifikation; ein Badge am
+  Projekt zeigt einen ersetzten Standard; gilt ab dem nächsten Start von Pi, auch in der Webapp (ihr Projekt-Dialog
+  bearbeitet beides)
+- **Unterprojekte**: Schubladen in einem Projekt, beliebig tief – „Neues Unterprojekt …“ im Projektmenü; die Ebenen
+  werden mit Punkt verbunden („PiBar.Webapp.Login“ oder „1.1.1“), sie teilen den Ordner des Projekts und erscheinen
+  verschachtelt in seiner Karte; eine Session kommt über ihr Menü („In Unterprojekt verschieben“), per Ziehen auf die
+  Überschrift oder per `＋` des Unterprojekts hinein (Subagent-Sessions folgen ihrer Eltern-Session); jede Einstellung –
+  Preset, Ansicht, Kontextmodus, Pi-Systemprompt, Spezifikation, Farb-Namen – wird vom Elternprojekt geerbt, solange
+  „Erben“ an ist (eine geerbte Spezifikation stellt die der Eltern voran); ein gelöschtes Unterprojekt gibt seine
+  Sessions eine Ebene nach oben ab; die Webapp zeigt sie ebenfalls verschachtelt, „In Projekt verschieben“ im Blatt
+  einer Session listet sie, und ihr Projekt-Dialog bearbeitet dieselben Einstellungen
+- **Farb-Namen je Projekt**: ein Projekt kann die Session-Farben eigens benennen („Bug“, „Blocker“ …); eine Farbe ohne
+  Namen dort behält den aus den Einstellungen
 - **Ansichten der Liste** (Trichter in ihrer Kopfzeile): „Nur woran ich arbeite" zeigt über alle Hosts die Sessions,
   die gerade aktiv sind – Pi arbeitet darin (auch als Hintergrund-Lauf), eine Antwort ist ungelesen, oder der Tab ist
   geöffnet; dazu je eine Ansicht pro Farbe und „ohne Farbe", kombinierbar mit der Arbeits-Ansicht. Ein Chip über der

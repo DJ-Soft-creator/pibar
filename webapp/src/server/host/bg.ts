@@ -84,6 +84,10 @@ export interface BgStartOptions {
   tools?: string[] | null;
   publicMode?: boolean;
   temperature?: number | null;
+  /** Prompt file added to Pi's own system prompt (agent prompt, project specification) */
+  appendPrompt?: string | null;
+  /** Prompt file that replaces Pi's own system prompt (src/shared/projectPrompt.ts) */
+  systemPrompt?: string | null;
 }
 
 export function bgArgs(o: BgStartOptions, toolArgs: (t: string[] | null) => string[]): string[] {
@@ -97,6 +101,9 @@ export function bgArgs(o: BgStartOptions, toolArgs: (t: string[] | null) => stri
   if (o.modelId?.trim()) args.push("--model", o.modelId);
   if (o.thinking?.trim()) args.push("--thinking", o.thinking);
   args.push(...toolArgs(o.tools ?? null));
+  // project prompt and agent prompt, as in pi_open (pi.ts: promptArgs)
+  if (o.systemPrompt?.trim()) args.push("--system-prompt", o.systemPrompt);
+  if (o.appendPrompt?.trim()) args.push("--append-system-prompt", o.appendPrompt);
   args.push(o.prompt);
   return args;
 }

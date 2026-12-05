@@ -2623,7 +2623,7 @@ dependencies = [
 
 [[package]]
 name = "pibar"
-version = "1.8.0"
+version = "1.9.3"
 dependencies = [
  "base64 0.22.1",
  "core-foundation",

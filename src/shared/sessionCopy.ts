@@ -9,8 +9,9 @@ export const SAME_MODEL = "=";
 
 /**
  * The configuration of a session that goes along with a copy: colour, group, context mode, tools, background, view,
- * temperature, plan and journal mode, subagents at once and the agent of a subagent session. Not copied: name, pin,
- * unread, runs, place in the list and the link to a parent session – the copy is a session of its own.
+ * temperature, plan and journal mode, subagents at once, the agent of a subagent session and the subproject. Not
+ * copied: name, pin, unread, runs, place in the list and the link to a parent session – the copy is a session of its
+ * own.
  */
 export const COPIED_SETTINGS = [
   "color",
@@ -26,6 +27,7 @@ export const COPIED_SETTINGS = [
   "parallel",
   "agentName",
   "agentPrompt",
+  "subproject",
 ] as const satisfies readonly (keyof SessionMeta)[];
 
 export interface CopyChoice {

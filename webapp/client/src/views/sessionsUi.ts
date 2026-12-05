@@ -56,9 +56,12 @@ export function actionSheet(title: string, items: SheetItem[], top?: (close: () 
   body.append(sheetRows(items, close));
 }
 
-/** Eight swatches plus "none"; the own descriptions (shared settings) as tooltip and as a legend below */
-export function swatches(current: string, onPick: (color: string) => void): HTMLElement {
-  const legend = colorLegend(data.labels);
+/**
+ * Eight swatches plus "none"; the own descriptions (shared settings, or `labels` of a session's project) as tooltip and
+ * as a legend below
+ */
+export function swatches(current: string, onPick: (color: string) => void, labels = data.labels): HTMLElement {
+  const legend = colorLegend(labels);
   return h(
     "div",
     { class: "sl-swatches-wrap" },
@@ -73,8 +76,8 @@ export function swatches(current: string, onPick: (color: string) => void): HTML
             role: "radio",
             "aria-checked": c === current ? "true" : "false",
             class: `sl-swatch ${c ? `c-${c}` : "none"} ${c === current ? "on" : ""}`,
-            title: colorTitle(c, data.labels),
-            "aria-label": colorLabel(c, data.labels),
+            title: colorTitle(c, labels),
+            "aria-label": colorLabel(c, labels),
             onclick: () => onPick(c),
           },
           c === current ? "✓" : "",
@@ -92,14 +95,18 @@ export function swatches(current: string, onPick: (color: string) => void): HTML
 }
 
 /** Colour sheet: swatches only */
-export function colorSheet(title: string, current: string, onPick: (color: string) => void | Promise<void>) {
+export function colorSheet(title: string, current: string, onPick: (color: string) => void | Promise<void>, labels = data.labels) {
   const body = h("div", { class: "sl-sheet" });
   const close = openModal(title, body, [button(t("Close"), () => close())], undefined, "sl-modal");
   body.append(
-    swatches(current, (c) => {
-      close();
-      run(() => onPick(c));
-    }),
+    swatches(
+      current,
+      (c) => {
+        close();
+        run(() => onPick(c));
+      },
+      labels,
+    ),
   );
 }
 

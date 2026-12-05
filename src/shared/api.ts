@@ -252,6 +252,8 @@ export interface SessionMeta {
   agentName?: string;
   /** Path of the agent's system prompt file on the host, applied again when the session is opened */
   agentPrompt?: string;
+  /** Subproject (Project id) the session lies in, below its main project; empty = the main project itself */
+  subproject?: string;
   /** The subagent rows under this session are folded away (src/main/subagents.ts) */
   kidsCollapsed?: boolean;
   /** The older versions under this session are folded away; saved on the family root (src/main/sessionVersions.ts) */
@@ -268,6 +270,15 @@ export interface SessionGroup {
   collapsed: boolean;
   /** Last change (ms), for the webapp sync (src/shared/metaSync.ts) */
   updatedAt?: number;
+}
+
+/**
+ * Prompt files for Pi's start (src/main/sessionTab.ts): `append` adds to Pi's own system prompt, `system` replaces it
+ * (src/shared/projectPrompt.ts)
+ */
+export interface PromptFiles {
+  append?: string | null;
+  system?: string | null;
 }
 
 /**
@@ -295,10 +306,29 @@ export interface Project {
    */
   contextMode?: "private" | "public";
   /**
-   * Project specification: appended to Pi's system prompt of every session in the project (at each start of Pi,
-   * src/main/sessionTab.ts); empty = none
+   * Project specification: part of Pi's system prompt in every session of the project (at each start of Pi,
+   * src/shared/projectPrompt.ts); empty = none
    */
   spec?: string;
+  /**
+   * Pi's own system prompt in the project's sessions: unset = Pi's default (the specification is appended), "custom" =
+   * `customPrompt` replaces it, "none" = only the specification (src/shared/projectPrompt.ts)
+   */
+  systemPrompt?: "custom" | "none";
+  /** Own system prompt of the project, used with `systemPrompt` "custom" */
+  customPrompt?: string;
+  /**
+   * Parent of a subproject (src/shared/subprojects.ts); unset = main project. A subproject has the host and folder of
+   * its main project and takes sessions through SessionMeta.subproject
+   */
+  parentId?: string;
+  /** Settings a subproject keeps for itself instead of inheriting them (ProjectSetting); unset = inherits all */
+  own?: string[];
+  /**
+   * Own names of the session colours in this project (colour → 1–3 words, src/shared/sessionColors.ts); a colour
+   * without one keeps the name of the settings (ui.sessionColorLabels)
+   */
+  colorLabels?: Record<string, string>;
   /** Last change (ms), for the webapp sync (src/shared/metaSync.ts) */
   updatedAt?: number;
 }
@@ -603,7 +633,7 @@ export const api = {
     cwd: string,
     sessionPath?: string,
     tools?: string[] | null,
-    appendPrompt?: string | null,
+    prompts: PromptFiles = {},
     force = false,
     /** Screen mode of the session (src/main/screenControl.ts): the extension pibar-screen offers its tools only then */
     screen: ScreenMode = "off",
@@ -613,16 +643,17 @@ export const api = {
       cwd,
       sessionPath: sessionPath ?? null,
       tools: tools ?? null,
-      appendPrompt: appendPrompt ?? null,
+      appendPrompt: prompts.append ?? null,
+      systemPrompt: prompts.system ?? null,
       force,
       screen: screen === "off" ? null : screen,
     }),
   /**
-   * Project specification as a prompt file on the host (src-tauri/src/agents.rs spec_file); `base` = agent prompt file
-   * of a subagent session, it comes first. Returns the path for --append-system-prompt.
+   * The project's prompt file on the host (src-tauri/src/agents.rs spec_file): own system prompt `lead`, agent prompt
+   * file `base` of a subagent session, project specification `content`, in this order. Returns its path.
    */
-  projectPromptFile: (hostId: string, key: string, content: string, base?: string | null) =>
-    invoke<string>("project_prompt_file", { hostId, key, content, base: base ?? null }),
+  projectPromptFile: (hostId: string, key: string, lead: string, content: string, base?: string | null) =>
+    invoke<string>("project_prompt_file", { hostId, key, lead, content, base: base ?? null }),
   piClose: (handle: number) => invoke<void>("pi_close", { handle }),
   /** Screen sharing (src-tauri/src/screen.rs): macOS permissions of PiBar; supported = false off macOS */
   screenStatus: () => invoke<ScreenStatus>("screen_status"),
@@ -655,7 +686,7 @@ export const api = {
     tools?: string[] | null,
     publicMode = false,
     temperature?: number | null,
-    appendPrompt?: string | null,
+    prompts: PromptFiles = {},
   ) =>
     invoke<number>("bg_start", {
       hostId,
@@ -668,7 +699,8 @@ export const api = {
       tools: tools ?? null,
       publicMode,
       temperature: temperature ?? null,
-      appendPrompt: appendPrompt ?? null,
+      appendPrompt: prompts.append ?? null,
+      systemPrompt: prompts.system ?? null,
     }),
   /** Install the temperature extension on a host (src-tauri/src/temp.rs); Pi loads it on the next session start */
   tempInstall: (hostId: string) => invoke<void>("temp_install", { hostId }),

@@ -753,6 +753,36 @@ button.ghost:hover {
 .block.proj .block-body .sess {
   padding-left: 8px;
 }
+/* Subprojects (src/main/projects.ts): nested cards inside their parent's body, a thinner rail, the parents' part of
+   the dotted name muted */
+.block.proj.sub {
+  margin: 6px 0 2px;
+  border-left-width: 2px;
+  border-radius: 6px;
+}
+.block.proj.sub > .block-head {
+  background: color-mix(in srgb, var(--text) 3%, var(--bg-elev));
+}
+.block.proj.sub .host-name {
+  font-weight: 600;
+}
+.proj-parents {
+  color: var(--muted);
+  font-weight: 400;
+}
+.block.proj > .block-head.drop-over {
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+}
+/* colour names in the project dialog (src/main/projectDialog.ts) */
+.proj-colors {
+  margin: 8px 0 4px;
+}
+.proj-colors > summary {
+  cursor: pointer;
+  color: var(--muted);
+  padding: 4px 0;
+}
 .block.proj .sess-title {
   font-size: calc(13px * var(--fs));
 }

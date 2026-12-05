@@ -29,6 +29,7 @@ export function registerPiCommands(registry: CommandRegistry, pi: PiManager, gat
         sessionPath,
         tools: argOptStringArray(args, "tools"),
         appendPrompt: argOptString(args, "appendPrompt") || null,
+        systemPrompt: argOptString(args, "systemPrompt") || null,
         force: argOptBool(args, "force", false),
       });
       return opened.handle;
@@ -47,6 +48,7 @@ export function registerPiCommands(registry: CommandRegistry, pi: PiManager, gat
         sessionPath,
         tools: argOptStringArray(args, "tools"),
         appendPrompt: argOptString(args, "appendPrompt") || null,
+        systemPrompt: argOptString(args, "systemPrompt") || null,
         force: argOptBool(args, "force", false),
       });
       const info = pi.info(handle);

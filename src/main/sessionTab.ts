@@ -1,6 +1,6 @@
 // One open session: a Pi process (via the Rust core) plus the chat rendering of its events
 import { rememberLevels } from "../shared/thinkingLevels";
-import { api, ChatMode, PiCommand, PiModel } from "../shared/api";
+import { api, ChatMode, PiCommand, PiModel, type PromptFiles } from "../shared/api";
 import { isChatMode } from "../shared/chatViews";
 import {
   CONTEXT_SECTIONS,
@@ -12,7 +12,9 @@ import {
   startContextMode,
   type ContextMode,
 } from "../shared/contextMode";
-import { projectAt } from "../shared/projects";
+import { promptPlan } from "../shared/projectPrompt";
+import type { ResolvedProject } from "../shared/subprojects";
+import { resolvedForSession } from "./subprojects";
 import { sessionStarted } from "./terminal";
 import type { BranchChoice } from "../shared/branches";
 import { findQuestions, type QuestionGroup } from "../shared/questions";
@@ -352,9 +354,17 @@ export class SessionTab {
 
   // ---------- The chat view of this session ----------
 
+  /**
+   * Settings of the (sub)project this session lies in (src/main/subprojects.ts): main project by folder, subproject by
+   * its meta, inherited settings filled in; undefined = no project
+   */
+  project(): ResolvedProject | undefined {
+    return resolvedForSession(this.hostId, this.cwd, this.key);
+  }
+
   /** View this session starts with when it has none of its own: that of its project, else the setting */
   startView(): ChatMode {
-    const own = projectAt(state.config.projects ?? [], this.hostId, this.cwd)?.view;
+    const own = this.project()?.view;
     return isChatMode(own) ? own : defaultViewMode();
   }
 
@@ -408,20 +418,21 @@ export class SessionTab {
   }
 
   /**
-   * Extra system prompt for Pi: the specification of the project the session lies in (Project.spec), after the agent
-   * prompt of a subagent session. Written to a file on the host at every start, so a changed specification applies
-   * from the next start of Pi. If the file cannot be written, Pi starts without the specification (with a toast).
+   * Prompt files for Pi (src/shared/projectPrompt.ts): the project the session lies in decides whether Pi keeps its
+   * default system prompt (the specification is appended), gets the project's own one or none; the agent prompt of a
+   * subagent session goes into the same file. Written on the host at every start, so a changed project applies from
+   * the next start of Pi. If the file cannot be written, Pi starts with its default (with a toast).
    */
-  async systemPromptFile(): Promise<string | null> {
-    const project = projectAt(state.config.projects ?? [], this.hostId, this.cwd);
-    const spec = project?.spec?.trim();
-    if (!project || !spec) return this.agentPromptFile;
+  async promptFiles(): Promise<PromptFiles> {
+    const project = this.project();
+    const plan = promptPlan(project);
+    if (!project || !plan) return { append: this.agentPromptFile };
     try {
-      const content = `# Project specification: ${project.name}\n\n${spec}\n`;
-      return await api.projectPromptFile(this.hostId, project.id, content, this.agentPromptFile);
+      const file = await api.projectPromptFile(this.hostId, project.id, plan.lead, plan.content, this.agentPromptFile);
+      return plan.replace ? { system: file } : { append: file };
     } catch (e) {
       toast(`${t("Project specification")}: ${errMsg(e)}`, "err");
-      return this.agentPromptFile;
+      return { append: this.agentPromptFile };
     }
   }
 
@@ -430,9 +441,9 @@ export class SessionTab {
    * null = read only, the history is shown without Pi.
    */
   private async openPi(): Promise<number | null> {
-    const prompt = await this.systemPromptFile();
+    const prompts = await this.promptFiles();
     const open = (force: boolean) =>
-      api.piOpen(this.hostId, this.cwd, this.sessionPath ?? undefined, this.toolset, prompt, force, this.screenMode);
+      api.piOpen(this.hostId, this.cwd, this.sessionPath ?? undefined, this.toolset, prompts, force, this.screenMode);
     const force = this.forceOpen;
     this.forceOpen = false;
     try {
@@ -784,8 +795,8 @@ export class SessionTab {
         this.contextMode === "public" && this.contextAvailable(),
         // temperature also for the detached run: the flag of the pibar-temperature extension
         this.tempAvailable() ? this.temperature : null,
-        // project specification and agent prompt also for the detached run
-        await this.systemPromptFile(),
+        // project prompt and agent prompt also for the detached run
+        await this.promptFiles(),
       );
       this.startRun(handle);
       this.cb.onBackground?.(this, true);
@@ -1087,7 +1098,7 @@ export class SessionTab {
    * (`ui.defaultMode`); "" = the extension decides.
    */
   startContextMode(): ContextMode {
-    const own = projectAt(state.config.projects ?? [], this.hostId, this.cwd)?.contextMode;
+    const own = this.project()?.contextMode;
     return startContextMode(own, state.config.ui.defaultMode);
   }
 

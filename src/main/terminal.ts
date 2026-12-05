@@ -13,6 +13,7 @@ import { colorLabel } from "../shared/sessionColors";
 import { isDark } from "./colors";
 import type { SessionTab } from "./sessionTab";
 import { saveConfig, state } from "./state";
+import { colorLabelsFor } from "./subprojects";
 
 const DEFAULT_H = 260;
 const MIN_H = 80;
@@ -189,7 +190,7 @@ function renderTabs() {
           class: `term-tab ${x.id === active ? "active" : ""} ${x.exited ? "dead" : ""} ${meta.color ? `c-${meta.color}` : ""}`,
           title: [
             `${hostName(x.hostId)} · ${x.cwd}`,
-            meta.color ? colorLabel(meta.color, state.config.ui.sessionColorLabels) : "",
+            meta.color ? colorLabel(meta.color, colorLabelsFor(x.hostId, x.cwd, x.session?.key)) : "",
           ]
             .filter(Boolean)
             .join(" · "),

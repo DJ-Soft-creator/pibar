@@ -6,6 +6,7 @@ import {
   cleanColorLabels,
   colorLabel,
   colorLegend,
+  mergedColorLabels,
   colorTitle,
   COLORS,
   LABEL_MAX,
@@ -68,5 +69,15 @@ describe("colorLegend", () => {
   it("is empty without descriptions", () => {
     expect(colorLegend()).toEqual([]);
     expect(colorLegend({})).toEqual([]);
+  });
+});
+
+describe("mergedColorLabels", () => {
+  it("puts a project's names over those of the settings, colour by colour", () => {
+    expect(mergedColorLabels({ red: "Urgent", blue: "Later" }, { red: "Bug", green: " " })).toEqual({
+      red: "Bug",
+      blue: "Later",
+    });
+    expect(mergedColorLabels(undefined, undefined)).toEqual({});
   });
 });

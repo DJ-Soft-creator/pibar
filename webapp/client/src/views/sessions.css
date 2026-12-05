@@ -857,3 +857,27 @@
 .sl-cleanup-count {
   font-weight: 600;
 }
+
+/* Subprojects (sessionsProjects.ts): nested blocks inside their parent's body, the parents' part of the dotted name
+   muted; colour names in the project dialog (sessionsProjectDialog.ts) */
+.sl-block.sl-sub {
+  margin: 8px 6px 4px;
+  border-left: 3px solid var(--accent);
+}
+.sl-proj-parents {
+  color: var(--muted);
+  font-weight: 400;
+}
+.sl-proj-colors {
+  margin: 8px 0;
+}
+.sl-proj-colors > summary {
+  cursor: pointer;
+  color: var(--muted);
+  padding: 4px 0;
+}
+.sl-color-name .field-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}

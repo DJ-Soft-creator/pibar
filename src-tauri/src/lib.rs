@@ -161,6 +161,7 @@ async fn pi_open(
     session_path: Option<String>,
     tools: Option<Vec<String>>,
     append_prompt: Option<String>,
+    system_prompt: Option<String>,
     force: Option<bool>,
     screen: Option<String>,
 ) -> Result<u32, String> {
@@ -172,7 +173,8 @@ async fn pi_open(
         let force = force.unwrap_or(false);
         tauri::async_runtime::spawn_blocking(move || lock::claim(&h, &p, force)).await.map_err(|e| e.to_string())??;
     }
-    mgr.open(&app, &host, &cwd, session_path, tools, append_prompt, screen.as_deref())
+    let prompts = pi::Prompts { append: append_prompt, system: system_prompt };
+    mgr.open(&app, &host, &cwd, session_path, tools, prompts, screen.as_deref())
 }
 
 // ---------- Subagent definitions (src-tauri/src/agents.rs) ----------
@@ -189,17 +191,20 @@ async fn agent_prompt_file(app: AppHandle, host_id: String, path: String) -> Res
     tauri::async_runtime::spawn_blocking(move || agents::prompt_file(&host, &path)).await.map_err(|e| e.to_string())?
 }
 
-/// Project specification as a prompt file on the host (src-tauri/src/agents.rs), after the agent prompt `base`
+/// The project's prompt file on the host (src-tauri/src/agents.rs): own system prompt `lead`, agent prompt `base`,
+/// project specification `content`
 #[tauri::command]
 async fn project_prompt_file(
     app: AppHandle,
     host_id: String,
     key: String,
+    lead: Option<String>,
     content: String,
     base: Option<String>,
 ) -> Result<String, String> {
     let host = config::find_host(&app, &host_id)?;
-    tauri::async_runtime::spawn_blocking(move || agents::spec_file(&host, &key, &content, base.as_deref()))
+    let lead = lead.unwrap_or_default();
+    tauri::async_runtime::spawn_blocking(move || agents::spec_file(&host, &key, &lead, &content, base.as_deref()))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -260,6 +265,7 @@ async fn bg_start(
     public_mode: Option<bool>,
     temperature: Option<f64>,
     append_prompt: Option<String>,
+    system_prompt: Option<String>,
 ) -> Result<u32, String> {
     let host = config::find_host(&app, &host_id)?;
     let mut args: Vec<String> = vec!["--session".into(), session.clone()];
@@ -285,11 +291,8 @@ async fn bg_start(
         args.push(t);
     }
     args.extend(pi::tool_args(tools.as_deref()));
-    // project specification / agent prompt, as in pi_open
-    if let Some(p) = append_prompt.filter(|p| !p.trim().is_empty()) {
-        args.push("--append-system-prompt".into());
-        args.push(p);
-    }
+    // project prompt / agent prompt, as in pi_open
+    args.extend(pi::Prompts { append: append_prompt, system: system_prompt }.args());
     args.push(prompt);
     let (h, sess) = (host.clone(), session.clone());
     tauri::async_runtime::spawn_blocking(move || bg::start(&h, &cwd, &sess, &args))

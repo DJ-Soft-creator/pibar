@@ -12,6 +12,7 @@ import { newSessionName, timestampName, type SessionNaming } from "@shared/sessi
 import { openChat, state, type ChatTarget } from "../state";
 import { button } from "../ui";
 import "./chat.css";
+import { mainOf, resolveProject } from "@shared/subprojects";
 import { setStartOptions } from "./chatSession";
 import { chatSettings, loadMeta, saveChatSettings, sharedConfig } from "./chatStore";
 
@@ -20,7 +21,7 @@ export interface NewSessionOptions {
   hostName: string;
   /** Folder to start in; without it the user picks one (default: the host's default folder) */
   cwd?: string;
-  /** Project the session belongs to (its folder is used) */
+  /** Project the session belongs to (its folder is used); a subproject: the session goes into it */
   projectId?: string;
 }
 
@@ -100,10 +101,13 @@ export function pickFolder(hostId: string, start: string): Promise<string | null
 export function startNewSession(o: NewSessionOptions) {
   void (async () => {
     const [shared, meta] = await Promise.all([sharedConfig(), loadMeta().catch(() => ({ sessionMeta: {}, projects: [] as Project[] }))]);
-    const project = o.projectId ? meta.projects.find((p) => p.id === o.projectId) : undefined;
+    // a subproject (@shared/subprojects): folder of its main project, its inherited preset, the session goes into it
+    const chosen = o.projectId ? meta.projects.find((p) => p.id === o.projectId) : undefined;
+    const project = chosen ? resolveProject(meta.projects, chosen) : undefined;
+    const subproject = chosen?.parentId ? chosen.id : undefined;
     const host = state.hosts.find((x) => x.id === o.hostId);
     const folder = h("input", { type: "text", spellcheck: false, autocapitalize: "off", "aria-label": t("Folder") });
-    folder.value = project?.dir || o.cwd || host?.defaultDir || "~";
+    folder.value = (chosen ? mainOf(meta.projects, chosen)?.dir : undefined) || o.cwd || host?.defaultDir || "~";
     const name = h("input", { type: "text", "aria-label": t("Name") });
     // Naming like the desktop: own name, or date and time of the start (remembered for the next new session)
     let naming: SessionNaming = chatSettings().sessionNaming === "timestamp" ? "timestamp" : "manual";
@@ -170,7 +174,7 @@ export function startNewSession(o: NewSessionOptions) {
       close();
       const title = newSessionName(naming, name.value);
       const target: ChatTarget = { hostId: o.hostId, hostName: o.hostName, path: null, cwd, title };
-      setStartOptions(target, { preset: preset || undefined, meta: { name: title } });
+      setStartOptions(target, { preset: preset || undefined, meta: subproject ? { name: title, subproject } : { name: title } });
       // the last choice is the default of the next new session (a project's preset does not count as a choice)
       if (!project?.preset && preset !== (chatSettings().defaultPreset ?? "")) void saveChatSettings({ defaultPreset: preset });
       openChat(target);

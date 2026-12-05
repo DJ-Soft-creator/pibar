@@ -74,10 +74,21 @@ export interface PiListener {
   onPath?(handle: number): void;
 }
 
+/** Pi's flags for the prompt files of a start (pi.rs: Prompts::args) */
+export function promptArgs(o: { appendPrompt?: string | null; systemPrompt?: string | null }): string[] {
+  const args: string[] = [];
+  if (o.systemPrompt?.trim()) args.push("--system-prompt", o.systemPrompt);
+  if (o.appendPrompt?.trim()) args.push("--append-system-prompt", o.appendPrompt);
+  return args;
+}
+
 export interface OpenOptions {
   sessionPath?: string | null;
   tools?: string[] | null;
+  /** Prompt file added to Pi's own system prompt (agent prompt, project specification) */
   appendPrompt?: string | null;
+  /** Prompt file that replaces Pi's own system prompt (project with an own one or none, src/shared/projectPrompt.ts) */
+  systemPrompt?: string | null;
 }
 
 export class PiManager {
@@ -190,7 +201,7 @@ export class PiManager {
     const args: string[] = [];
     if (sessionPath) args.push("--session", sessionPath);
     args.push(...toolArgs(o.tools ?? null));
-    if (o.appendPrompt) args.push("--append-system-prompt", o.appendPrompt);
+    args.push(...promptArgs(o));
     // the start script writes the session lock before it becomes Pi (lock.ts)
     const child = this.exec.spawnPi(host, cwd, args, sessionPath ? lockWritePrefix(this.lockOwner, sessionPath) : "");
     return { handle: this.register(host, cwd, sessionPath, child, false), joined: false };

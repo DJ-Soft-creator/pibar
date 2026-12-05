@@ -4,7 +4,7 @@ Desktop GUI for the [Pi coding agent](https://pi.dev): sessions on the left, cha
 right, plus a quick bar you open from anywhere with a double tap.
 Built with Tauri 2 (Rust core + web UI); runs on macOS, Linux and Windows.
 
-**Version 1.8.0** · [Deutsch](README.de.md) · [Contributing](CONTRIBUTING.md) · [Codemap](docs/CODEMAP.md) · MIT
+**Version 1.9.3** · [Deutsch](README.de.md) · [Contributing](CONTRIBUTING.md) · [Codemap](docs/CODEMAP.md) · MIT
 License
 
 > Status: prototype. macOS is the main target; Linux and Windows build, but double tap, area screenshots and OCR are
@@ -155,6 +155,20 @@ License
   run in the background whose tab is closed); rename, change the folder, the preset, the view or delete via right
   click or `⋯`
   (the sessions stay)
+- **Project prompt**: a project can carry a **specification** (goal, stack, conventions) that goes into Pi's system
+  prompt in every session of the project, and choose **Pi's system prompt**: Pi's default (the specification is
+  appended), an **own system prompt** instead of Pi's, or **none** – then only the specification; a badge at the
+  project shows a replaced default; applies from the next start of Pi, also in the webapp (its project dialog edits
+  both)
+- **Subprojects**: drawers inside a project, as deep as you like – "New subproject …" in the project menu; the levels
+  are joined with dots ("PiBar.Webapp.Login" or "1.1.1"), they share the project's folder and appear nested in its
+  card; a session goes in from its menu ("Move to subproject"), by dragging it onto the heading or by starting it with
+  the subproject's `＋` (subagent sessions follow their parent); each setting – preset, view, context mode, Pi's system
+  prompt, specification, colour names – is inherited from the parent unless you switch "Inherit" off (an inherited
+  specification puts the parents' first); deleting a subproject moves its sessions one level up; the webapp shows them
+  nested too, "Move to project" in a session's sheet lists them, and its project dialog edits the same settings
+- **Colour names per project**: a project can name the session colours its own way ("Bug", "Blocker" …); a colour
+  without a name there keeps the one of the settings
 - **Views of the list** (funnel in its header): "Only what I am working on" shows, across all hosts, the sessions that
   are active right now – Pi is working there (also as a run in the background), an answer is unread, or the tab is
   open; plus one view per colour and "without colour", combinable with the working view. A chip above the list names

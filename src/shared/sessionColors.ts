@@ -37,6 +37,17 @@ export function cleanColorLabels(labels: Record<string, string> | undefined): Re
   return out;
 }
 
+/**
+ * Colour descriptions in a project: the project's own (Project.colorLabels) over those of the settings, colour by
+ * colour; without a project just the settings'
+ */
+export function mergedColorLabels(
+  global: Record<string, string> | undefined,
+  project: Record<string, string> | undefined,
+): Record<string, string> {
+  return { ...cleanColorLabels(global), ...cleanColorLabels(project) };
+}
+
 /** Name shown for a colour: the user's description, otherwise the built-in name */
 export function colorLabel(color: string, labels?: Record<string, string>): string {
   return cleanColorLabel(labels?.[color]) || t(COLOR_NAMES[color] ?? "No colour");

@@ -1,11 +1,12 @@
-// Move whole blocks in the left column (a host or a project) by dragging its grip: the new position is saved in the
-// config and stays after a restart. Session drags keep their own MIME type (src/main/sessionSelect.ts).
+// Move whole blocks in the left column (a host, a project or a subproject among its siblings) by dragging its grip:
+// the new position is saved in the config and stays after a restart. Session drags keep their own MIME type
+// (src/main/sessionSelect.ts).
 import { icon } from "../shared/icons";
 import { t } from "../shared/i18n";
 
 const MIME = "application/x-pibar-block";
 
-type Kind = "host" | "project";
+type Kind = "host" | "project" | "subproject";
 
 /** Block being dragged right now; same-window drags only, so no data round trip is needed on drop */
 let dragging: { kind: Kind; id: string } | null = null;
@@ -58,6 +59,8 @@ export function blockDrop(el: HTMLElement, kind: Kind, id: string, onMove: (from
   el.addEventListener("dragover", (e: DragEvent) => {
     if (!accepts(e)) return;
     e.preventDefault();
+    // nested blocks (subprojects): only the innermost one marks the drop place
+    e.stopPropagation();
     if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
     const r = el.getBoundingClientRect();
     const after = e.clientY > r.top + r.height / 2;

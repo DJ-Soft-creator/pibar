@@ -90,6 +90,30 @@ pub fn tool_args(tools: Option<&[String]>) -> Vec<String> {
     }
 }
 
+/// Prompt files for Pi's start (src/shared/projectPrompt.ts): `append` adds to Pi's own system prompt
+/// (`--append-system-prompt`), `system` replaces it (`--system-prompt`, own prompt of the project or none)
+#[derive(Default, Debug, Clone)]
+pub struct Prompts {
+    pub append: Option<String>,
+    pub system: Option<String>,
+}
+
+impl Prompts {
+    /// Pi's flags for the files; empty paths are left out
+    pub fn args(&self) -> Vec<String> {
+        let mut args = Vec::new();
+        if let Some(p) = self.system.as_ref().filter(|p| !p.trim().is_empty()) {
+            args.push("--system-prompt".to_string());
+            args.push(p.clone());
+        }
+        if let Some(p) = self.append.as_ref().filter(|p| !p.trim().is_empty()) {
+            args.push("--append-system-prompt".to_string());
+            args.push(p.clone());
+        }
+        args
+    }
+}
+
 #[derive(Default)]
 pub struct PiManager {
     procs: Mutex<HashMap<u32, Arc<PiProc>>>,
@@ -106,7 +130,7 @@ impl PiManager {
         cwd: &str,
         session_path: Option<String>,
         tools: Option<Vec<String>>,
-        append_prompt: Option<String>,
+        prompts: Prompts,
         screen: Option<&str>,
     ) -> Result<u32, String> {
         let mut args = Vec::new();
@@ -115,11 +139,8 @@ impl PiManager {
             args.push(p.clone());
         }
         args.extend(tool_args(tools.as_deref()));
-        // agent definition of a subagent session (src-tauri/src/agents.rs): its body as an extra system prompt
-        if let Some(p) = append_prompt {
-            args.push("--append-system-prompt".to_string());
-            args.push(p);
-        }
+        // project prompt and agent prompt of a subagent session (src-tauri/src/agents.rs)
+        args.extend(prompts.args());
         // the start script writes the session lock with Pi's pid (src-tauri/src/lock.rs); lib.rs::pi_open checked it
         let lock =
             session_path.as_deref().map(|p| crate::lock::write_prefix(crate::lock::owner(), p)).unwrap_or_default();
@@ -268,6 +289,16 @@ impl PiManager {
 mod tests {
     use super::*;
     use std::io::Cursor;
+
+    #[test]
+    fn prompt_flags_replace_or_append() {
+        let none = Prompts::default();
+        assert!(none.args().is_empty());
+        let append = Prompts { append: Some("/h/a.md".into()), system: None };
+        assert_eq!(append.args(), vec!["--append-system-prompt", "/h/a.md"]);
+        let system = Prompts { append: Some(" ".into()), system: Some("/h/s.md".into()) };
+        assert_eq!(system.args(), vec!["--system-prompt", "/h/s.md"]);
+    }
 
     #[test]
     fn routes_answers_and_events() {

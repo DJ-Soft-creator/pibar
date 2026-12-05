@@ -1,26 +1,16 @@
 // Organisation of the session list (tasks H2–H4, like src/main/sessionGroups.ts, projects.ts and cleanup.ts): group
-// sheet (rename, colour, delete), project dialog (name, host, folder with a folder picker over list_dirs) and project
-// sheet, "tidy up" into the archive with undo, and the view sheet (order, sections, filter, colour filter).
-import { api, type DirListing, type Project, type SessionGroup } from "@shared/api";
+// sheet (rename, colour, delete), the folder picker over list_dirs (the project dialog is in sessionsProjectDialog.ts),
+// "tidy up" into the archive with undo, and the view sheet (order, sections, filter, colour filter).
+import { api, type DirListing, type SessionGroup } from "@shared/api";
 import { errMsg, h, openModal, toast } from "@shared/dom";
-import { baseName, shortPath } from "@shared/format";
+import { shortPath } from "@shared/format";
 import { t, type Msg } from "@shared/i18n";
 import { COLORS, colorLabel } from "@shared/sessionColors";
 import { state } from "../state";
 import { button } from "../ui";
-import { startNewSession } from "./newSession";
-import {
-  data,
-  deleteGroup,
-  deleteProject,
-  metaOf,
-  prefs,
-  saveGroup,
-  saveProject,
-  setPrefs,
-  type ListPrefs,
-} from "./sessionsData";
-import { ARCHIVE, hostName } from "./sessionsRows";
+import { data, deleteGroup, metaOf, prefs, saveGroup, setPrefs, type ListPrefs } from "./sessionsData";
+import { projectDialog } from "./sessionsProjectDialog";
+import { ARCHIVE } from "./sessionsRows";
 import { archiveKeys, newGroup } from "./sessionsSheet";
 import { setSelecting } from "./sessionsSelect";
 import { actionSheet, colorSheet, run, textPrompt, type SheetItem } from "./sessionsUi";
@@ -119,90 +109,7 @@ export async function pickFolder(hostId: string, start: string): Promise<string 
   });
 }
 
-/** Create a project or change it: name, host and folder (sessions whose folder lies there appear under it) */
-export function projectDialog(existing?: Project, hostId?: string, dir?: string) {
-  const hosts = state.hosts;
-  if (!hosts.length) return;
-  const start = existing?.hostId ?? hostId ?? (prefs().host || hosts[0]?.id || "");
-  const inName = h("input", { type: "text", value: existing?.name ?? (dir ? baseName(dir) : ""), placeholder: t("e.g. PiBar") });
-  const selHost = h(
-    "select",
-    { disabled: hosts.length < 2 },
-    ...hosts.map((x) => h("option", { value: x.id, selected: x.id === start }, x.name)),
-  );
-  const inDir = h("input", { type: "text", value: existing?.dir ?? (dir ? shortPath(dir) : ""), placeholder: "~/project" });
-  // a new project follows the default folder of its host until the user types or picks another one
-  let follow = !existing && !dir;
-  const fill = () => {
-    if (follow) inDir.value = hosts.find((x) => x.id === selHost.value)?.defaultDir || "~";
-  };
-  fill();
-  selHost.addEventListener("change", fill);
-  inDir.addEventListener("input", () => (follow = false));
-  const browse = button(t("Choose …"), () =>
-    run(async () => {
-      const picked = await pickFolder(selHost.value, inDir.value.trim());
-      if (picked) {
-        inDir.value = picked;
-        follow = false;
-        if (!inName.value.trim()) inName.value = baseName(picked);
-      }
-    }),
-  );
-  const done = () => {
-    const folder = inDir.value.trim();
-    if (!folder) return toast(t("Choose a folder for the project."), "err");
-    const name = inName.value.trim() || baseName(folder) || t("Project");
-    close();
-    run(() =>
-      saveProject(
-        existing
-          ? { ...existing, name, hostId: selHost.value, dir: folder }
-          : { id: `p${Date.now()}`, name, hostId: selHost.value, dir: folder, collapsed: false },
-      ),
-    );
-  };
-  const close = openModal(
-    existing ? t("Edit project") : t("New project"),
-    h(
-      "div",
-      { class: "form" },
-      h("label", { class: "field" }, h("span", { class: "field-label" }, t("Name")), inName),
-      h("label", { class: "field" }, h("span", { class: "field-label" }, t("Host")), selHost),
-      h(
-        "div",
-        { class: "field" },
-        h("span", { class: "field-label" }, t("Folder")),
-        h("div", { class: "sl-folder-row" }, inDir, browse),
-      ),
-      h(
-        "p",
-        { class: "hint" },
-        t(
-          "Sessions whose working folder lies in this folder appear under the project. A new session started here runs in this folder, with the preset chosen here.",
-        ),
-      ),
-    ),
-    [button(t("Cancel"), () => close()), button(t("Save"), done, "primary")],
-  );
-}
-
-export function newSessionInProject(p: Project) {
-  startNewSession({ hostId: p.hostId, hostName: hostName(p.hostId), cwd: p.dir, projectId: p.id });
-}
-
-export function projectSheet(p: Project) {
-  actionSheet(p.name, [
-    { label: t("New session in {project}", { project: p.name }), onSelect: () => newSessionInProject(p) },
-    { label: t("Edit project"), desc: `${hostName(p.hostId)} · ${shortPath(p.dir)}`, onSelect: () => projectDialog(p) },
-    {
-      label: t("Delete project"),
-      desc: t("The sessions stay, only without a project."),
-      danger: true,
-      onSelect: () => deleteProject(p.id),
-    },
-  ]);
-}
+// the project dialog and sheet: sessionsProjectDialog.ts
 
 // ---------------------------------------------------------------- tidy up (H4)
 
