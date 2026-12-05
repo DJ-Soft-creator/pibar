@@ -981,6 +981,85 @@ details.card[open] > summary::before {
 .mode-natural .msg.assistant:not(:has(.part.text .md > *, .error, .note)) {
   display: none;
 }
+/* Tool groups (shared/toolGroups.ts): invisible outside the semi view, the cards look as before */
+.tool-group,
+.tool-group > .tg-body {
+  display: contents;
+}
+.tool-group > .tg-head {
+  display: none;
+}
+/* semi: answers plus one small closed list per run of tool calls, its head shows the newest call */
+.mode-semi .part.thinking {
+  display: none;
+}
+.mode-semi .tool-group {
+  display: block;
+  margin: 2px 0 6px;
+}
+.mode-semi .tool-group > .tg-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  opacity: 0.75;
+  font: inherit;
+  font-size: calc(12px * var(--fs));
+  text-align: left;
+  cursor: pointer;
+}
+.mode-semi .tool-group > .tg-head:hover {
+  opacity: 1;
+  background: var(--code-bg);
+}
+.tg-chev {
+  display: inline-block;
+  transition: transform 0.15s;
+}
+.tool-group.open > .tg-head .tg-chev {
+  transform: rotate(90deg);
+}
+.tg-count {
+  flex: none;
+}
+.tg-latest {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-family: var(--mono);
+  opacity: 0.85;
+}
+.tool-group.running > .tg-head .tg-latest::after {
+  content: " …";
+}
+.mode-semi .tool-group > .tg-body {
+  display: none;
+}
+.mode-semi .tool-group.open > .tg-body {
+  display: block;
+  padding-left: 14px;
+}
+.mode-semi .tool-group.cont {
+  margin-top: -14px;
+}
+.mode-semi .tool-group.cont > .tg-head,
+.mode-semi .tool-group.cont:not(.open) {
+  display: none;
+}
+/* answers with nothing visible in semi (only thinking, or tool calls of a closed run): gone completely */
+.mode-semi .msg.assistant:not(:has(.part.text .md > *, .error, .note, .tool-group:not(.cont), .tool-group.open)) {
+  display: none;
+}
+.mode-semi .msg.assistant.technical > .msg-time,
+.mode-semi .msg.assistant.technical > .msg-acts {
+  display: none;
+}
 .mode-debug details.card {
   background: var(--bg);
 }

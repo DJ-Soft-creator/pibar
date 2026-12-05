@@ -6,7 +6,7 @@ import { t } from "./i18n";
 import type { PiMessage } from "./piProtocol";
 
 export interface SessionLock {
-  /** Who holds the session: "desktop" (a PiBar desktop app) or "webapp" */
+  /** Who holds the session: "desktop" (a PiBar desktop app), "webapp" or "subsession" (a run of the extension) */
   holder: string;
   /** Since when (ms), 0 = unknown */
   since: number;
@@ -22,9 +22,22 @@ export function parseSessionLock(e: unknown): SessionLock | null {
 
 /** Readable sentence for the dialog */
 export function sessionLockText(lock: SessionLock): string {
+  if (lock.holder === "subsession") return t("This subsession is still working – started by its parent session.");
   return lock.holder === "desktop"
     ? t("This session is open in the desktop app right now.")
     : t("This session is open in the webapp right now.");
+}
+
+/**
+ * Model of the newest answer in a branch (as Pi restores it when it continues the session), for the read-only view –
+ * e.g. a subsession that is still working; null = no answer yet.
+ */
+export function lastModel(messages: PiMessage[]): { provider: string; id: string } | null {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i] as { role?: string; provider?: string; model?: string };
+    if (m.role === "assistant" && m.provider && m.model) return { provider: m.provider, id: m.model };
+  }
+  return null;
 }
 
 /**

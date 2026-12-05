@@ -105,6 +105,93 @@
   display: none;
 }
 
+/* tool groups (shared/toolGroups.ts): invisible outside the semi view, the cards look as before */
+.tool-group,
+.tool-group > .tg-body {
+  display: contents;
+}
+
+.tool-group > .tg-head {
+  display: none;
+}
+
+/* semi: answers plus one small closed list per run of tool calls, its head shows the newest call */
+.chat-list[data-view="semi"] .card.thinking {
+  display: none;
+}
+
+.chat-list[data-view="semi"] .tool-group {
+  display: block;
+  margin: 2px 0 6px;
+}
+
+.chat-list[data-view="semi"] .tool-group > .tg-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 32px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--muted);
+  opacity: 0.75;
+  font: inherit;
+  font-size: 0.8rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tg-chev {
+  display: inline-block;
+  transition: transform 0.15s;
+}
+
+.tool-group.open > .tg-head .tg-chev {
+  transform: rotate(90deg);
+}
+
+.tg-count {
+  flex: none;
+}
+
+.tg-latest {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  opacity: 0.85;
+}
+
+.tool-group.running > .tg-head .tg-latest::after {
+  content: " …";
+}
+
+.chat-list[data-view="semi"] .tool-group > .tg-body {
+  display: none;
+}
+
+.chat-list[data-view="semi"] .tool-group.open > .tg-body {
+  display: block;
+  padding-left: 14px;
+}
+
+.chat-list[data-view="semi"] .tool-group.cont {
+  margin-top: -12px;
+}
+
+.chat-list[data-view="semi"] .tool-group.cont > .tg-head,
+.chat-list[data-view="semi"] .tool-group.cont:not(.open) {
+  display: none;
+}
+
+/* answers with nothing visible in semi (only thinking, or tool calls of a closed run): gone completely */
+.chat-list[data-view="semi"] .msg.assistant:not(:has(.md.answer, .chat-note, .tool-group:not(.cont), .tool-group.open)) {
+  display: none;
+}
+
 .msg-acts {
   display: flex;
   align-items: center;
@@ -856,4 +943,14 @@
 .fp-path bdi {
   direction: ltr;
   unicode-bidi: isolate;
+}
+
+/* a run of the subsession extension is a session of its own: tap to open it */
+.sub-run.sub-open {
+  cursor: pointer;
+}
+.sub-run.sub-open .sub-task {
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 2px;
 }

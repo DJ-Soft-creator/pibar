@@ -1,6 +1,14 @@
 // Subagents of a session, pure logic (src/main/subagents.ts renders them): the runs of a "subagent" tool call
-// (Pi's subagent extension) from its arguments and from the details of its partial/final results, and the model
+// (Pi's subagent extension) or a "subsession" tool call (PiBar's extension, src-tauri/extensions/pibar-subsession.ts,
+// every run a session of its own) from its arguments and from the details of its partial/final results, and the model
 // a subagent session of PiBar runs with (the agent's, the parent session's or an explicit choice).
+
+/** Tools whose calls appear as subagent runs under their session */
+export const SUBAGENT_TOOLS = ["subagent", "subsession"];
+
+export function isSubagentTool(name: string | undefined): boolean {
+  return !!name && SUBAGENT_TOOLS.includes(name);
+}
 
 /** Status of one subagent run, as the extension reports it */
 export type SubagentStatus = "pending" | "running" | "completed" | "failed" | "aborted";
@@ -12,6 +20,8 @@ export interface SubagentRun {
   status: SubagentStatus;
   /** Step number in a chain (1-based), undefined for single/parallel */
   step?: number;
+  /** Session file of the run (subsession extension): the run is a session of its own and opens like one */
+  sessionFile?: string;
 }
 
 /** A "subagent" tool call of a session: single, parallel or chain, with its runs */
@@ -28,12 +38,14 @@ const STATUSES: SubagentStatus[] = ["pending", "running", "completed", "failed",
 function cleanRun(x: unknown, fallbackStatus: SubagentStatus): SubagentRun | null {
   if (!x || typeof x !== "object") return null;
   const r = x as Record<string, unknown>;
-  const agent = typeof r.agent === "string" ? r.agent.trim() : "";
+  // a subsession without an agent is a general session
+  const agent = typeof r.agent === "string" && r.agent.trim() ? r.agent.trim() : "session";
   const task = typeof r.task === "string" ? r.task : "";
-  if (!agent) return null;
+  if (typeof r.task !== "string" && typeof r.agent !== "string") return null;
   const status = STATUSES.includes(r.status as SubagentStatus) ? (r.status as SubagentStatus) : fallbackStatus;
   const step = typeof r.step === "number" && r.step > 0 ? r.step : undefined;
-  return { agent, task, status, step };
+  const sessionFile = typeof r.sessionFile === "string" && r.sessionFile ? r.sessionFile : undefined;
+  return sessionFile ? { agent, task, status, step, sessionFile } : { agent, task, status, step };
 }
 
 /** Mode and runs from the arguments of a subagent tool call (single {agent,task}, parallel {tasks}, chain {chain}) */

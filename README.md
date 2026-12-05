@@ -4,7 +4,7 @@ Desktop GUI for the [Pi coding agent](https://pi.dev): sessions on the left, cha
 right, plus a quick bar you open from anywhere with a double tap.
 Built with Tauri 2 (Rust core + web UI); runs on macOS, Linux and Windows.
 
-**Version 1.7.0** · [Deutsch](README.de.md) · [Contributing](CONTRIBUTING.md) · [Codemap](docs/CODEMAP.md) · MIT
+**Version 1.8.0** · [Deutsch](README.de.md) · [Contributing](CONTRIBUTING.md) · [Codemap](docs/CODEMAP.md) · MIT
 License
 
 > Status: prototype. macOS is the main target; Linux and Windows build, but double tap, area screenshots and OCR are
@@ -49,8 +49,13 @@ License
   live (a click shows the tool card), and "New subagent …" in the session menu starts a child session of its own with
   an agent definition of the host (`~/.pi/agent/agents/*.md` or `.pi/agents`: tools, model, system prompt); it runs
   with the agent's model, this session's model or one picked in the dialog – never Pi's default. They run one after
-  another by default; per session "Subagents at once" in the session menu allows 2–4 together (Settings → Chat →
-  Subagents is the default for all sessions), and a running subagent has a ■ stop button
+  another by default; per session "Subagents at once" in the session menu sets the number (also for a closed session;
+  Settings → Chat → Subagents → "At once at most" is the default for all), and a running subagent has a ■ stop button
+- **Subsessions**: PiBar's Pi extension `pibar-subsession` (session menu → "Install subsession extension …") gives the
+  model the tool `subsession` next to Pi's `subagent`. Every run is a real session under its parent – with tool calls
+  and context use, and once the run is done you can write in it yourself (read only while it works). Steer it from the
+  prompt, e.g. "work through the todos in separate subsessions, todo 1 with Sonnet and high thinking" – agent, model
+  and thinking level are optional per subsession (else the agent's, else the session's)
 - **LLM limits (webapp)**: the admin sets per provider (the part before the `/` of the model name) how many prompts may
   run at the same time – e.g. `macmini` = 1, `pc` = 2, a cloud provider = 4 – and optionally how many per user (More →
   LLM limits). Further prompts wait in a queue that serves the users in turn: the chat shows "Waiting for macmini –

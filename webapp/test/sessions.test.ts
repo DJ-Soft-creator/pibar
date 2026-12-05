@@ -74,9 +74,25 @@ test("parseList: header, title, name from session_info, parent, empty sessions s
     title: "Bau die Suche",
     name: "Suche",
     parent: "/p.jsonl",
+    subParent: null,
+    agent: null,
     modified: 1730000000,
   });
   assert.deepEqual([list[1]?.id, list[1]?.cwd, list[1]?.name, list[1]?.parent, list[1]?.modified], ["", "", null, null, 0]);
+});
+
+test("parseList: a subsession names its parent session and agent (header of PiBar's subsession extension)", () => {
+  const header = JSON.stringify({ type: "session", id: "k1", cwd: "/work", pibarParent: "/x/sessions/a/1.jsonl", pibarAgent: "worker" });
+  const general = JSON.stringify({ type: "session", id: "k2", cwd: "/work", pibarParent: "/x/sessions/a/1.jsonl", pibarAgent: null });
+  const first = JSON.stringify(userMsg("u1", "Task: todo 1"));
+  const list = parseList([`/x/sessions/a/k1.jsonl\t1\t${header}\t${first}\t`, `/x/sessions/a/k2.jsonl\t1\t${general}\t${first}\t`].join("\n"));
+  assert.deepEqual(
+    list.map((s) => [s.subParent, s.agent, s.parent]),
+    [
+      ["/x/sessions/a/1.jsonl", "worker", null],
+      ["/x/sessions/a/1.jsonl", null, null],
+    ],
+  );
 });
 
 test("listSessions on the fake host: newest first, tabs inside messages do not break the columns", async (t) => {

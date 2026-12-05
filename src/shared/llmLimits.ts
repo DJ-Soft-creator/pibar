@@ -40,11 +40,17 @@ export function cleanLlmLimits(list: LlmLimit[]): LlmLimit[] {
 
 /**
  * How many subagents of one session may run at once: the session's own choice (SessionMeta.parallel, 1 = one after
- * another), otherwise the global setting (ui.subagentMode: "parallel" = no limit, anything else = one at a time).
+ * another), otherwise the global number (ui.subagentLimit, MAX_PARALLEL = no limit), otherwise the older global mode
+ * (ui.subagentMode: "parallel" = no limit, anything else = one at a time). Applies to PiBar's own child sessions and,
+ * via /subsession-parallel, to the runs of the subsession extension.
  */
 export function subagentLimit(
   sessionParallel: number | undefined,
   mode: "sequential" | "parallel" | undefined,
+  globalLimit?: number,
 ): number {
-  return parseLimit(sessionParallel) ?? (mode === "parallel" ? MAX_PARALLEL : 1);
+  return parseLimit(sessionParallel) ?? parseLimit(globalLimit) ?? (mode === "parallel" ? MAX_PARALLEL : 1);
 }
+
+/** Choices of the limit in the settings and the session menu (MAX_PARALLEL = no limit) */
+export const SUBAGENT_LIMITS = [1, 2, 3, 4, 6, 8, MAX_PARALLEL];

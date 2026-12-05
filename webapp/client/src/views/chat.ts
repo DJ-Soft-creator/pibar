@@ -10,12 +10,12 @@ import { errMsg, h, openModal, toast } from "@shared/dom";
 import { cleanTitle, withFiles } from "@shared/format";
 import { t } from "@shared/i18n";
 import type { PiEvent, PiMessage } from "@shared/piProtocol";
-import { branchMessages, parseSessionLock, sessionLockText, type SessionLock } from "@shared/sessionLock";
+import { branchMessages, lastModel, parseSessionLock, sessionLockText, type SessionLock } from "@shared/sessionLock";
 import { findQuestions, type QuestionGroup } from "@shared/questions";
 import { api } from "@shared/api";
 import { listen } from "../bridge";
 import { onSocketMessage, onSocketOpen, socketSend } from "../socketBus";
-import { go, rememberChat, state, type ChatTarget } from "../state";
+import { go, openChat, rememberChat, state, type ChatTarget } from "../state";
 import { button } from "../ui";
 import { Composer } from "./chatComposer";
 import { diagnoseDialog, questionDialog, uiRequest } from "./chatDialogs";
@@ -64,6 +64,7 @@ export class ChatView {
       diagnose: (error) => this.diagnose(error),
       restart: () => void this.session.restart().catch((e: unknown) => toast(errMsg(e), "err")),
       grew: () => this.scrollDown(),
+      openSubsession: (path, title) => openChat({ ...this.target, path, title }),
     });
     this.titleEl = h("div", { class: "chat-name" }, target.title || t("New session"));
     this.subEl = h("div", { class: "chat-sub" }, target.hostName);
@@ -135,7 +136,11 @@ export class ChatView {
     if (path) {
       try {
         const jsonl = await api.readSessionFile(this.target.hostId, path);
-        for (const m of branchMessages(jsonl)) this.list.renderStored(m);
+        const messages = branchMessages(jsonl);
+        for (const m of messages) this.list.renderStored(m);
+        // no Pi here: show the model the session works with (from its newest answer)
+        const lm = lastModel(messages);
+        if (lm) this.session.model = { ...lm, name: lm.id };
       } catch (e) {
         this.list.note(errMsg(e), "error");
       }

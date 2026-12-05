@@ -271,6 +271,8 @@ export function hostRows(host: HostCfg): ListRow[] {
         title: displayTitle(key, s.name || s.title),
         cwd: s.cwd,
         id: s.id,
+        parentKey: metaOf(key).parentKey ?? (s.subParent ? `${host.id}|${s.subParent}` : undefined),
+        agent: metaOf(key).agentName ?? s.agent ?? undefined,
         created: Date.parse(s.timestamp) || 0,
         modified: (s.modified ?? 0) * 1000,
         // a run in the background is known from the session meta, also while its tab is closed
@@ -531,6 +533,13 @@ export type ListRow = OrderRow & {
   open?: boolean;
   /** Session id from the file header: full id in the tooltip, short id on subagent rows */
   id?: string;
+  /**
+   * Key of the session this one hangs under as a subagent: PiBar's own child session (meta.parentKey) or a run of the
+   * subsession extension (header `pibarParent`); undefined = a session of its own
+   */
+  parentKey?: string;
+  /** Agent of a subagent row (meta.agentName or the header's `pibarAgent`) */
+  agent?: string;
 };
 
 /** Time shown in a row: matches the order (last activity, or creation when sorted by it) */
@@ -743,7 +752,7 @@ export function sessionSections(rows: ListRow[], sectionPrefix = "", block = sec
   const inVersions = new Set([...versions.values()].flatMap((v) => v.older.map((r) => refKey(r.ref))));
   const mains = nest
     ? rows.filter((r) => {
-        const parent = meta(r.ref).parentKey;
+        const parent = r.parentKey ?? meta(r.ref).parentKey;
         return (!parent || !present.has(parent)) && !inVersions.has(refKey(r.ref));
       })
     : rows;
@@ -921,9 +930,11 @@ function sessionItem(row: ListRow, ts: string, versions?: VersionNode) {
       },
       icon(ic, 13),
     );
-  // a subagent session (meta.parentKey) shows its short session id in the meta line; every row has the full id
-  // in its tooltip, so it can be told apart and found again (e.g. in the session folder on the host)
-  const idShort = m.parentKey && row.id ? row.id.slice(0, 8) : "";
+  // a subagent session (meta.parentKey or a subsession's header) shows its agent and short session id in the meta
+  // line; every row has the full id in its tooltip, so it can be told apart and found again (e.g. in the session
+  // folder on the host)
+  const isKid = !!(row.parentKey ?? m.parentKey);
+  const idShort = isKid ? [row.agent, row.id?.slice(0, 8)].filter(Boolean).join(" · ") : "";
   const titleEl = h("span", { class: "sess-title" }, cleanTitle(title) || t("New session"));
   if (m.pinned) {
     const pin = h("span", { class: "pin" });
@@ -1012,6 +1023,26 @@ const norm = (s: string) =>
  * A session got a new key (forked or saved for the first time): move it in the maps and carry its settings over.
  * For a branch (`inherit`) only group and colour move along – the session it was forked from keeps its own settings.
  */
+/**
+ * A new session got its file while it still works (a subsession names it as its parent): learn the path from Pi and
+ * move the key now, so the list shows one row for it – not the tab and the file side by side.
+ */
+export async function adoptSessionFile(tab: SessionTab): Promise<void> {
+  // the key the tab is filed under (its path may already be known without the key having moved)
+  const before = [...state.tabs].find(([, x]) => x === tab)?.[0];
+  if (!before || before === `${tab.hostId}|${tab.sessionPath}` || !tab.alive) return;
+  try {
+    await tab.refreshState();
+  } catch {
+    return;
+  }
+  rekey(tab, before);
+  if (tab.pendingName && tab.sessionPath) {
+    setMeta(tab.key, { name: tab.pendingName });
+    tab.pendingName = "";
+  }
+}
+
 function rekey(tab: SessionTab, before: string, inherit = false) {
   if (tab.key === before) return;
   if (tab === state.active) rememberSession(tab);

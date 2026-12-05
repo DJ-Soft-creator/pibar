@@ -12,6 +12,10 @@ export interface SessionInfo {
   name: string | null;
   /** Session this one was branched from (header parentSession, set by Pi's fork) */
   parent: string | null;
+  /** Session that started this one as a subsession (header pibarParent, PiBar's subsession extension) */
+  subParent: string | null;
+  /** Agent of a subsession (header pibarAgent) */
+  agent: string | null;
   /** Last change of the file, seconds since the epoch; 0 = unknown */
   modified: number;
 }
@@ -101,6 +105,8 @@ export function parseList(out: string): SessionInfo[] {
       title,
       name: info && typeof info.name === "string" ? info.name : null,
       parent: typeof header.parentSession === "string" ? header.parentSession : null,
+      subParent: typeof header.pibarParent === "string" && header.pibarParent ? header.pibarParent : null,
+      agent: typeof header.pibarAgent === "string" && header.pibarAgent ? header.pibarAgent : null,
       modified: Number.isFinite(modified) ? modified : 0,
     });
   }

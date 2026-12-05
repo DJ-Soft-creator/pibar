@@ -12,7 +12,8 @@ import type { SessionTab } from "./sessionTab";
 import { selection } from "./sessionSelect";
 import { exportDialog } from "./sessionExport";
 import { closeSession, loadSessions, renderHosts } from "./sessions";
-import { subagentDialog } from "./subagents";
+import { MAX_PARALLEL, SUBAGENT_LIMITS } from "../shared/llmLimits";
+import { installSubsession, subagentDialog } from "./subagents";
 import { saveConfig, state } from "./state";
 import { refreshTermTabs } from "./terminal";
 
@@ -380,14 +381,12 @@ export function bulkMenu(keys: string[]): MenuEntry[] {
   ];
 }
 
-/** Choices of "Subagents at once" in the session menu: how many subagents of the session run together (undefined = as in the settings) */
-const SUBAGENT_CHOICES: [number | undefined, () => string][] = [
-  [undefined, () => t("As in the settings")],
-  [1, () => t("One after another")],
-  [2, () => t("{n} at the same time", { n: 2 })],
-  [3, () => t("{n} at the same time", { n: 3 })],
-  [4, () => t("{n} at the same time", { n: 4 })],
-];
+/** Label of a limit of "Subagents at once" (settings and session menu) */
+export function subagentLimitLabel(n: number): string {
+  if (n <= 1) return t("One after another");
+  if (n >= MAX_PARALLEL) return t("No limit");
+  return t("{n} at the same time", { n });
+}
 
 /** Right click or "⋯" on a session (on a selected one: actions for the whole selection) */
 export function sessionMenu(anchor: HTMLElement, s: SessionRef, at?: { x: number; y: number }) {
@@ -411,19 +410,32 @@ export function sessionMenu(anchor: HTMLElement, s: SessionRef, at?: { x: number
           },
         }
       : { label: t("Mark as unread"), onSelect: () => setMeta(key, { unread: true }) },
+    { separator: true },
     // a subagent of its own: an agent of the host works in a child session under this one (src/main/subagents.ts)
-    ...(s.tab?.alive
-      ? ([
-          { separator: true },
-          { label: t("New subagent …"), onSelect: () => s.tab && subagentDialog(s.tab) },
-          { heading: t("Subagents at once") },
-          ...SUBAGENT_CHOICES.map(([n, label]): MenuEntry => ({
-            label: label(),
-            selected: m.parallel === n,
-            onSelect: () => setMeta(key, { parallel: n }),
-          })),
-        ] as MenuEntry[])
+    ...(s.tab?.alive ? [{ label: t("New subagent …"), onSelect: () => s.tab && subagentDialog(s.tab) }] : []),
+    // the subsession extension: the model can then start subagents as sessions of their own ("subsession" tool)
+    // shown also when it is loaded: installing again brings the version of this PiBar to the host
+    ...(s.tab?.alive && !s.tab.detached && s.tab.commands.length
+      ? [
+          {
+            label: s.tab.subsessionAvailable()
+              ? t("Update subsession extension …")
+              : t("Install subsession extension …"),
+            desc: t("Subagents as sessions of their own – the session restarts once"),
+            onSelect: () => s.tab && void installSubsession(s.tab),
+          },
+        ]
       : []),
+    // how many subagents of this session work at once – also for a closed session (kept in its meta)
+    { heading: t("Subagents at once") },
+    ...[undefined, ...SUBAGENT_LIMITS].map((n): MenuEntry => ({
+      label: n === undefined ? t("As in the settings") : subagentLimitLabel(n),
+      selected: m.parallel === n,
+      onSelect: () => {
+        setMeta(key, { parallel: n });
+        void state.tabs.get(key)?.applySubsessionLimit();
+      },
+    })),
     { separator: true },
     { heading: t("Colour") },
     {

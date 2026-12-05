@@ -1,6 +1,6 @@
 // Tests for recognising the session-lock error and for the read-only history of a session file.
 import { describe, expect, it } from "vitest";
-import { branchMessages, parseSessionLock, sessionLockText } from "./sessionLock";
+import { branchMessages, lastModel, parseSessionLock, sessionLockText } from "./sessionLock";
 import { setLang } from "./i18n";
 
 describe("parseSessionLock", () => {
@@ -42,5 +42,18 @@ describe("branchMessages", () => {
       line({ type: "message", id: "b", parentId: "a", message: { role: "user", content: "b" } }),
     ].join("\n");
     expect(branchMessages(loop)).toHaveLength(2);
+  });
+});
+
+describe("lastModel", () => {
+  it("takes the model of the newest answer", () => {
+    const msgs = [
+      { role: "user", content: [] },
+      { role: "assistant", provider: "macmini", model: "qwen3:30b", content: [] },
+      { role: "user", content: [] },
+      { role: "assistant", provider: "anthropic", model: "claude-sonnet-4-5", content: [] },
+    ] as unknown as Parameters<typeof lastModel>[0];
+    expect(lastModel(msgs)).toEqual({ provider: "anthropic", id: "claude-sonnet-4-5" });
+    expect(lastModel(msgs.slice(0, 1))).toBeNull();
   });
 });

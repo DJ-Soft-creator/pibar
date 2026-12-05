@@ -9,6 +9,8 @@ import { LANGUAGES, t, type Msg } from "../shared/i18n";
 import { scaleLabel } from "../shared/textScale";
 import { playNotifySound, soundFileProblem, soundMode, soundVolume, type NotifySound } from "../shared/notifySound";
 import { cleanPresets, movePreset } from "../shared/presets";
+import { SUBAGENT_LIMITS, subagentLimit } from "../shared/llmLimits";
+import { subagentLimitLabel } from "./sessionGroups";
 import { VIEWS } from "../shared/chatViews";
 import { isContextMode, type ContextMode } from "../shared/contextMode";
 import { applyUiPrefs, defaultLabel, renderToolbar, setTheme } from "./chatView";
@@ -516,11 +518,14 @@ export function settingsDialog() {
     style: "width:auto",
   }) as HTMLInputElement;
 
-  const subagentMode = h(
+  // how many subagents of a session work at once (a session can choose its own in its menu)
+  const subagentNow = subagentLimit(undefined, state.config.ui.subagentMode, state.config.ui.subagentLimit);
+  const subagentMax = h(
     "select",
     {},
-    h("option", { value: "sequential", selected: state.config.ui.subagentMode !== "parallel" }, t("One after another")),
-    h("option", { value: "parallel", selected: state.config.ui.subagentMode === "parallel" }, t("At the same time")),
+    ...SUBAGENT_LIMITS.map((n) =>
+      h("option", { value: String(n), selected: n === subagentNow }, subagentLimitLabel(n)),
+    ),
   ) as HTMLSelectElement;
 
   const termFollow = h("input", {
@@ -664,8 +669,12 @@ export function settingsDialog() {
     state.config.ui.notifySoundFile = soundFile;
     state.config.ui.notifySoundName = soundName;
     state.config.ui.background = background.checked;
-    state.config.ui.subagentMode = subagentMode.value === "parallel" ? "parallel" : "sequential";
+    const limit = Number(subagentMax.value) || 1;
+    state.config.ui.subagentLimit = limit;
+    // the older mode stays in step for configs read by older versions
+    state.config.ui.subagentMode = limit > 1 ? "parallel" : "sequential";
     await saveConfig();
+    for (const tb of state.tabs.values()) void tb.applySubsessionLimit();
     close();
     // A new language needs a fresh render of both windows
     if (langChanged) {
@@ -768,12 +777,12 @@ export function settingsDialog() {
       h(
         "div",
         {},
-        h("label", { class: "check" }, `${t("Run order")}: `, subagentMode),
+        h("label", { class: "check" }, `${t("At once at most")}: `, subagentMax),
         h(
           "p",
           { class: "hint" },
           t(
-            "How PiBar's own subagent sessions run. One after another suits small hardware: a new subagent waits until the running one is done. Runs of Pi's subagent extension are not affected.",
+            "How many subagents of a session work at the same time – PiBar's own subagent sessions and the runs of the subsession extension. One after another suits small hardware. Each session can choose its own in its menu (right click). Runs of Pi's subagent extension are not affected.",
           ),
         ),
       ),

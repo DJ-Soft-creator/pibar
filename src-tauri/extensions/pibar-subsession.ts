@@ -6,6 +6,7 @@
 // done, the user can write in it. While a run works, it holds PiBar's session lock (~/.pibar/<hash>.lock), so PiBar
 // opens it read only (or takes it over, which stops the run).
 //
+// Each task can choose its model and thinking level (else the agent's, else the calling session's).
 // How many runs of one call work at once: "/subsession-parallel N" (PiBar sends it, from the session's setting
 // "Subagents at once"), or the flag --subsession-parallel N; default 4. Also works in Pi's own terminal.
 
@@ -52,6 +53,9 @@ interface Run {
   sessionFile: string;
   sessionId: string;
   model?: string;
+  thinking?: string;
+  /** Something the caller should know, e.g. a model that was not found */
+  note?: string;
   usage: Usage;
   exitCode?: number;
   error?: string;
@@ -219,7 +223,25 @@ interface RunInput {
   agent?: string;
   task: string;
   cwd?: string;
+  /** Model for this run ("provider/id" or a model pattern), overrides the agent's and the caller's */
+  model?: string;
+  /** Thinking level for this run, overrides the agent's and the caller's */
+  thinking?: string;
   step?: number;
+}
+
+const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+
+/** A thinking level the tool accepts; anything else counts as not given */
+function cleanThinking(v: unknown): string | undefined {
+  const s = typeof v === "string" ? v.trim().toLowerCase() : "";
+  return THINKING_LEVELS.includes(s) ? s : undefined;
+}
+
+/** A model the tool accepts ("provider/id" or a pattern without spaces); anything else counts as not given */
+function cleanModel(v: unknown): string | undefined {
+  const s = typeof v === "string" ? v.trim() : "";
+  return s && !/\s/.test(s) ? s : undefined;
 }
 
 interface Parent {
@@ -228,6 +250,31 @@ interface Parent {
   model: string | undefined;
   thinking: string | undefined;
   limit: number;
+  /** Models Pi knows on this host ("provider/id"); empty = unknown (older Pi), names then go to Pi unchecked */
+  models: string[];
+}
+
+/**
+ * Turn a model name into an exact "provider/id" Pi knows: exact "provider/id", exact id, then a unique part of a
+ * name ("sonnet" → "anthropic/claude-sonnet-4-5"). null = not found or ambiguous – the run then must not fall back to
+ * Pi's default model silently. Without a model list the name goes through unchanged.
+ */
+export function resolveModelName(spec: string, models: string[]): string | null {
+  const want = spec.trim().toLowerCase();
+  if (!want) return null;
+  if (!models.length) return spec.trim();
+  const exact = models.find((m) => m.toLowerCase() === want);
+  if (exact) return exact;
+  const byId = models.filter((m) => m.slice(m.indexOf("/") + 1).toLowerCase() === want);
+  if (byId.length === 1) return byId[0];
+  const part = models.filter((m) => m.toLowerCase().includes(want));
+  return part.length === 1 ? part[0] : null;
+}
+
+/** "provider/id" → Pi's flags; the provider separately, so ids with "/" or ":" stay whole */
+function modelArgs(model: string): string[] {
+  const i = model.indexOf("/");
+  return i > 0 ? ["--provider", model.slice(0, i), "--model", model.slice(i + 1)] : ["--model", model];
 }
 
 /** Create the session file with PiBar's link in the header; Pi then continues it (--session) */
@@ -276,9 +323,17 @@ async function runOne(
     };
   }
   const { file, id } = createSessionFile(parent, cwd, name, input.task);
-  // the agent's model, else the calling session's – never Pi's default
-  const model = agent?.model || parent.model;
-  const thinking = agent?.thinking || parent.thinking;
+  // the task's own choice, else the agent's, else the calling session's – never Pi's default: a name Pi does not
+  // know falls back to the calling session's model, with a note in the result
+  let note = "";
+  let model = parent.model;
+  const wanted = cleanModel(input.model) || agent?.model;
+  if (wanted) {
+    const found = resolveModelName(wanted, parent.models);
+    if (found) model = found;
+    else note = `Model "${wanted}" is not known on this host (or not unique) – ran with ${parent.model ?? "Pi's default"}.`;
+  }
+  const thinking = cleanThinking(input.thinking) || agent?.thinking || parent.thinking;
   const run: Run = {
     agent: name || "session",
     task: input.task,
@@ -287,12 +342,14 @@ async function runOne(
     sessionFile: file,
     sessionId: id,
     model,
+    thinking,
     usage,
   };
+  if (note) run.note = note;
   update(run);
 
   const args = ["--mode", "json", "-p", "--session", file, "--subsession-parallel", String(parent.limit)];
-  if (model) args.push("--model", model);
+  if (model) args.push(...modelArgs(model));
   if (thinking) args.push("--thinking", thinking);
   if (agent?.tools?.length) args.push("--tools", agent.tools.join(","));
   let promptFile: string | null = null;
@@ -380,6 +437,9 @@ async function runOne(
       }
     });
     run.exitCode = code;
+    // Pi answers with the model it really used; say so when that is not the one asked for
+    if (model && run.model && run.model.toLowerCase() !== model.toLowerCase() && !run.note)
+      run.note = `Asked for ${model}, Pi used ${run.model}.`;
     run.status = aborted ? "aborted" : code === 0 && !run.error ? "completed" : "failed";
     if (run.status === "failed" && !run.error) run.error = clip(stderr.trim(), 1000) || `Pi ended with code ${code}`;
     run.preview = clip(finalText(messages), 400);
@@ -401,13 +461,41 @@ async function runOne(
   }
 }
 
+/** "provider/id" of every model Pi can use on this host (with credentials); [] when Pi does not tell */
+function knownModels(ctx: any): string[] {
+  try {
+    const reg = ctx.modelRegistry;
+    const list: any[] = reg?.getAvailable?.() ?? reg?.getAll?.() ?? [];
+    return list.filter((m) => m?.provider && m?.id).map((m) => `${m.provider}/${m.id}`);
+  } catch {
+    return [];
+  }
+}
+
 // ---------- the tool ----------
+
+const modelProp = {
+  type: "string",
+  description:
+    'Model for this session, "provider/id" (optional). Use it when the user names a model for a task; otherwise ' +
+    "leave it out: the agent's model, else the current session's applies.",
+};
+const thinkingProp = {
+  type: "string",
+  enum: THINKING_LEVELS,
+  description:
+    "Thinking level for this session (optional). Use the user's choice; otherwise match the task: off/minimal/low " +
+    "for lookups and simple edits, medium/high for normal implementation and reviews, xhigh/max only for hard " +
+    "reasoning. Omitted: the agent's level, else the current session's. Pi clamps levels the model lacks.",
+};
 
 const taskItem = {
   type: "object",
   properties: {
     agent: { type: "string", description: "Agent name (optional; empty = a general session with the caller's model)" },
     task: { type: "string", description: "The task for this session" },
+    model: modelProp,
+    thinking: thinkingProp,
     cwd: { type: "string", description: "Working folder (optional, default: the caller's)" },
   },
   required: ["task"],
@@ -424,6 +512,8 @@ const parameters = {
       items: taskItem,
       description: "Chain mode: tasks one after another; {previous} in a task is replaced by the previous answer",
     },
+    model: { ...modelProp, description: `Single mode: ${modelProp.description}` },
+    thinking: { ...thinkingProp, description: `Single mode: ${thinkingProp.description}` },
     cwd: { type: "string", description: "Single mode: working folder (optional)" },
   },
 };
@@ -455,8 +545,8 @@ export default function (pi: any) {
         ctx.ui.notify(`Subsessions at once: "${raw}" is not a number from 1 to ${MAX_TASKS}.`, "warning");
         return;
       }
+      // silent: PiBar sends it at every start
       limit = v;
-      ctx.ui.notify(`Subsessions at once: ${v}`, "info");
     },
   });
 
@@ -470,7 +560,8 @@ export default function (pi: any) {
       "want to look into or continue later (e.g. 'work through the todos in separate subsessions').",
       "Modes: single (task, optional agent), parallel (tasks), chain (chain, {previous} = prior answer).",
       "agent is optional: empty = a general session with the caller's model; otherwise an agent from",
-      "~/.pi/agent/agents or .pi/agents. Each task must be self-contained – the session does not see this conversation.",
+      "~/.pi/agent/agents or .pi/agents. Each task can set its own model and thinking level (e.g. when the user says",
+      "'todo 1 with sonnet, high thinking'). Each task must be self-contained – the session does not see this conversation.",
     ].join(" "),
     parameters,
 
@@ -480,6 +571,7 @@ export default function (pi: any) {
         file: ctx.sessionManager?.getSessionFile?.() ?? undefined,
         cwd: ctx.cwd,
         model: ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : undefined,
+        models: knownModels(ctx),
         thinking: pi.getThinkingLevel?.() || undefined,
         limit: limit ?? DEFAULT_PARALLEL,
       };
@@ -497,7 +589,9 @@ export default function (pi: any) {
         const list = agents.map((a) => `${a.name}: ${a.description}`).join("; ") || "none";
         return fail(`Give exactly one of task, tasks or chain. Agents: ${list}`);
       }
-      const inputs: RunInput[] = single ? [{ agent: params.agent, task: params.task, cwd: params.cwd }] : chain.length ? chain : tasks;
+      const inputs: RunInput[] = single
+        ? [{ agent: params.agent, task: params.task, cwd: params.cwd, model: params.model, thinking: params.thinking }]
+        : chain.length ? chain : tasks;
       if (inputs.length > MAX_TASKS) return fail(`Too many tasks (${inputs.length}), at most ${MAX_TASKS}.`);
 
       const runs: Run[] = inputs.map((t, i) => ({
@@ -550,7 +644,9 @@ export default function (pi: any) {
       const isError = runs.some((r) => r.status !== "completed");
       const text = runs
         .map((r, i) => {
-          const head = `## ${i + 1}. ${r.agent} – ${r.status}${r.sessionId ? ` (session ${r.sessionId.slice(0, 8)})` : ""}`;
+          const head =
+            `## ${i + 1}. ${r.agent} – ${r.status}${r.sessionId ? ` (session ${r.sessionId.slice(0, 8)})` : ""}` +
+            `${r.model ? ` · ${r.model}` : ""}${r.thinking ? ` · thinking ${r.thinking}` : ""}${r.note ? `\n${r.note}` : ""}`;
           const out = (r as Run & { output?: string }).output ?? "";
           const body = r.status === "completed" ? clip(out, OUTPUT_LIMIT) || "(no answer)" : r.error || "(no answer)";
           return `${head}\n${body}`;

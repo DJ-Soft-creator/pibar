@@ -36,6 +36,7 @@ import {
   takeScript,
 } from "../src/server/host/snapshot.js";
 import { EXTENSION, installScript, tempInstall } from "../src/server/host/temp.js";
+import * as subsession from "../src/server/host/subsession.js";
 import { sq } from "../src/server/host/hostexec.js";
 import type { UserRecord } from "../src/server/store.js";
 import { fakeHost, type FakeHost } from "./fakeHost.js";
@@ -353,6 +354,15 @@ test("temp: the bundled extension equals src-tauri/extensions/pibar-temperature.
   assert.equal(readFileSync(join(f.home, ".pi/agent/extensions/pibar-temperature.ts"), "utf8"), EXTENSION);
 });
 
+test("subsession: the bundled extension equals src-tauri/extensions/pibar-subsession.ts and is installed", async (t) => {
+  assert.equal(subsession.EXTENSION, readFileSync(join(repo, "src-tauri/extensions/pibar-subsession.ts"), "utf8"));
+  assert.ok(subsession.EXTENSION.includes('name: "subsession"'));
+  assert.ok(subsession.installScript().includes('cat > "$HOME/.pi/agent/extensions/pibar-subsession.ts"'));
+  const f = fakeHost(t);
+  await subsession.subsessionInstall(f.exec, f.host);
+  assert.equal(readFileSync(join(f.home, ".pi/agent/extensions/pibar-subsession.ts"), "utf8"), subsession.EXTENSION);
+});
+
 // ------------------------------------------------------------------ through the router: rights and arguments
 
 test("commands: registered with the Tauri names, need a host the user may use, check their arguments", async (t) => {
@@ -364,7 +374,7 @@ test("commands: registered with the Tauri names, need a host the user may use, c
   const pi = new PiManager(f.exec);
   t.after(() => pi.closeAll());
   registerBgCommands(registry, pi);
-  for (const name of ["list_models", "list_agents", "agent_prompt_file", "snapshot_take", "rewind_preview", "rewind_restore", "rewind_undo", "diagnose", "temp_install", "bg_start", "bg_follow", "bg_running", "bg_stop"]) {
+  for (const name of ["list_models", "list_agents", "agent_prompt_file", "snapshot_take", "rewind_preview", "rewind_restore", "rewind_undo", "diagnose", "temp_install", "subsession_install", "bg_start", "bg_follow", "bg_running", "bg_stop"]) {
     assert.equal(registry.get(name)?.host, true, name);
   }
   const user = { id: "u1", username: "user", role: "user", hostIds: ["fake"] } as unknown as UserRecord;

@@ -81,8 +81,8 @@ export function parseLockLine(out: string): LockHolder | null {
  */
 export class SessionLockedError extends CommandError {
   constructor(readonly holder: LockHolder) {
-    const where = holder.kind === "desktop" ? "in the desktop app" : "in another PiBar webapp";
-    super(409, `session-locked:${holder.kind}:${holder.since} This session is open ${where} right now`);
+    const where = holder.kind === "desktop" ? "open in the desktop app" : holder.kind === "subsession" ? "still working as a subsession" : "open in another PiBar webapp";
+    super(409, `session-locked:${holder.kind}:${holder.since} This session is ${where} right now`);
   }
 }
 

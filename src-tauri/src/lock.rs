@@ -86,7 +86,12 @@ pub fn parse(out: &str) -> Option<Holder> {
 
 /// Error text of a locked session: a tag the UI recognises (src/shared/sessionLock.ts), then a readable sentence
 pub fn locked_error(h: &Holder) -> String {
-    let text = if h.kind == "webapp" {
+    let text = if h.kind == "subsession" {
+        tr(
+            "This subsession is still working (started by its parent session)",
+            "Diese Subsession arbeitet noch (gestartet von ihrer Eltern-Session)",
+        )
+    } else if h.kind == "webapp" {
         tr("This session is open in the webapp right now", "Diese Session ist gerade in der Webapp offen")
     } else {
         tr("This session is open in another PiBar right now", "Diese Session ist gerade in einem anderen PiBar offen")

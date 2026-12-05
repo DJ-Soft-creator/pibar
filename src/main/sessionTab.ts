@@ -39,16 +39,18 @@ import {
   withAnswerStyle,
 } from "../shared/format";
 import { getLang, t } from "../shared/i18n";
+import { placeTool, refreshToolGroup, type ToolGroupSelectors } from "../shared/toolGroups";
 import { isStaleInstallError } from "../shared/piErrors";
 import { PLAN_TOOLS, stripPlanMode, withPlanMode } from "../shared/planMode";
-import { subagentFromArgs, subagentFromDetails, type SubagentCall } from "../shared/subagents";
+import { subagentLimit } from "../shared/llmLimits";
+import { isSubagentTool, subagentFromArgs, subagentFromDetails, type SubagentCall } from "../shared/subagents";
 import { resolveChoice } from "../shared/presets";
 import { clampTemp, isTemp, parseTemperatureStatus, temperatureCommand } from "../shared/temperature";
 import { speak, stopSpeaking } from "../shared/voice";
 import { icon, IconName } from "../shared/icons";
 import type { Attachment } from "./composerTools";
 import { diagnoseDialog } from "./diagnose";
-import { branchMessages, parseSessionLock, type SessionLock } from "../shared/sessionLock";
+import { branchMessages, lastModel, parseSessionLock, type SessionLock } from "../shared/sessionLock";
 import { askSessionLock, readOnlyBanner } from "./sessionLock";
 import { saveConfig, state } from "./state";
 
@@ -195,7 +197,25 @@ export function readAloud(text: string, btn: HTMLElement | null = null) {
 /** Chat view from the settings: the default for sessions without a view of their own (see `SessionTab.viewMode`) */
 export function defaultViewMode(): ChatMode {
   const m = state.config?.ui.chatMode;
-  return m === "natural" || m === "debug" ? m : "technical";
+  return isChatMode(m) ? m : "technical";
+}
+
+/**
+ * Is a run of the subsession extension with this session file still going? Known from the open parent sessions
+ * (their subsession tool calls); without an open parent it is "unknown" – then only trying to open it tells.
+ */
+function subsessionRunning(hostId: string, path: string): "running" | "done" | "unknown" {
+  let known = false;
+  for (const tab of state.tabs.values()) {
+    if (tab.hostId !== hostId) continue;
+    for (const call of tab.subagentCalls.values())
+      for (const r of call.runs) {
+        if (r.sessionFile !== path) continue;
+        known = true;
+        if ((r.status === "pending" || r.status === "running") && !call.done) return "running";
+      }
+  }
+  return known ? "done" : "unknown";
 }
 
 export class SessionTab {
@@ -394,7 +414,8 @@ export class SessionTab {
     } catch (e) {
       const lock = parseSessionLock(e);
       if (!lock || !this.sessionPath) throw e;
-      if ((await askSessionLock(lock)) === "takeover") return open(true);
+      // a subsession that is still working: watch it live, no question (taking over would stop the run)
+      if (lock.holder !== "subsession" && (await askSessionLock(lock)) === "takeover") return open(true);
       await this.showReadOnly(lock);
       return null;
     }
@@ -405,8 +426,13 @@ export class SessionTab {
     this.readOnly = lock;
     this.alive = false;
     const text = await api.readSessionFile(this.hostId, this.sessionPath ?? "");
+    if (lock.holder === "subsession") this.followSubsession(text);
     this.el.querySelectorAll(".msg.note.loading").forEach((n) => n.remove());
-    for (const m of branchMessages(text)) this.renderStored(m);
+    const messages = branchMessages(text);
+    for (const m of messages) this.renderStored(m);
+    // no Pi here: show the model the session works with (from its newest answer), not an empty or default one
+    const lm = lastModel(messages);
+    if (lm) this.model = { ...lm, name: lm.id };
     this.flush();
     this.el.append(
       readOnlyBanner(lock, () => {
@@ -425,6 +451,33 @@ export class SessionTab {
     if (this.handle) await api.piClose(this.handle).catch(() => {});
     this.clearView();
     await this.keepModel(() => this.start(this.cb.onHandle));
+  }
+
+  private followTimer: number | undefined;
+
+  /**
+   * A subsession that is still working (its run holds the lock): read its file again every two seconds and show what
+   * is new; once the run is over, start Pi for it, so the user can write in it right away.
+   */
+  private followTicks = 0;
+  private followSubsession(shown: string) {
+    if (this.followTimer !== undefined) window.clearTimeout(this.followTimer);
+    this.followTimer = window.setTimeout(async () => {
+      this.followTimer = undefined;
+      const lock = this.readOnly;
+      if (!lock || lock.holder !== "subsession") return;
+      const run = subsessionRunning(this.hostId, this.sessionPath ?? "");
+      // without an open parent: try to open it every 10 s
+      if (run === "done" || (run === "unknown" && ++this.followTicks % 5 === 0)) {
+        // done (or its parent is not open here): try to start Pi; still locked → read only again
+        this.restart().catch((e) => toast(errMsg(e), "err"));
+        return;
+      }
+      const text = await api.readSessionFile(this.hostId, this.sessionPath ?? "").catch(() => shown);
+      if (text === shown) return this.followSubsession(shown);
+      this.clearView();
+      await this.showReadOnly(lock);
+    }, 2000);
   }
 
   private clearView() {
@@ -513,6 +566,8 @@ export class SessionTab {
   /** Stop the Pi process. The session file stays and can be reopened. */
   close() {
     if (this.tempTimer !== undefined) window.clearTimeout(this.tempTimer);
+    if (this.followTimer !== undefined) window.clearTimeout(this.followTimer);
+    this.readOnly = null;
     if (this.handle) api.piClose(this.handle).catch(() => {});
     // following a run in the background ends here; the run itself keeps going on the host
     if (this.bg) api.piClose(this.bg.handle).catch(() => {});
@@ -567,6 +622,36 @@ export class SessionTab {
     // the extension may register a moment after Pi started: push the saved mode as soon as its command shows up
     if (this.contextPending && this.contextAvailable()) void this.applyContext();
     if (this.tempPending && this.tempAvailable()) void this.applyTemperature();
+    void this.applySubsessionLimit();
+  }
+
+  // ---------- Subsessions (Pi extension pibar-subsession, src-tauri/extensions/pibar-subsession.ts) ----------
+
+  /** Is the extension loaded in this Pi process? It then offers the tool "subsession" and "/subsession-parallel" */
+  subsessionAvailable(): boolean {
+    return this.commands.some((c) => c.name === "subsession-parallel");
+  }
+
+  /** Limit last sent to the extension, so it is only sent again when it changes */
+  private subsessionSent = 0;
+
+  /**
+   * Tell the extension how many subsessions of one call work at once: the session's "Subagents at once", else the
+   * setting (subagentLimit). Called when the commands are known and whenever one of the two changes.
+   */
+  async applySubsessionLimit(force = false) {
+    if (!this.alive || this.detached || !this.handle || !this.subsessionAvailable()) return;
+    const n = subagentLimit(
+      state.config.sessionMeta?.[this.key]?.parallel,
+      state.config.ui.subagentMode,
+      state.config.ui.subagentLimit,
+    );
+    if (!force && n === this.subsessionSent) return;
+    try {
+      if (await this.extensionCommand(`/subsession-parallel ${n}`)) this.subsessionSent = n;
+    } catch {
+      /* the extension may be gone; the next start sends it again */
+    }
   }
 
   /** Pi's statistics for the whole session (get_session_stats) */
@@ -1171,7 +1256,7 @@ export class SessionTab {
             this.toolArgs(c.id, c.arguments);
             this.setToolStatus(c.id, "ok", t("done"));
             // subagent calls of the history appear as rows under the session again (live: tool_execution_start)
-            if (c.name === "subagent") {
+            if (isSubagentTool(c.name)) {
               const call = subagentFromArgs(c.arguments);
               if (call) this.subagentCalls.set(c.id, call);
             }
@@ -1247,7 +1332,7 @@ export class SessionTab {
           this.toolStart(999, ev.toolCallId, ev.toolName ?? "Tool");
           this.toolArgs(ev.toolCallId, ev.args);
         }
-        if (ev.toolName === "subagent") {
+        if (isSubagentTool(ev.toolName)) {
           const call = subagentFromArgs(ev.args);
           if (call) this.subagentCalls.set(ev.toolCallId, call);
         }
@@ -1801,7 +1886,8 @@ export class SessionTab {
       h("summary", {}, h("span", { class: "label" }, name || "Tool"), preview, status),
       h("div", { class: "body" }, h("div", { class: "sub" }, t("Input")), args, result),
     ) as HTMLDetailsElement;
-    this.cur!.el.append(h("div", { class: "part tool", "data-index": index }, card));
+    // in a tool group: the "semi" view shows a run of tool calls as one small closed list (shared/toolGroups.ts)
+    placeTool(this.cur!.el, h("div", { class: "part tool", "data-index": index }, card), TOOL_GROUP);
     this.tools.set(id, { card, preview, status, args, result, argsRaw: "", name });
     this.lastToolByIndex.set(index, id);
   }
@@ -1826,6 +1912,7 @@ export class SessionTab {
     if (card.name && FILE_TOOLS.has(card.name) && typeof path === "string" && path) this.touched.add(path);
     card.args.textContent = JSON.stringify(args ?? {}, null, 2);
     card.preview.textContent = argPreview(args);
+    refreshToolGroup(card.card);
   }
 
   private setToolStatus(id: string, kind: "run" | "ok" | "err", text: string) {
@@ -1833,6 +1920,7 @@ export class SessionTab {
     if (!card) return;
     card.status.className = `status ${kind}`;
     card.status.textContent = text;
+    refreshToolGroup(card.card);
   }
 
   private toolResult(id: string, content: Content | undefined, isError: boolean, durationMs?: number, partial = false) {
@@ -1894,6 +1982,15 @@ export class SessionTab {
  * Time of a message, full date as tooltip. `inline`: in the action row, shown on hover; otherwise its own line under
  * the message, shown when "always show times" is on (View menu or Settings → Chat).
  */
+/** Parts of a tool group in this chat (shared/toolGroups.ts) */
+const TOOL_GROUP: ToolGroupSelectors = {
+  text: ".part.text, .error, .note",
+  tool: ".part.tool",
+  name: ".label",
+  preview: ".preview",
+  running: ".status.run",
+};
+
 function timeLabel(ts: unknown, inline = false): HTMLElement | null {
   const n = typeof ts === "number" ? ts : typeof ts === "string" ? Date.parse(ts) : NaN;
   if (!Number.isFinite(n) || n <= 0) return null;

@@ -20,6 +20,7 @@ import { withAnswerStyle } from "@shared/format";
 import { t } from "@shared/i18n";
 import type { PiEvent, PiSessionStats, Usage } from "@shared/piProtocol";
 import { PLAN_TOOLS, withPlanMode } from "@shared/planMode";
+import { parseLimit } from "@shared/llmLimits";
 import { resolveChoice, splitModelKey } from "@shared/presets";
 import { projectAt } from "@shared/projects";
 import { clampTemp, isTemp, parseTemperatureStatus, temperatureCommand } from "@shared/temperature";
@@ -268,6 +269,26 @@ export class ChatSession {
     } catch {
       this.commands = [];
     }
+    void this.applySubsessionLimit();
+  }
+
+  /** Is PiBar's subsession extension loaded? It offers the tool "subsession" and "/subsession-parallel" */
+  subsessionAvailable(): boolean {
+    return this.commands.some((c) => c.name === "subsession-parallel");
+  }
+
+  /** The session's "Subagents at once" (set in the desktop app, synced) goes to the extension; without it the extension's default */
+  private async applySubsessionLimit() {
+    const n = parseLimit(this.meta.parallel);
+    if (n === undefined || !this.alive || this.detached || !this.handle || !this.subsessionAvailable()) return;
+    await this.extensionCommand(`/subsession-parallel ${n}`).catch(() => false);
+  }
+
+  /** Install the subsession extension on the host and start Pi again so it loads it */
+  async installSubsession() {
+    if (this.streaming) return toast(t("Pi is still working – stop it first or wait."), "err");
+    await api.subsessionInstall(this.target.hostId);
+    await this.restart();
   }
 
   async refreshStats() {

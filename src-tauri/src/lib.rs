@@ -14,6 +14,7 @@ mod pi;
 mod quick;
 mod sessions;
 mod snapshot;
+mod subsession;
 mod temp;
 mod terminal;
 mod voice;
@@ -265,6 +266,13 @@ async fn bg_start(
 async fn temp_install(app: AppHandle, host_id: String) -> Result<(), String> {
     let host = config::find_host(&app, &host_id)?;
     tauri::async_runtime::spawn_blocking(move || temp::install(&host)).await.map_err(|e| e.to_string())?
+}
+
+/// Install the subsession extension on a host (Pi loads it on the next start of a session)
+#[tauri::command]
+async fn subsession_install(app: AppHandle, host_id: String) -> Result<(), String> {
+    let host = config::find_host(&app, &host_id)?;
+    tauri::async_runtime::spawn_blocking(move || subsession::install(&host)).await.map_err(|e| e.to_string())?
 }
 
 /// Follow a run in the background that was started earlier (e.g. before PiBar was restarted)
@@ -733,6 +741,7 @@ pub fn run() {
             pi_close_all,
             bg_start,
             temp_install,
+            subsession_install,
             bg_follow,
             bg_running,
             bg_stop,

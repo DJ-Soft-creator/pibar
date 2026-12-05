@@ -174,7 +174,7 @@ export function optionsSheet(s: ChatSession, act: OptionActions) {
         view,
         (v) => void s.setViewMode(v).then(render),
       ),
-      h("p", { class: "muted small" }, t((VIEWS.find((x) => x[0] === view) ?? VIEWS[1])[2])),
+      h("p", { class: "muted small" }, t((VIEWS.find((x) => x[0] === view) ?? VIEWS[2])[2])),
       view !== (chatSettings().chatMode ?? "technical")
         ? h("button", { type: "button", class: "link-btn", onclick: () => void saveChatSettings({ chatMode: view }).then(render) }, t("Use this view for all chats"))
         : null,
@@ -243,6 +243,22 @@ export function optionsSheet(s: ChatSession, act: OptionActions) {
               (e: unknown) => toast(errMsg(e), "err"),
             ),
         }, t("Install extension")),
+      );
+    }
+    // subsessions: PiBar's extension runs subagents as sessions of their own (next to Pi's own subagent tool)
+    if (s.commands.length) {
+      parts.push(
+        h("h4", {}, t("Subsessions")),
+        h("p", { class: "muted small" }, t("Subagents as sessions of their own – the session restarts once")),
+        h("button", {
+          type: "button",
+          class: "btn",
+          onclick: () =>
+            void s.installSubsession().then(
+              () => toast(t("Subsession extension installed – restarting the session.")),
+              (e: unknown) => toast(errMsg(e), "err"),
+            ),
+        }, s.subsessionAvailable() ? t("Update subsession extension …") : t("Install subsession extension …")),
       );
     }
     parts.push(

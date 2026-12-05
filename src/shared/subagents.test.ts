@@ -1,6 +1,7 @@
 // Tests for the subagent parsing and model resolution (shared/subagents.ts)
 import { describe, expect, it } from "vitest";
 import {
+  isSubagentTool,
   resolveAgentModel,
   resolveAgentThinking,
   subagentFromArgs,
@@ -150,5 +151,39 @@ describe("resolveAgentThinking", () => {
     expect(resolveAgentThinking("agent", "high", "low")).toBe("high");
     expect(resolveAgentThinking("", "", "low")).toBe("low");
     expect(resolveAgentThinking("", "", "")).toBe("");
+  });
+});
+
+describe("subsession runs (PiBar's subsession extension)", () => {
+  it("knows both subagent tools", () => {
+    expect(isSubagentTool("subagent")).toBe(true);
+    expect(isSubagentTool("subsession")).toBe(true);
+    expect(isSubagentTool("bash")).toBe(false);
+    expect(isSubagentTool(undefined)).toBe(false);
+  });
+
+  it("takes a run without an agent as a general session", () => {
+    expect(subagentFromArgs({ task: "fix the todo" })?.runs).toEqual([
+      { agent: "session", task: "fix the todo", status: "running", step: undefined },
+    ]);
+    expect(subagentFromArgs({})).toBeNull();
+  });
+
+  it("keeps the session file of a run", () => {
+    const d = subagentFromDetails({
+      mode: "parallel",
+      results: [
+        { agent: "", task: "a", status: "running", sessionFile: "/s/a.jsonl" },
+        { agent: "worker", task: "b", status: "pending", sessionFile: "" },
+      ],
+    });
+    expect(d?.runs[0]).toEqual({
+      agent: "session",
+      task: "a",
+      status: "running",
+      step: undefined,
+      sessionFile: "/s/a.jsonl",
+    });
+    expect(d?.runs[1]?.sessionFile).toBeUndefined();
   });
 });

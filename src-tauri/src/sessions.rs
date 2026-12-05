@@ -19,6 +19,10 @@ pub struct SessionInfo {
     pub name: Option<String>,
     /// Session this one was branched from (header `parentSession`, set by Pi's fork)
     pub parent: Option<String>,
+    /// Session that started this one as a subsession (header `pibarParent`, written by PiBar's subsession extension)
+    pub sub_parent: Option<String>,
+    /// Agent of a subsession (header `pibarAgent`)
+    pub agent: Option<String>,
     /// Last change of the file (last activity), seconds since the epoch; 0 = unknown
     pub modified: i64,
 }
@@ -86,6 +90,8 @@ pub fn list(host: &HostCfg) -> Result<Vec<SessionInfo>, String> {
             title,
             name,
             parent: header.get("parentSession").and_then(Value::as_str).map(String::from),
+            sub_parent: header.get("pibarParent").and_then(Value::as_str).filter(|s| !s.is_empty()).map(String::from),
+            agent: header.get("pibarAgent").and_then(Value::as_str).filter(|s| !s.is_empty()).map(String::from),
             modified,
         });
     }

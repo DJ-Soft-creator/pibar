@@ -10,7 +10,8 @@ import { getLang, t } from "@shared/i18n";
 import { isStaleInstallError } from "@shared/piErrors";
 import type { AssistantMessage, Content, PiEvent, PiMessage, ToolArgs } from "@shared/piProtocol";
 import { stripPlanMode } from "@shared/planMode";
-import { subagentFromArgs, subagentFromDetails, type SubagentCall } from "@shared/subagents";
+import { placeTool, refreshToolGroup, type ToolGroupSelectors } from "@shared/toolGroups";
+import { isSubagentTool, subagentFromArgs, subagentFromDetails, type SubagentCall } from "@shared/subagents";
 import { canSpeak, isSpeaking, speakText, stopSpeaking } from "../voiceInput";
 
 export type UserAction = "edit" | "rerun" | "rewind" | "reuse" | "copy";
@@ -22,6 +23,8 @@ export interface RenderCallbacks {
   restart(): void;
   /** Rendering added content (auto scroll) */
   grew(): void;
+  /** Open the session of a subsession run (its own session file, PiBar's subsession extension) */
+  openSubsession(path: string, title: string): void;
 }
 
 interface Part {
@@ -77,6 +80,15 @@ function timeLabel(ts: unknown): HTMLElement | null {
   return h("time", { class: "msg-time", datetime: d.toISOString(), title: d.toLocaleString(getLang(), { dateStyle: "full", timeStyle: "medium" }) }, msgTime(n));
 }
 
+/** Parts of a tool group in this chat (shared/toolGroups.ts) */
+const TOOL_GROUP: ToolGroupSelectors = {
+  text: ".md.answer, .chat-note",
+  tool: ".card.tool",
+  name: ".tool-name",
+  preview: ".tool-sum",
+  running: ".tool-status.run",
+};
+
 export class MessageList {
   readonly el: HTMLElement;
   private cur: { el: HTMLElement; parts: Map<number, Part> } | null = null;
@@ -104,7 +116,7 @@ export class MessageList {
   setMode(mode: ChatMode) {
     this.mode = mode;
     this.el.dataset.view = mode;
-    // debug: cards open; technical: closed; natural hides them by CSS
+    // debug: cards open; technical and semi: closed; natural hides them by CSS
     this.el.querySelectorAll<HTMLDetailsElement>("details.card").forEach((d) => {
       if (!d.classList.contains("sub-card")) d.open = mode === "debug";
     });
@@ -253,7 +265,8 @@ export class MessageList {
     const result = h("pre", { class: "tool-result", hidden: true });
     const card = h("details", { class: "card tool" }, h("summary", {}, h("span", { class: "tool-name" }, name || "Tool"), summary, status), args, result);
     card.open = this.mode === "debug";
-    (this.cur as NonNullable<MessageList["cur"]>).el.append(card);
+    // in a tool group: the "semi" view shows a run of tool calls as one small closed list (shared/toolGroups.ts)
+    placeTool((this.cur as NonNullable<MessageList["cur"]>).el, card, TOOL_GROUP);
     this.tools.set(id, { card, status, args, result, argText: "", name, summary });
     this.cb.grew();
   }
@@ -263,7 +276,8 @@ export class MessageList {
     if (!tool || !args) return;
     tool.summary.textContent = toolSummary(tool.name, args);
     tool.args.textContent = JSON.stringify(args, null, 2);
-    if (tool.name === "subagent" && !this.subagents.has(id)) {
+    refreshToolGroup(tool.card);
+    if (isSubagentTool(tool.name) && !this.subagents.has(id)) {
       const call = subagentFromArgs(args);
       if (call) {
         this.subagents.set(id, call);
@@ -277,6 +291,7 @@ export class MessageList {
     if (!tool) return;
     tool.status.className = `tool-status ${kind}`;
     tool.status.textContent = label;
+    refreshToolGroup(tool.card);
   }
 
   private toolResult(id: string, content: Content | undefined, isError: boolean, partial = false) {
@@ -310,10 +325,19 @@ export class MessageList {
     const tool = this.tools.get(id);
     const call = this.subagents.get(id);
     if (!tool || !call) return;
+    // a run of the subsession extension is a session of its own: tap it to open it
     const rows = call.runs.map((r) =>
       h(
         "div",
-        { class: `sub-run s-${r.status}` },
+        r.sessionFile
+          ? {
+              class: `sub-run s-${r.status} sub-open`,
+              role: "button",
+              tabindex: 0,
+              title: t("Open this subsession"),
+              onclick: () => this.cb.openSubsession(r.sessionFile as string, r.task.split("\n")[0] ?? r.agent),
+            }
+          : { class: `sub-run s-${r.status}` },
         h("span", { class: "sub-agent" }, `${r.step ? `${r.step}. ` : ""}${r.agent}`),
         h("span", { class: "sub-task" }, r.task.split("\n")[0] ?? ""),
         h("span", { class: "sub-status" }, (STATUS_LABEL[r.status] ?? (() => r.status))()),
@@ -353,8 +377,8 @@ export class MessageList {
       } else if (c.type === "toolCall") {
         const known = this.tools.get(c.id);
         if (known) {
-          cur.el.append(known.card);
-          if (known.sub) cur.el.append(known.sub);
+          placeTool(cur.el, known.card, TOOL_GROUP);
+          if (known.sub) known.card.after(known.sub);
         } else {
           this.toolStart(c.id, c.name);
           if (stored) this.toolStatus(c.id, "ok", t("done"));

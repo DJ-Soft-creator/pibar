@@ -163,7 +163,7 @@ export interface QuickAction {
 
 export type Theme = "auto" | "light" | "dark";
 /** natural: text only · technical: collapsed thinking/tool cards · debug: cards open, live */
-export type ChatMode = "natural" | "technical" | "debug";
+export type ChatMode = "natural" | "semi" | "technical" | "debug";
 /** short: brief answers · normal: no hint · technical: as short as possible but with technical details */
 export type AnswerMode = "short" | "normal" | "technical";
 
@@ -282,7 +282,7 @@ export interface Project {
   /** Fixed model preset for the sessions started here (id from AppConfig.presets); empty = the default of the settings */
   preset?: string;
   /**
-   * Chat view its sessions start with: "natural", "technical" or "debug"; empty = as in the settings. A session that
+   * Chat view its sessions start with: "natural", "semi", "technical" or "debug"; empty = as in the settings. A session that
    * was switched to another view in the header keeps its own.
    */
   view?: string;
@@ -390,6 +390,8 @@ export interface AppConfig {
     background?: boolean;
     /** How PiBar's subagent sessions run: "sequential" (one after another, default) or "parallel" (at the same time) */
     subagentMode?: "sequential" | "parallel";
+    /** How many subagents of a session run at once (1 = one after another, MAX_PARALLEL = no limit); see subagentLimit */
+    subagentLimit?: number;
     /** Last session shown per host (host id → session file), so switching hosts brings it back */
     sessionByHost?: Record<string, string>;
     /** Colour profile for hosts without their own, "" = the theme's colours */
@@ -433,6 +435,10 @@ export interface SessionInfo {
   name: string | null;
   /** Session this one was branched from (Pi's fork), null = none */
   parent?: string | null;
+  /** Session that started this one as a subsession (header `pibarParent` of the subsession extension), null = none */
+  subParent?: string | null;
+  /** Agent of a subsession, null = a general one */
+  agent?: string | null;
   /** Last change of the file (last activity), seconds since the epoch; 0 = unknown */
   modified?: number;
 }
@@ -618,6 +624,7 @@ export const api = {
     }),
   /** Install the temperature extension on a host (src-tauri/src/temp.rs); Pi loads it on the next session start */
   tempInstall: (hostId: string) => invoke<void>("temp_install", { hostId }),
+  subsessionInstall: (hostId: string) => invoke<void>("subsession_install", { hostId }),
   /** Follow a run in the background that was started earlier (e.g. before PiBar was restarted) */
   bgFollow: (hostId: string, session: string) => invoke<number>("bg_follow", { hostId, session }),
   /** Is the session's run in the background still going? */

@@ -35,6 +35,11 @@ describe("limits", () => {
   it("decides how many subagents run at once: the session first, then the global mode", () => {
     expect(subagentLimit(3, "sequential")).toBe(3);
     expect(subagentLimit(1, "parallel")).toBe(1);
+    // the global number wins over the older mode; the session's own choice wins over both
+    expect(subagentLimit(undefined, "sequential", 3)).toBe(3);
+    expect(subagentLimit(undefined, "parallel", 1)).toBe(1);
+    expect(subagentLimit(2, "parallel", 6)).toBe(2);
+    expect(subagentLimit(undefined, undefined, 0)).toBe(1);
     expect(subagentLimit(undefined, "parallel")).toBe(MAX_PARALLEL);
     expect(subagentLimit(undefined, "sequential")).toBe(1);
     expect(subagentLimit(undefined, undefined)).toBe(1);

@@ -1,6 +1,7 @@
 // Subagents in the left column, indented under their session (collapsible): runs of Pi's subagent extension
-// (tool events, shared/subagents.ts) and child sessions PiBar starts itself with an agent definition
-// ("New subagent …" in the session menu, agents read by src-tauri/src/agents.rs).
+// (tool events, shared/subagents.ts), runs of PiBar's subsession extension (sessions of their own, linked by the
+// header `pibarParent`) and child sessions PiBar starts itself with an agent definition ("New subagent …" in the
+// session menu, agents read by src-tauri/src/agents.rs).
 import { thinkingLabel } from "../shared/format";
 import { api, type AgentInfo } from "../shared/api";
 import { h, errMsg, openModal, toast } from "../shared/dom";
@@ -11,12 +12,13 @@ import {
   resolveAgentModel,
   resolveAgentThinking,
   subagentWaits,
+  type SubagentCall,
   type SubagentRun,
 } from "../shared/subagents";
 import { levelsFor } from "../shared/thinkingLevels";
 import { isWorking } from "./activity";
 import { metaOf, refKey, setMeta } from "./sessionGroups";
-import { activate, tabCallbacks, type ListRow } from "./sessions";
+import { activate, adoptSessionFile, loadSessions, openSession, tabCallbacks, type ListRow } from "./sessions";
 import { SessionTab, type TabCallbacks } from "./sessionTab";
 import { state } from "./state";
 
@@ -27,7 +29,10 @@ function statusMark(r: SubagentRun): HTMLElement {
   return h("span", { class: `sa-status ${ok ? "ok" : bad ? "err" : "run"}` }, ok ? "✓" : bad ? "✗" : "⏳");
 }
 
-/** One run of the subagent extension as a small row; a click shows its tool card in the chat */
+/**
+ * One run of a subagent tool as a small row. A run of the subsession extension has a session of its own: a click
+ * opens it (until the list knows the file; then it is a session row). Other runs: a click shows the tool card.
+ */
 function runRow(tab: SessionTab, toolCallId: string, r: SubagentRun): HTMLElement {
   const task = r.task.replace(/\s+/g, " ").trim();
   const going = r.status === "pending" || r.status === "running";
@@ -39,6 +44,12 @@ function runRow(tab: SessionTab, toolCallId: string, r: SubagentRun): HTMLElemen
       tabindex: 0,
       title: `${r.agent}${r.step ? ` · ${t("step")} ${r.step}` : ""}\n${task}`,
       onclick: () => {
+        if (r.sessionFile) {
+          const open = state.tabs.get(`${tab.hostId}|${r.sessionFile}`);
+          if (open) activate(open);
+          else void openSession(tab.hostId, r.sessionFile, tab.cwd, r.task).catch((e) => toast(errMsg(e), "err"));
+          return;
+        }
         activate(tab);
         tab.scrollToTool(toolCallId);
       },
@@ -79,12 +90,24 @@ export function sessionKids(
   renderItem: (r: ListRow) => HTMLElement,
 ): HTMLElement | null {
   const key = refKey(row.ref);
-  const kids = rows.filter((r) => metaOf(refKey(r.ref)).parentKey === key);
-  const calls = [...(row.ref.tab?.subagentCalls ?? [])].filter(([, c]) => c.runs.length > 0);
+  const kids = rows.filter((r) => (r.parentKey ?? metaOf(refKey(r.ref)).parentKey) === key);
+  const listed = new Set(kids.map((k) => k.ref.path));
+  // runs of the subsession extension whose session is already a row are not shown twice; their state marks the row
+  const going = new Set<string>();
+  const calls: [string, SubagentCall][] = [];
+  for (const [id, c] of row.ref.tab?.subagentCalls ?? []) {
+    for (const r of c.runs)
+      if (r.sessionFile && (r.status === "pending" || r.status === "running")) going.add(r.sessionFile);
+    const runs = c.runs.filter((r) => !r.sessionFile || !listed.has(r.sessionFile));
+    if (runs.length) calls.push([id, { ...c, runs }]);
+  }
+  // a new subsession file the list does not know yet: read the list again (not more often than every few seconds)
+  if (row.ref.tab && calls.some(([, c]) => c.runs.some((r) => r.sessionFile && going.has(r.sessionFile))))
+    refreshSoon(row.ref.tab);
   if (!kids.length && !calls.length) return null;
   const closed = !!metaOf(key).kidsCollapsed;
-  const working =
-    calls.some(([, c]) => subagentWorking(c)) || kids.some((k) => k.running || isWorking(k.ref.tab ?? undefined));
+  const kidWorking = (k: ListRow) => !!k.running || isWorking(k.ref.tab ?? undefined) || going.has(k.ref.path);
+  const working = calls.some(([, c]) => subagentWorking(c)) || kids.some(kidWorking);
   const count = kids.length + calls.reduce((n, [, c]) => n + c.runs.length, 0);
   const head = h(
     "button",
@@ -114,13 +137,47 @@ export function sessionKids(
             h(
               "div",
               { class: "sess-kid" },
-              renderItem(k),
-              k.ref.tab && isWorking(k.ref.tab) ? stopButton(k.ref.tab, t("Stop this subagent")) : null,
+              renderItem(going.has(k.ref.path) ? { ...k, running: true } : k),
+              k.ref.tab && isWorking(k.ref.tab)
+                ? stopButton(k.ref.tab, t("Stop this subagent"))
+                : going.has(k.ref.path) && row.ref.tab
+                  ? stopButton(row.ref.tab, t("Stop this run (aborts the session's current turn)"))
+                  : null,
             ),
           ),
           ...calls.flatMap(([id, c]) => c.runs.map((r) => runRow(row.ref.tab!, id, r))),
         ]),
   );
+}
+
+/**
+ * Install the subsession extension on the session's host and restart the session so Pi loads it. It adds the tool
+ * "subsession" next to Pi's own "subagent": every run becomes a session of its own under this one.
+ */
+export async function installSubsession(tab: SessionTab): Promise<void> {
+  if (isWorking(tab)) return toast(t("Wait until Pi is done – the session restarts for the extension."), "err");
+  try {
+    await api.subsessionInstall(tab.hostId);
+    toast(t("Subsession extension installed – restarting the session."));
+    await tab.restart();
+  } catch (e) {
+    toast(`${t("Subsessions")}: ${errMsg(e)}`, "err");
+  }
+}
+
+/**
+ * Read a host's session list again soon – a subsession just got its file (at most every 3 s per host). A parent that
+ * is a new session learns its own file first, so it does not show up twice (its tab and its file).
+ */
+const refreshAt = new Map<string, number>();
+function refreshSoon(parent: SessionTab): void {
+  const now = Date.now();
+  if (now - (refreshAt.get(parent.hostId) ?? 0) < 3000) return;
+  refreshAt.set(parent.hostId, now);
+  window.setTimeout(async () => {
+    await adoptSessionFile(parent);
+    await loadSessions(parent.hostId);
+  }, 800);
 }
 
 // ---------- Concurrency: one after another (default) or several at the same time ----------
@@ -141,7 +198,7 @@ function activeOf(parent: SessionTab): number {
 
 /** How many subagents of this session may run at once */
 export function parallelOf(parent: SessionTab): number {
-  return subagentLimit(metaOf(parent.key).parallel, state.config.ui.subagentMode);
+  return subagentLimit(metaOf(parent.key).parallel, state.config.ui.subagentMode, state.config.ui.subagentLimit);
 }
 
 /** Forget subagent tabs that are gone */

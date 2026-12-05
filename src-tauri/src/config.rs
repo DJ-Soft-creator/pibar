@@ -121,7 +121,7 @@ pub struct UiPrefs {
     /// Colour scheme: "auto" (follow the system), "light" or "dark"
     #[serde(default = "auto")]
     pub theme: String,
-    /// Chat view: "natural" (text only), "technical" (collapsed thinking/tool cards) or "debug" (cards open live)
+    /// Chat view: "natural" (text only), "semi" (text plus a closed tool list), "technical" (collapsed thinking/tool cards) or "debug" (cards open live)
     #[serde(default = "default_chat_mode")]
     pub chat_mode: String,
     /// Answer style hint sent with each message: "short", "normal" or "technical"
@@ -367,7 +367,7 @@ pub struct SessionMeta {
     pub background: String,
     /// Start time of the newest run in the background (ms since epoch), 0 = none
     pub background_at: u64,
-    /// Chat view of this session: "natural", "technical" or "debug"; empty = as in the settings or in its project
+    /// Chat view of this session: "natural", "semi", "technical" or "debug"; empty = as in the settings or in its project
     pub chat_mode: String,
     /// Context mode (Pi extension mode-guard): "private", "public"; empty = Pi's default for new sessions
     pub context_mode: String,
@@ -433,7 +433,7 @@ pub struct Project {
     /// Fixed model preset for the sessions started here (id from AppConfig.presets); empty = the default of the
     /// settings
     pub preset: String,
-    /// Chat view its sessions start with: "natural", "technical" or "debug"; empty = as in the settings. A session
+    /// Chat view its sessions start with: "natural", "semi", "technical" or "debug"; empty = as in the settings. A session
     /// switched to another view in the header keeps its own (SessionMeta::chat_mode)
     pub view: String,
     /// Context mode its sessions start with (Pi extension mode-guard): "private", "public"; empty = the default of

@@ -237,9 +237,14 @@ const de = {
   View: "Ansicht",
   "View: how much of Pi's work the chat shows": "Ansicht: wie viel von Pis Arbeit der Chat zeigt",
   Natural: "Natürlich",
+  "Semi-natural": "Semi-Natürlich",
   Technical: "Technisch",
   Debug: "Debug",
   "Only Pi's answers, no thinking or tool blocks": "Nur Pis Antworten, ohne Denk- und Tool-Blöcke",
+  "Answers plus tool calls as a small collapsed list with the newest call":
+    "Antworten plus Toolaufrufe als kleine, zugeklappte Liste mit dem neuesten Aufruf",
+  "1 tool": "1 Tool",
+  "{n} tools": "{n} Tools",
   "Thinking and tool calls as small collapsed blocks": "Denken und Toolaufrufe als kleine, zugeklappte Blöcke",
   "Thinking and tool calls open and live": "Denken und Toolaufrufe offen und live",
   "View that sessions start with. The header switches it for the session on screen, the other sessions keep theirs.":
@@ -925,14 +930,27 @@ const de = {
   "Default of the model": "Standard des Modells",
   "One after another": "Nacheinander",
   "At the same time": "Gleichzeitig",
-  "Run order": "Reihenfolge",
+  "At once at most": "Höchstens gleichzeitig",
+  "No limit": "Unbegrenzt",
+  "Install subsession extension …": "Subsession-Extension installieren …",
+  "Update subsession extension …": "Subsession-Extension aktualisieren …",
+  "Subagents as sessions of their own – the session restarts once":
+    "Subagents als eigene Sessions – die Session startet einmal neu",
+  "Wait until Pi is done – the session restarts for the extension.":
+    "Warte, bis Pi fertig ist – die Session startet für die Extension neu.",
+  "Subsession extension installed – restarting the session.":
+    "Subsession-Extension installiert – die Session startet neu.",
+  Subsessions: "Subsessions",
+  "Open this subsession": "Diese Subsession öffnen",
+  "This subsession is still working – started by its parent session.":
+    "Diese Subsession arbeitet noch – gestartet von ihrer Eltern-Session.",
   "Subagent queued – it starts when the running one is done.":
     "Subagent eingereiht – er startet, wenn der laufende fertig ist.",
   "Stop this subagent": "Diesen Subagenten stoppen",
   "Stop this run (aborts the session's current turn)":
     "Diesen Run stoppen (bricht den aktuellen Durchlauf der Session ab)",
-  "How PiBar's own subagent sessions run. One after another suits small hardware: a new subagent waits until the running one is done. Runs of Pi's subagent extension are not affected.":
-    "Wie PiBars eigene Subagent-Sessions laufen. Nacheinander passt zu kleiner Hardware: Ein neuer Subagent wartet, bis der laufende fertig ist. Runs der Pi-Subagent-Extension sind nicht betroffen.",
+  "How many subagents of a session work at the same time – PiBar's own subagent sessions and the runs of the subsession extension. One after another suits small hardware. Each session can choose its own in its menu (right click). Runs of Pi's subagent extension are not affected.":
+    "Wie viele Subagents einer Session gleichzeitig arbeiten – PiBars eigene Subagent-Sessions und die Runs der Subsession-Extension. Nacheinander passt zu kleiner Hardware. Jede Session kann im Menü (Rechtsklick) eine eigene Zahl wählen. Runs der Pi-Subagent-Extension sind nicht betroffen.",
   // webapp (webapp/client)
   Account: "Konto",
   "Add host": "Host hinzufügen",

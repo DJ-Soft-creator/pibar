@@ -4,7 +4,7 @@ Desktop-Oberfläche für den [Pi Coding Agent](https://pi.dev): Sessions links, 
 rechts, dazu eine Quick-Leiste, die man von überall per Doppeltipp öffnet.
 Gebaut mit Tauri 2 (Rust-Kern + Web-Oberfläche), läuft auf macOS, Linux und Windows.
 
-**Version 1.7.0** · [English](README.md) · [Mitarbeiten (englisch)](CONTRIBUTING.md) · [Codemap](docs/CODEMAP.md) ·
+**Version 1.8.0** · [English](README.md) · [Mitarbeiten (englisch)](CONTRIBUTING.md) · [Codemap](docs/CODEMAP.md) ·
 MIT-Lizenz
 
 > Stand: Prototyp. Hauptziel ist macOS; Linux und Windows bauen, Doppeltipp, Bereichs-Screenshot und OCR gibt es bisher
@@ -51,9 +51,14 @@ MIT-Lizenz
   Extension live (Klick zeigt die Tool-Karte), und „Neuer Subagent …“ im Session-Menü startet eine eigene Kind-Session
   mit einer Agenten-Definition des Hosts (`~/.pi/agent/agents/*.md` oder `.pi/agents`: Tools, Modell, System-Prompt);
   sie läuft mit dem Modell des Agenten, dem dieser Session oder einem im Dialog gewählten – nie mit Pis Standard.
-  Standardmäßig laufen sie nacheinander; pro Session erlaubt „Subagents gleichzeitig“ im Session-Menü 2–4 zugleich
-  (Einstellungen → Chat → Subagents ist der Standard für alle Sessions), und ein laufender Subagent hat einen
-  ■-Stopp-Knopf
+  Standardmäßig laufen sie nacheinander; pro Session legt „Subagents gleichzeitig“ im Session-Menü die Zahl fest (auch
+  bei geschlossener Session; Einstellungen → Chat → Subagents → „Höchstens gleichzeitig“ ist der Standard für alle),
+  und ein laufender Subagent hat einen ■-Stopp-Knopf
+- **Subsessions**: PiBars Pi-Extension `pibar-subsession` (Session-Menü → „Subsession-Extension installieren …“) gibt
+  dem Modell neben Pis `subagent` das Tool `subsession`. Jeder Run ist eine echte Session unter der Eltern-Session – mit
+  Tool-Aufrufen und Kontext-Auslastung, und nach dem Lauf kann man darin selbst weiterschreiben (während des Laufs nur
+  lesend). Ansteuerung per Prompt, z. B. „arbeite die Todos in eigenständigen Subsessions ab, Todo 1 mit Sonnet und hohem
+  Thinking“ – Agent, Modell und Thinking-Stufe sind pro Subsession optional (sonst die des Agenten, sonst der Session)
 - **LLM-Limits (Webapp)**: der Admin legt pro Provider (der Teil vor dem `/` im Modellnamen) fest, wie viele Anfragen
   gleichzeitig laufen dürfen – z. B. `macmini` = 1, `pc` = 2, ein Cloud-Provider = 4 – und optional, wie viele pro User
   (Mehr → LLM-Limits). Weitere Anfragen warten in einer Warteschlange, die die User abwechselnd bedient: der Chat zeigt
