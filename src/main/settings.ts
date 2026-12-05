@@ -204,6 +204,18 @@ export function settingsDialog() {
     sel.addEventListener("change", () => (host.colorProfile = sel.value));
     return sel;
   };
+  /** Model preset new sessions on this host start with; "Default of the settings" = ui.defaultPreset / default model */
+  const hostPresetSelect = (host: HostCfg) => {
+    const presets = state.config.presets ?? [];
+    const sel = h(
+      "select",
+      { disabled: !presets.length },
+      h("option", { value: "", selected: !host.defaultPreset }, t("Default of the settings")),
+      ...presets.map((p) => h("option", { value: p.id, selected: host.defaultPreset === p.id }, p.name)),
+    ) as HTMLSelectElement;
+    sel.addEventListener("change", () => (host.defaultPreset = sel.value));
+    return sel;
+  };
   const text = (host: HostCfg, key: KeysWith<HostCfg, string>, ph = "") => {
     const i = h("input", { type: "text", placeholder: ph, value: String(host[key] ?? "") }) as HTMLInputElement;
     i.addEventListener("input", () => (host[key] = i.value));
@@ -274,6 +286,7 @@ export function settingsDialog() {
           field(t("Colour profile"), profileSelect(host)),
           field(t("Pi command"), text(host, "piCommand", "pi")),
           field(t("Default folder"), text(host, "defaultDir", "~")),
+          field(t("Default preset"), hostPresetSelect(host)),
           host.kind === "ssh"
             ? field(
                 t("Use herdr"),
@@ -299,6 +312,7 @@ export function settingsDialog() {
       defaultDir: "~",
       useHerdr: false,
       colorProfile: "",
+      defaultPreset: "",
     });
     render();
   };
@@ -813,7 +827,7 @@ export function settingsDialog() {
       "p",
       { class: "hint" },
       t(
-        "Up to 4 presets at the top of the new-session dialog: each starts a session right away in its own fixed folder. Leave a row empty to hide it.",
+        "Up to 4 folder quick starts in the new-session dialog: each starts a session right away in its own fixed folder, with the model preset picked there. Leave a row empty to hide it.",
       ),
     ),
   );

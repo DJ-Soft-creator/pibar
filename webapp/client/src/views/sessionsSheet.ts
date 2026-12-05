@@ -1,6 +1,6 @@
 // The sheet of one session (task H1, the desktop's sessionMenu of src/main/sessionGroups.ts): rename, colour, pin,
-// group, move to project, reminder, export, copy session id, mark (un)read, delete – plus the same actions for a
-// multi-selection (H4). Everything is stored with meta_set_session; the other fields of an entry are kept.
+// group, move to project, reminder, export, copy the session, copy session id, mark (un)read, delete – plus the same
+// actions for a multi-selection (H4). Everything is stored with meta_set_session; the other fields of an entry are kept.
 import { api, type SessionGroup } from "@shared/api";
 import { copyText, h, openModal, toast } from "@shared/dom";
 import { cleanTitle } from "@shared/format";
@@ -21,6 +21,7 @@ import {
   splitKey,
   titleOf,
 } from "./sessionsData";
+import { copySessionDialog } from "./sessionsCopy";
 import { exportDialog } from "./sessionsExport";
 import { projectDialog } from "./sessionsOrg";
 import { reminderDialog } from "./sessionsReminders";
@@ -201,6 +202,7 @@ export function sessionSheet(r: ListRow) {
         }
       : { label: t("Mark as unread"), onSelect: () => setMeta(r.key, { unread: true }) },
     { label: t("Export …"), desc: t("Markdown, JSON or CSV"), onSelect: () => exportDialog({ hostId: r.hostId, path: r.s.path, title }) },
+    { label: t("Copy session …"), desc: t("New session with the same history and its own name"), onSelect: () => copySessionDialog(r, title) },
   ];
   if (r.s.id)
     items.push({

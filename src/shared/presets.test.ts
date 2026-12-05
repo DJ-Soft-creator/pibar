@@ -74,5 +74,8 @@ describe("presets", () => {
     // a preset deleted in the settings falls back to the default
     expect(presetForNewSession(list, "gone", "fast")?.id).toBe("fast");
     expect(presetForNewSession(list, "gone", "also-gone")).toBeUndefined();
+    // project, then host, then the settings
+    expect(presetForNewSession(list, "", "deep", "fast")?.id).toBe("deep");
+    expect(presetForNewSession(list, undefined, "gone", "fast")?.id).toBe("fast");
   });
 });

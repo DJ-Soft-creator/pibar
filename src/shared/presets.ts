@@ -41,16 +41,16 @@ export function matchPreset(presets: ModelPreset[], model: string, thinking: str
 }
 
 /**
- * Preset a new session starts with: the fixed preset of a project if it still exists, otherwise the default from the
- * settings; undefined = Pi's default model or an individual model from the settings (see sessions.applyDefaults).
+ * Preset a new session starts with: the first id that still names a preset wins — in the order project, host,
+ * settings (desktop: `presetForNewSession(presets, project.preset, host.defaultPreset, ui.defaultPreset)`).
+ * undefined = Pi's default model or an individual model from the settings (see sessions.applyDefaults).
  */
-export function presetForNewSession(
-  presets: ModelPreset[],
-  projectPreset: string | undefined,
-  defaultPreset: string | undefined,
-): ModelPreset | undefined {
-  const pick = (id?: string) => (id ? presets.find((p) => p.id === id) : undefined);
-  return pick(projectPreset) ?? pick(defaultPreset);
+export function presetForNewSession(presets: ModelPreset[], ...ids: (string | undefined)[]): ModelPreset | undefined {
+  for (const id of ids) {
+    const hit = id ? presets.find((p) => p.id === id) : undefined;
+    if (hit) return hit;
+  }
+  return undefined;
 }
 
 /** Model, thinking level and preset chosen for a session (settings: SessionMeta) */

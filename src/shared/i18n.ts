@@ -59,11 +59,22 @@ const de = {
   "Preset: model and thinking level": "Preset: Modell und Denkaufwand",
   "Model: keep": "Modell: beibehalten",
   "Quick start": "Schnellstart",
-  "Preset {n}": "Preset {n}",
+  "Quick start {n}": "Schnellstart {n}",
+  "Project specification": "Projekt-Spezifikation",
+  Spec: "Spez",
+  "Not set": "Nicht gesetzt",
+  "Set – part of the system prompt": "Gesetzt – Teil des Systemprompts",
+  "e.g. goal, tech stack, conventions, what to avoid – Pi gets this in every session of the project":
+    "z. B. Ziel, Tech-Stack, Konventionen, was zu vermeiden ist – Pi bekommt das in jeder Session des Projekts",
+  "The project specification is added to Pi's system prompt in every session of the project – from the next start of Pi (new session or reopened).":
+    "Die Projekt-Spezifikation wird in jeder Session des Projekts an Pis Systemprompt angehängt – ab dem nächsten Start von Pi (neue Session oder erneut geöffnet).",
+  "Model preset": "Modell-Preset",
+  "Default preset": "Standard-Preset",
+  "Remember as default preset for {host}": "Als Standard-Preset für {host} merken",
+  "Remember as default preset for project {project}": "Als Standard-Preset für Projekt {project} merken",
   "Start in {dir}": "Starte in {dir}",
-  "Not set — define it in Settings": "Nicht festgelegt — in den Einstellungen definieren",
-  "Up to 4 presets at the top of the new-session dialog: each starts a session right away in its own fixed folder. Leave a row empty to hide it.":
-    "Bis zu 4 Presets oben im Dialog „Neue Session“: jedes startet sofort eine Session in seinem festen Ordner. Leere Zeilen werden ausgeblendet.",
+  "Up to 4 folder quick starts in the new-session dialog: each starts a session right away in its own fixed folder, with the model preset picked there. Leave a row empty to hide it.":
+    "Bis zu 4 Ordner-Schnellstarts im Dialog „Neue Session“: jeder startet sofort eine Session in seinem festen Ordner, mit dem dort gewählten Modell-Preset. Leere Zeilen werden ausgeblendet.",
   "Thinking: keep": "Denken: beibehalten",
   "+ Add preset": "+ Preset hinzufügen",
   "+ From current session": "+ Aus aktueller Session",
@@ -381,6 +392,17 @@ const de = {
     "Rechtsklick auf den Senden-Knopf: Menü für den Hintergrund",
   "Copy session ID": "Session-ID kopieren",
   "Export …": "Exportieren …",
+  "Copy session …": "Session kopieren …",
+  "Copy session": "Session kopieren",
+  "New session with the same history and its own name": "Neue Session mit demselben Verlauf und eigenem Namen",
+  "{name} (copy)": "{name} (Kopie)",
+  "Like the original": "Wie das Original",
+  "As in the session file": "Wie in der Session-Datei",
+  "Take the settings of the original along": "Einstellungen des Originals übernehmen",
+  "Open the copy": "Kopie öffnen",
+  "Session copied": "Session kopiert",
+  "The copy gets the whole history and continues as a session of its own; the original stays as it is. Settings: colour, view, context and plan mode, tools, temperature, background, agent.":
+    "Die Kopie bekommt den ganzen Verlauf und läuft als eigene Session weiter; das Original bleibt unverändert. Einstellungen: Farbe, Ansicht, Kontext- und Plan-Modus, Tools, Temperatur, Hintergrund, Agent.",
   Export: "Exportieren",
   "Export session": "Session exportieren",
   // webapp sync (src/main/configExchange.ts)
@@ -805,8 +827,7 @@ const de = {
   "Delete project": "Projekt löschen",
   "The sessions stay, only without a project.": "Die Sessions bleiben, nur ohne Projekt.",
   "Choose a folder for the project.": "Bitte einen Ordner für das Projekt wählen.",
-  "The session starts in the folder of the project, with the preset fixed there.":
-    "Die Session startet im Ordner des Projekts, mit dem dort festgelegten Preset.",
+  "The session starts in the folder of the project.": "Die Session startet im Ordner des Projekts.",
   "Add a host first in the settings.": "Bitte zuerst einen Host in den Einstellungen anlegen.",
   "Sessions whose working folder lies in this folder appear under the project. A new session started here runs in this folder, with the preset chosen here.":
     "Sessions, deren Arbeitsordner in diesem Ordner liegt, erscheinen unter dem Projekt. Eine hier gestartete neue Session läuft in diesem Ordner, mit dem hier gewählten Preset.",
@@ -1258,6 +1279,71 @@ const de = {
     "Eingereiht – startet, wenn die anderen Sessions fertig sind.",
   "To the queue: starts when the other sessions are done":
     "In die Warteschlange: startet, wenn die anderen Sessions fertig sind",
+  // screen sharing and control (src/main/screenControl.ts, shared/screenMode.ts)
+  Screen: "Bildschirm",
+  "Screen (Mac)": "Bildschirm (Mac)",
+  Share: "Teilen",
+  Control: "Steuern",
+  "Pi neither sees nor operates your screen": "Pi sieht und steuert deinen Bildschirm nicht",
+  "Pi may ask for single screenshots – you approve each one, Pi tells you what to do":
+    "Pi darf einzelne Screenshots anfragen – du gibst jeden frei, Pi sagt dir, was zu tun ist",
+  "Pi may click, type and scroll on the Mac – every single action needs your approval":
+    "Pi darf am Mac klicken, tippen und scrollen – jede einzelne Aktion braucht deine Freigabe",
+  "Screen Recording": "Bildschirmaufnahme",
+  Accessibility: "Bedienungshilfen",
+  allowed: "erlaubt",
+  missing: "fehlt",
+  "Needed for screenshots": "Nötig für Screenshots",
+  "Click: macOS asks – then restart PiBar": "Klick: macOS fragt nach – danach PiBar neu starten",
+  "Needed to click and type": "Nötig zum Klicken und Tippen",
+  "Click: macOS asks – needed for Control": "Klick: macOS fragt nach – nötig für Steuern",
+  "Switching restarts the session": "Umschalten startet die Session neu",
+  "Pi gets the screen tools only while the mode is on": "Pi hat die Bildschirm-Werkzeuge nur, solange der Modus an ist",
+  "Screen sharing only works in PiBar on the Mac.": "Bildschirm teilen geht nur in PiBar auf dem Mac.",
+  "macOS: allow PiBar under Privacy & Security → Screen Recording, then restart PiBar.":
+    "macOS: PiBar unter Datenschutz & Sicherheit → Bildschirmaufnahme erlauben, dann PiBar neu starten.",
+  "macOS: allow PiBar under Privacy & Security → Accessibility, then try again.":
+    "macOS: PiBar unter Datenschutz & Sicherheit → Bedienungshilfen erlauben, dann erneut versuchen.",
+  "Screen sharing needs a live session.": "Bildschirm teilen braucht eine laufende Session.",
+  "Wait until Pi is done – the session restarts for this.": "Warte, bis Pi fertig ist – die Session startet dafür neu.",
+  "Screen sharing is off.": "Bildschirm teilen ist aus.",
+  "Pi may now ask for screenshots – you approve each one.":
+    "Pi darf jetzt Screenshots anfragen – du gibst jeden einzeln frei.",
+  "Pi may now operate the Mac – you approve every single action.":
+    "Pi darf jetzt den Mac bedienen – du gibst jede einzelne Aktion frei.",
+  "Pi wants to see your screen": "Pi möchte deinen Bildschirm sehen",
+  "Pi wants to click": "Pi möchte klicken",
+  "Pi wants to type": "Pi möchte tippen",
+  "Pi wants to press a key": "Pi möchte eine Taste drücken",
+  "Pi wants to scroll": "Pi möchte scrollen",
+  "One screenshot of your main display goes to Pi.": "Ein Screenshot deines Hauptbildschirms geht an Pi.",
+  Click: "Klick",
+  "Double click": "Doppelklick",
+  "Right click": "Rechtsklick",
+  "{what} at {at} – the red mark in the picture": "{what} bei {at} – die rote Markierung im Bild",
+  "Types this text into the field that has the focus:": "Tippt diesen Text in das Feld, das gerade aktiv ist:",
+  "Presses {keys}": "Drückt {keys}",
+  up: "nach oben",
+  down: "nach unten",
+  left: "nach links",
+  right: "nach rechts",
+  "Scrolls {n} lines {dir} at {at}": "Scrollt {n} Zeilen {dir} bei {at}",
+  "Session: {name}": "Session: {name}",
+  Reason: "Grund",
+  "PiBar hides itself for this and stays hidden while Pi works; it comes back for the next question.":
+    "PiBar blendet sich dafür aus und bleibt ausgeblendet, solange Pi arbeitet; zur nächsten Frage kommt es wieder.",
+  "PiBar hides itself for a moment, takes the screenshot and comes back.":
+    "PiBar blendet sich kurz aus, macht den Screenshot und kommt wieder.",
+  "After your approval PiBar hides itself, does exactly this and Pi gets a new screenshot.":
+    "Nach deiner Freigabe blendet sich PiBar aus, führt genau das aus und Pi bekommt einen neuen Screenshot.",
+  "Decline and stop": "Ablehnen und beenden",
+  Decline: "Ablehnen",
+  "Choose region": "Bereich wählen",
+  "Share screen": "Bildschirm teilen",
+  Allow: "Erlauben",
+  "No screenshot of this session to show the point on.":
+    "Kein Screenshot dieser Session, auf dem sich der Punkt zeigen lässt.",
+  "Last screenshot": "Letzter Screenshot",
 } as const;
 
 export type Msg = keyof typeof de;

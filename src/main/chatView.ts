@@ -31,6 +31,7 @@ import { defaultViewMode, type SessionTab } from "./sessionTab";
 import { defaultHostId, loadAllSessions, newSessionDialog, openQuestions, undoBranch } from "./sessions";
 import { settingsDialog } from "./settings";
 import { saveConfig, state } from "./state";
+import { renderScreenButton, wireScreenButton } from "./screenControl";
 import { enqueueSend, onSendQueue, queuedFor, removeQueued } from "./sendQueue";
 
 const elChatScroll = $("chat-scroll");
@@ -377,6 +378,7 @@ export function showEmpty() {
   applyViewMode();
   renderPlan();
   renderTemp();
+  renderScreenButton();
   applyChatColors();
 }
 
@@ -414,6 +416,7 @@ export function renderToolbar() {
   applyViewMode();
   renderPlan();
   renderTemp();
+  renderScreenButton();
 
   // natural view: a small line shows that Pi is working (thinking and tools are hidden)
   elActivity.hidden = !(tab?.streaming && chatMode() === "natural");
@@ -709,6 +712,7 @@ export function setBackground(tab: SessionTab, on: boolean) {
 /** Wire header, input and global keyboard shortcuts */
 export function wireChatView() {
   wireAutoScroll();
+  wireScreenButton(renderToolbar);
   wireCardToggle();
   onSendQueue(() => renderQueue(state.active));
   $("composer").addEventListener("submit", (e) => {

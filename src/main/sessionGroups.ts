@@ -11,6 +11,7 @@ import { reminderDialog, reminderFor } from "./reminders";
 import type { SessionTab } from "./sessionTab";
 import { selection } from "./sessionSelect";
 import { exportDialog } from "./sessionExport";
+import { copySessionDialog } from "./sessionCopy";
 import { closeSession, loadSessions, renderHosts } from "./sessions";
 import { MAX_PARALLEL, SUBAGENT_LIMITS } from "../shared/llmLimits";
 import { installSubsession, subagentDialog } from "./subagents";
@@ -460,6 +461,11 @@ export function sessionMenu(anchor: HTMLElement, s: SessionRef, at?: { x: number
         label: t("Export …"),
         desc: t("JSON or CSV for machine evaluation"),
         onSelect: () => exportDialog(s),
+      },
+      {
+        label: t("Copy session …"),
+        desc: t("New session with the same history and its own name"),
+        onSelect: () => copySessionDialog(s),
       },
     );
   // the id of an open tab comes from Pi itself; a closed session has it in the host's session list (file header)

@@ -1565,7 +1565,37 @@ body.resizing-v .term-split::after {
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
-/* Quick start presets at the top of the new-session dialog */
+/* Model preset choice in the new-session dialog */
+.preset-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 6px;
+  flex: 1;
+}
+.preset-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elev);
+  text-align: left;
+}
+.preset-btn.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.preset-name {
+  font-weight: 600;
+}
+.preset-sub {
+  font-size: calc(11px * var(--fs));
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+/* Folder quick starts in the new-session dialog */
 .quick-start {
   display: flex;
   flex-wrap: wrap;
@@ -1951,6 +1981,43 @@ body.resizing-v .term-split::after {
 .dd-btn.set {
   border-color: var(--accent);
   color: var(--accent);
+}
+/* screen control on: warn colour, Pi may operate the Mac (src/main/screenControl.ts) */
+.dd-btn.set.screen-control {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+/* approval dialog of a screen request */
+.screen-modal {
+  max-width: 640px;
+}
+.screen-ask .screen-text {
+  max-height: 180px;
+  overflow: auto;
+  white-space: pre-wrap;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.screen-preview {
+  position: relative;
+  margin: 8px 0;
+  line-height: 0;
+}
+.screen-preview img {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.screen-mark {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  border: 3px solid var(--danger);
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.8);
+  pointer-events: none;
 }
 
 /* ---------- Popup menus (menu.ts) ---------- */

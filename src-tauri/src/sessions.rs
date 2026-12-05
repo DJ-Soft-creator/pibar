@@ -1,5 +1,6 @@
 //! Read a host's session list from Pi's session folder (~/.pi/agent/sessions), read whole session files for the
-//! export and delete session files. Pi has no list command itself, but the files are plain JSONL.
+//! export, copy a session into a new one and delete session files. Pi has no list command itself, but the files
+//! are plain JSONL.
 
 use crate::config::HostCfg;
 use crate::files;
@@ -425,6 +426,182 @@ pub fn delete(host: &HostCfg, paths: &[String]) -> Result<usize, String> {
     Ok(paths.len())
 }
 
+// ---------- Copy a session ----------
+
+/// Session file made by [`copy`]: where it is, its new id and its working folder
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CopiedSession {
+    pub path: String,
+    pub id: String,
+    pub cwd: String,
+}
+
+const COPY_MISSING: &str = "__PIBAR_COPY_MISSING__";
+const COPY_EXISTS: &str = "__PIBAR_COPY_EXISTS__";
+const COPY_DONE: &str = "__PIBAR_COPY_DONE__";
+/// Keys of a session header in Pi's own order; other keys follow them
+const HEADER_KEYS: [&str; 5] = ["type", "version", "id", "timestamp", "cwd"];
+
+/// `n` random hex digits (std only: every RandomState is seeded from the OS's randomness)
+fn random_hex(n: usize) -> String {
+    use std::collections::hash_map::RandomState;
+    use std::hash::{BuildHasher, Hasher};
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let mut out = String::new();
+    let mut round = 0u64;
+    while out.len() < n {
+        let mut h = RandomState::new().build_hasher();
+        h.write_u128(nanos);
+        h.write_u64(round);
+        out.push_str(&format!("{:016x}", h.finish()));
+        round += 1;
+    }
+    out.truncate(n);
+    out
+}
+
+/// A random UUID (version 4) as the id of a copied session
+fn new_session_id() -> String {
+    let h = random_hex(32);
+    let variant = ["8", "9", "a", "b"][usize::from_str_radix(&h[16..17], 16).unwrap_or(0) % 4];
+    format!("{}-{}-4{}-{}{}-{}", &h[0..8], &h[8..12], &h[13..16], variant, &h[17..20], &h[20..32])
+}
+
+/// Milliseconds since the epoch as an ISO time in UTC like JavaScript's `toISOString` ("2026-12-05T20:22:01.123Z")
+pub fn iso_time(ms: i64) -> String {
+    let (days, rest) = (ms.div_euclid(86_400_000), ms.rem_euclid(86_400_000));
+    // civil date from days since 1970-01-01 (H. Hinnant's algorithm)
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:03}Z",
+        rest / 3_600_000,
+        rest / 60_000 % 60,
+        rest / 1000 % 60,
+        rest % 1000
+    )
+}
+
+/// File name Pi gives a session: its start time with ":" and "." as "-", then the id
+pub fn copy_file_name(timestamp: &str, id: &str) -> String {
+    format!("{}_{id}.jsonl", timestamp.replace([':', '.'], "-"))
+}
+
+/// Header line of the copy: its own id and start time; the link of Pi's fork (`parentSession`) and of PiBar's
+/// subsessions (`pibarParent`) is dropped, so the copy is a session of its own and not a version or a subagent of the
+/// original. Returns the line and the working folder.
+pub fn copy_header(header: &str, id: &str, timestamp: &str) -> Result<(String, String), String> {
+    let not_a_header = || tr("The session file has no valid header", "Die Session-Datei hat keinen gültigen Kopf");
+    let mut map = match serde_json::from_str::<Value>(header) {
+        Ok(Value::Object(map)) if map.get("type").and_then(Value::as_str) == Some("session") => map,
+        _ => return Err(not_a_header()),
+    };
+    map.insert("id".into(), Value::String(id.into()));
+    map.insert("timestamp".into(), Value::String(timestamp.into()));
+    map.remove("parentSession");
+    map.remove("pibarParent");
+    let cwd = map.get("cwd").and_then(Value::as_str).unwrap_or_default().to_string();
+    let pair = |k: &str, v: &Value| format!("{}:{v}", Value::String(k.into()));
+    let mut parts: Vec<String> = HEADER_KEYS.iter().filter_map(|k| map.get(*k).map(|v| pair(k, v))).collect();
+    parts.extend(map.iter().filter(|(k, _)| !HEADER_KEYS.contains(&k.as_str())).map(|(k, v)| pair(k, v)));
+    Ok((format!("{{{}}}", parts.join(",")), cwd))
+}
+
+/// Id of the newest entry (the last line, cut), the parent of the name entry; none if the file is only a header
+pub fn leaf_id(last: &str) -> Option<String> {
+    if last.starts_with("{\"type\":\"session\",") {
+        return None;
+    }
+    entry_id(last)
+}
+
+/// Name entry of the copy, like Pi's `set_session_name` writes it: the session list and Pi show the new name
+pub fn copy_info_line(name: &str, entry: &str, parent: Option<&str>, timestamp: &str) -> String {
+    let s = |v: &str| Value::String(v.into()).to_string();
+    format!(
+        "{{\"type\":\"session_info\",\"id\":{},\"parentId\":{},\"timestamp\":{},\"name\":{}}}",
+        s(entry),
+        parent.map(s).unwrap_or_else(|| "null".into()),
+        s(timestamp),
+        s(name)
+    )
+}
+
+/// Step 1: a snapshot of the source next to the copy (so lines Pi adds meanwhile cannot split the copy), then its
+/// header and its last line (cut)
+fn copy_snapshot_script(src: &str, part: &str) -> String {
+    format!(
+        "src={}; part={}\n\
+         [ -f \"$src\" ] || {{ echo {COPY_MISSING}; exit 0; }}\n\
+         cp \"$src\" \"$part\" || exit 1\n\
+         head -n 1 \"$part\" | tr -d '\\n'; printf '\\n'\n\
+         tail -n 1 \"$part\" | cut -c1-400 | tr -d '\\n'; printf '\\n'\n",
+        sq(src),
+        sq(part)
+    )
+}
+
+/// Step 2: new header, the entries of the snapshot, the name entry; written to a temporary file, then moved
+fn copy_write_script(part: &str, dst: &str, header: &str, info: Option<&str>) -> String {
+    let info = info.map(|l| format!("printf '%s\\n' {}; ", sq(l))).unwrap_or_default();
+    format!(
+        "part={}; dst={}; tmp=\"$dst.tmp\"\n\
+         [ ! -e \"$dst\" ] || {{ rm -f \"$part\"; echo {COPY_EXISTS}; exit 0; }}\n\
+         {{ printf '%s\\n' {}; tail -n +2 \"$part\"; [ -z \"$(tail -c 1 \"$part\")\" ] || printf '\\n'; {info}}} \
+         > \"$tmp\" && mv \"$tmp\" \"$dst\" || {{ rm -f \"$tmp\" \"$part\"; exit 1; }}\n\
+         rm -f \"$part\"\n\
+         echo {COPY_DONE}\n",
+        sq(part),
+        sq(dst),
+        sq(header)
+    )
+}
+
+/// Copy a session file into a new session of its own in the same folder: the whole history with a new id and start
+/// time, plus a name entry with `name` (empty = keep Pi's name). The original stays untouched.
+pub fn copy(host: &HostCfg, path: &str, name: &str) -> Result<CopiedSession, String> {
+    if !is_session_file(path) {
+        return Err(tr(format!("Not a Pi session file: {path}"), format!("Keine Pi-Session-Datei: {path}")));
+    }
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    let timestamp = iso_time(i64::try_from(now).unwrap_or(0));
+    let id = new_session_id();
+    let dir = path.rsplit_once('/').map(|(d, _)| d).unwrap_or_default();
+    let dst = format!("{dir}/{}", copy_file_name(&timestamp, &id));
+    let part = format!("{dst}.part");
+    let out = hostexec::run_shell(host, &copy_snapshot_script(path, &part), None)?;
+    let mut lines = out.lines();
+    let header = lines.next().unwrap_or_default();
+    if header.trim() == COPY_MISSING {
+        return Err(tr(format!("Session file not found: {path}"), format!("Session-Datei nicht gefunden: {path}")));
+    }
+    let (line, cwd) = match copy_header(header, &id, &timestamp) {
+        Ok(x) => x,
+        Err(e) => {
+            let _ = hostexec::run_shell(host, &format!("rm -f -- {}", sq(&part)), None);
+            return Err(e);
+        }
+    };
+    let name = name.trim();
+    let info = (!name.is_empty()).then(|| {
+        copy_info_line(name, &random_hex(8), leaf_id(lines.next().unwrap_or_default()).as_deref(), &timestamp)
+    });
+    let out = hostexec::run_shell(host, &copy_write_script(&part, &dst, &line, info.as_deref()), None)?;
+    match out.trim() {
+        COPY_DONE => Ok(CopiedSession { path: dst, id, cwd }),
+        COPY_EXISTS => Err(tr(format!("File exists already: {dst}"), format!("Datei existiert bereits: {dst}"))),
+        _ => Err(tr("Copying the session failed", "Kopieren der Session fehlgeschlagen")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -462,6 +639,7 @@ __PIBAR_OUTLINE__\t/s/b.jsonl\t\n";
             default_dir: String::new(),
             use_herdr: false,
             color_profile: String::new(),
+            default_preset: String::new(),
         };
         // the guard refuses before any shell runs
         assert!(export(&host, "/home/u/notes.jsonl").is_err());
@@ -623,5 +801,99 @@ __PIBAR_OUTLINE__\t/s/b.jsonl\t\n";
         assert_eq!(o[0].path, path);
         assert!(o[0].mtime > 0);
         assert_eq!(o[0].users, vec![UserEntry { id: "u1".into(), text: "Hallo".into() }]);
+    }
+
+    #[test]
+    fn iso_time_like_javascript() {
+        assert_eq!(iso_time(0), "1970-01-01T00:00:00.000Z");
+        assert_eq!(iso_time(1_733_430_121_123), "2024-12-05T20:22:01.123Z");
+        assert_eq!(iso_time(951_782_400_000), "2000-02-29T00:00:00.000Z");
+        assert_eq!(copy_file_name("2024-12-05T20:22:01.123Z", "abc"), "2024-12-05T20-22-01-123Z_abc.jsonl");
+    }
+
+    #[test]
+    fn new_ids_are_uuids_and_differ() {
+        let (a, b) = (new_session_id(), new_session_id());
+        assert_ne!(a, b);
+        assert_eq!(a.len(), 36);
+        assert_eq!(&a[14..15], "4");
+        assert!(a.chars().all(|c| c == '-' || c.is_ascii_hexdigit()));
+        assert_eq!(random_hex(8).len(), 8);
+    }
+
+    #[test]
+    fn copy_header_is_a_session_of_its_own() {
+        let header = r#"{"type":"session","version":3,"id":"old","timestamp":"t0","cwd":"/w","parentSession":"/s/a.jsonl","pibarParent":"p","pibarAgent":"scout"}"#;
+        let (line, cwd) = copy_header(header, "new", "t1").unwrap();
+        assert_eq!(cwd, "/w");
+        assert_eq!(
+            line,
+            r#"{"type":"session","version":3,"id":"new","timestamp":"t1","cwd":"/w","pibarAgent":"scout"}"#
+        );
+        assert!(copy_header(r#"{"type":"message","id":"m"}"#, "new", "t1").is_err());
+        assert!(copy_header("not json", "new", "t1").is_err());
+    }
+
+    #[test]
+    fn name_entry_hangs_under_the_newest_entry() {
+        assert_eq!(leaf_id(r#"{"type":"message","id":"a1","parentId":"u1","message":{"#), Some("a1".into()));
+        assert_eq!(leaf_id(r#"{"type":"session","version":3,"id":"s"}"#), None);
+        assert_eq!(
+            copy_info_line("Name \"2\"", "e1", Some("a1"), "t1"),
+            r#"{"type":"session_info","id":"e1","parentId":"a1","timestamp":"t1","name":"Name \"2\""}"#
+        );
+        assert!(copy_info_line("x", "e1", None, "t1").contains(r#""parentId":null"#));
+    }
+
+    #[test]
+    fn copy_scripts_copy_a_session_file() {
+        let dir = std::env::temp_dir().join(format!("pibar-copy-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("it's.jsonl");
+        // the last line has no newline: the name entry still starts a line of its own
+        std::fs::write(
+            &src,
+            "{\"type\":\"session\",\"id\":\"s1\",\"cwd\":\"/w\"}\n{\"type\":\"message\",\"id\":\"u1\"}\n{\"type\":\"message\",\"id\":\"a1\"}",
+        )
+        .unwrap();
+        let (src, dst) = (src.to_string_lossy().to_string(), dir.join("copy.jsonl").to_string_lossy().to_string());
+        let part = format!("{dst}.part");
+        let sh = |script: String| {
+            String::from_utf8_lossy(&std::process::Command::new("sh").arg("-c").arg(script).output().unwrap().stdout)
+                .to_string()
+        };
+        let out = sh(copy_snapshot_script(&src, &part));
+        let mut lines = out.lines();
+        let (line, _) = copy_header(lines.next().unwrap(), "s2", "t1").unwrap();
+        let info = copy_info_line("Kopie", "e1", leaf_id(lines.next().unwrap()).as_deref(), "t1");
+        assert_eq!(sh(copy_write_script(&part, &dst, &line, Some(&info))).trim(), COPY_DONE);
+        assert_eq!(
+            std::fs::read_to_string(&dst).unwrap(),
+            format!("{line}\n{{\"type\":\"message\",\"id\":\"u1\"}}\n{{\"type\":\"message\",\"id\":\"a1\"}}\n{info}\n")
+        );
+        assert!(!std::path::Path::new(&part).exists());
+        // never over an existing file
+        sh(copy_snapshot_script(&src, &part));
+        assert_eq!(sh(copy_write_script(&part, &dst, &line, None)).trim(), COPY_EXISTS);
+        assert_eq!(sh(copy_snapshot_script(&dir.join("gone.jsonl").to_string_lossy(), &part)).trim(), COPY_MISSING);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn copy_only_takes_session_files() {
+        let host = HostCfg {
+            id: "local".into(),
+            name: String::new(),
+            kind: "local".into(),
+            ssh_target: String::new(),
+            ssh_user: String::new(),
+            ssh_port: None,
+            pi_command: String::new(),
+            default_dir: String::new(),
+            use_herdr: false,
+            color_profile: String::new(),
+            default_preset: String::new(),
+        };
+        assert!(copy(&host, "/home/u/.pi/agent/sessions/../../.bashrc", "x").is_err());
     }
 }

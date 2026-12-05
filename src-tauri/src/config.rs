@@ -38,6 +38,9 @@ pub struct HostCfg {
     /// Colour profile of the chat on this host (id from AppConfig.colorProfiles); empty = the default profile
     #[serde(default)]
     pub color_profile: String,
+    /// Model preset new sessions on this host start with (id from AppConfig.presets); empty = the default of the settings
+    #[serde(default)]
+    pub default_preset: String,
 }
 
 /// A reminder on a saved session (managed by the UI, src/main/reminders.ts)
@@ -439,6 +442,8 @@ pub struct Project {
     /// Context mode its sessions start with (Pi extension mode-guard): "private", "public"; empty = the default of
     /// the settings (UiPrefs::default_mode). A session switched in the header keeps its own (SessionMeta::context_mode)
     pub context_mode: String,
+    /// Project specification: appended to Pi's system prompt of every session in the project (src/main/sessionTab.ts)
+    pub spec: String,
     /// Last change (ms) for the webapp sync (src/shared/metaSync.ts)
     pub updated_at: u64,
     /// Unknown fields (newer UI, webapp) are kept
@@ -630,6 +635,7 @@ impl Default for AppConfig {
                 default_dir: "~".into(),
                 use_herdr: false,
                 color_profile: String::new(),
+                default_preset: String::new(),
             }],
             session_folders: HashMap::new(),
             reminders: vec![],

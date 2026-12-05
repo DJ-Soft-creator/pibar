@@ -238,6 +238,7 @@ mod tests {
             default_dir: "~".into(),
             use_herdr: false,
             color_profile: String::new(),
+            default_preset: String::new(),
         };
         let pre = crate::lock::write_prefix("desktop:1", "/s/a.jsonl");
         let s = pi_script(&h, "~/w", &["--session".into(), "/s/a.jsonl".into()], &pre);

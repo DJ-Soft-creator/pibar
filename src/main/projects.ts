@@ -1,5 +1,5 @@
 // "Projects" rubric in the left column, below the hosts: named folders whose sessions are grouped under the project.
-// A new session started from a project always runs in the project's folder, with the preset fixed for the project.
+// A new session started from a project always runs in the project's folder; the project's preset is pre-selected.
 // Stored in AppConfig.projects.
 import { type Project } from "../shared/api";
 import { VIEWS, isChatMode } from "../shared/chatViews";
@@ -58,13 +58,13 @@ export function toggleProject(p: Project) {
   renderHosts();
 }
 
-/** New session in a project: the dialog opens with the project's host, folder and preset, all fixed */
+/** New session in a project: host and folder are fixed, the project's preset is pre-selected (changeable) */
 export function newSessionInProject(p: Project) {
   newSessionDialog(p.hostId, {
     dir: p.dir,
     title: t("New session in {project}", { project: p.name }),
     locked: true,
-    preset: p.preset,
+    projectId: p.id,
   });
 }
 
@@ -103,7 +103,7 @@ function modeShort(p: Project): string {
 export function projectDialog(
   existing?: Project,
   hostId?: string,
-  focus: "name" | "dir" | "preset" | "view" | "mode" = "name",
+  focus: "name" | "dir" | "preset" | "view" | "mode" | "spec" = "name",
 ) {
   const hosts = state.config.hosts;
   if (!hosts.length) return toast(t("Add a host first in the settings."), "err");
@@ -142,6 +142,17 @@ export function projectDialog(
     h("option", { value: "private", selected: existing?.contextMode === "private" }, t("Private – full context")),
     h("option", { value: "public", selected: existing?.contextMode === "public" }, t("Public – reduced context")),
   ) as HTMLSelectElement;
+  // project specification: appended to Pi's system prompt of every session in the project
+  const inSpec = h(
+    "textarea",
+    {
+      rows: 10,
+      placeholder: t(
+        "e.g. goal, tech stack, conventions, what to avoid – Pi gets this in every session of the project",
+      ),
+    },
+    existing?.spec ?? "",
+  ) as HTMLTextAreaElement;
   // a new project follows the default folder of its host until the user types or picks another one
   let follow = !existing;
   const fill = () => {
@@ -161,6 +172,8 @@ export function projectDialog(
       existing.preset = selPreset.value;
       existing.view = selView.value;
       existing.contextMode = isContextMode(selMode.value) ? selMode.value : undefined;
+      existing.spec = inSpec.value.trim();
+      existing.updatedAt = Date.now();
     } else {
       projects().push({
         id: `p${Date.now()}`,
@@ -171,6 +184,8 @@ export function projectDialog(
         preset: selPreset.value,
         view: selView.value,
         contextMode: isContextMode(selMode.value) ? selMode.value : undefined,
+        spec: inSpec.value.trim(),
+        updatedAt: Date.now(),
       });
     }
     saveConfig();
@@ -201,6 +216,14 @@ export function projectDialog(
       h("div", { class: "row" }, h("label", {}, t("Inference preset")), selPreset),
       h("div", { class: "row" }, h("label", {}, t("View")), selView),
       h("div", { class: "row" }, h("label", {}, t("Context mode")), selMode),
+      h("div", { class: "row" }, h("label", {}, t("Project specification")), inSpec),
+      h(
+        "p",
+        { class: "hint" },
+        t(
+          "The project specification is added to Pi's system prompt in every session of the project – from the next start of Pi (new session or reopened).",
+        ),
+      ),
       h(
         "p",
         { class: "hint" },
@@ -236,7 +259,9 @@ export function projectDialog(
           ? selView
           : focus === "mode"
             ? selMode
-            : inName;
+            : focus === "spec"
+              ? inSpec
+              : inName;
   setTimeout(() => first.focus(), 0);
 }
 
@@ -262,6 +287,11 @@ export function projectMenu(anchor: HTMLElement, p: Project, at?: { x: number; y
         label: `${t("Context mode")}: ${modeName(p) || t("Default of the settings")}`,
         desc: t("Context mode its sessions start with"),
         onSelect: () => projectDialog(p, undefined, "mode"),
+      },
+      {
+        label: `${t("Project specification")} …`,
+        desc: p.spec?.trim() ? t("Set – part of the system prompt") : t("Not set"),
+        onSelect: () => projectDialog(p, undefined, "spec"),
       },
       { separator: true },
       {
@@ -325,6 +355,7 @@ function projectBlock(p: Project, rows: ListRow[]): HTMLElement {
         modeShort(p)
           ? h("span", { class: "host-preset mode", title: t("Context mode its sessions start with") }, modeShort(p))
           : null,
+        p.spec?.trim() ? h("span", { class: "host-preset", title: t("Project specification") }, t("Spec")) : null,
         h("span", { class: "host-where" }, where),
       ),
       ...marks(act),

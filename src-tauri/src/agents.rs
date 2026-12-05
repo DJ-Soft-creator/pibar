@@ -162,6 +162,20 @@ pub fn prompt_file(host: &HostCfg, path: &str) -> Result<String, String> {
     Ok(out.trim().to_string())
 }
 
+/// Write a project specification (src/main/projects.ts) below `~/.pibar/project-prompts` on the host and return the
+/// path for `--append-system-prompt`. `base` is the agent prompt file of a subagent session: it comes first, because
+/// Pi takes only one extra system prompt.
+pub fn spec_file(host: &HostCfg, key: &str, content: &str, base: Option<&str>) -> Result<String, String> {
+    let base = base.filter(|b| !b.trim().is_empty() && !b.contains('\n'));
+    let file = format!("spec-{}.md", crate::bg::hash(&format!("{key}|{}", base.unwrap_or(""))));
+    let head = base.map(|b| format!("cat {} 2>/dev/null; printf '\\n\\n'; ", sq(b))).unwrap_or_default();
+    let script = format!(
+        "mkdir -p \"$HOME/.pibar/project-prompts\" && f=\"$HOME/.pibar/project-prompts/{file}\" && {{ {head}cat; }} > \"$f\" && printf '%s\\n' \"$f\""
+    );
+    let out = hostexec::run_shell(host, &script, Some(content.as_bytes()))?;
+    Ok(out.trim().to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

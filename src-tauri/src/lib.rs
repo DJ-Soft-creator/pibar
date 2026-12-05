@@ -12,6 +12,7 @@ mod lock;
 mod models;
 mod pi;
 mod quick;
+mod screen;
 mod sessions;
 mod snapshot;
 mod subsession;
@@ -83,6 +84,20 @@ async fn delete_sessions(app: AppHandle, host_id: String, paths: Vec<String>) ->
     tauri::async_runtime::spawn_blocking(move || sessions::delete(&host, &paths)).await.map_err(|e| e.to_string())?
 }
 
+/// Copy a session into a new session of its own with a new name (src/main/sessionCopy.ts)
+#[tauri::command]
+async fn copy_session(
+    app: AppHandle,
+    host_id: String,
+    path: String,
+    name: String,
+) -> Result<sessions::CopiedSession, String> {
+    let host = config::find_host(&app, &host_id)?;
+    tauri::async_runtime::spawn_blocking(move || sessions::copy(&host, &path, &name))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// User messages (entry ids) of session files, to show where branches part (src/main/branchNav.ts)
 #[tauri::command]
 async fn session_outlines(
@@ -147,6 +162,7 @@ async fn pi_open(
     tools: Option<Vec<String>>,
     append_prompt: Option<String>,
     force: Option<bool>,
+    screen: Option<String>,
 ) -> Result<u32, String> {
     let host = config::find_host(&app, &host_id)?;
     // session lock (src-tauri/src/lock.rs): another live Pi (the webapp) holding the session refuses the start,
@@ -156,7 +172,7 @@ async fn pi_open(
         let force = force.unwrap_or(false);
         tauri::async_runtime::spawn_blocking(move || lock::claim(&h, &p, force)).await.map_err(|e| e.to_string())??;
     }
-    mgr.open(&app, &host, &cwd, session_path, tools, append_prompt)
+    mgr.open(&app, &host, &cwd, session_path, tools, append_prompt, screen.as_deref())
 }
 
 // ---------- Subagent definitions (src-tauri/src/agents.rs) ----------
@@ -171,6 +187,21 @@ async fn list_agents(app: AppHandle, host_id: String, cwd: String) -> Result<Vec
 async fn agent_prompt_file(app: AppHandle, host_id: String, path: String) -> Result<String, String> {
     let host = config::find_host(&app, &host_id)?;
     tauri::async_runtime::spawn_blocking(move || agents::prompt_file(&host, &path)).await.map_err(|e| e.to_string())?
+}
+
+/// Project specification as a prompt file on the host (src-tauri/src/agents.rs), after the agent prompt `base`
+#[tauri::command]
+async fn project_prompt_file(
+    app: AppHandle,
+    host_id: String,
+    key: String,
+    content: String,
+    base: Option<String>,
+) -> Result<String, String> {
+    let host = config::find_host(&app, &host_id)?;
+    tauri::async_runtime::spawn_blocking(move || agents::spec_file(&host, &key, &content, base.as_deref()))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -228,6 +259,7 @@ async fn bg_start(
     tools: Option<Vec<String>>,
     public_mode: Option<bool>,
     temperature: Option<f64>,
+    append_prompt: Option<String>,
 ) -> Result<u32, String> {
     let host = config::find_host(&app, &host_id)?;
     let mut args: Vec<String> = vec!["--session".into(), session.clone()];
@@ -253,6 +285,11 @@ async fn bg_start(
         args.push(t);
     }
     args.extend(pi::tool_args(tools.as_deref()));
+    // project specification / agent prompt, as in pi_open
+    if let Some(p) = append_prompt.filter(|p| !p.trim().is_empty()) {
+        args.push("--append-system-prompt".into());
+        args.push(p);
+    }
     args.push(prompt);
     let (h, sess) = (host.clone(), session.clone());
     tauri::async_runtime::spawn_blocking(move || bg::start(&h, &cwd, &sess, &args))
@@ -266,6 +303,62 @@ async fn bg_start(
 async fn temp_install(app: AppHandle, host_id: String) -> Result<(), String> {
     let host = config::find_host(&app, &host_id)?;
     tauri::async_runtime::spawn_blocking(move || temp::install(&host)).await.map_err(|e| e.to_string())?
+}
+
+// ---------- Screen sharing and control (src-tauri/src/screen.rs) ----------
+
+/// What this Mac allows PiBar (Screen Recording, Accessibility); `supported` = false off macOS
+#[tauri::command]
+fn screen_status() -> screen::Status {
+    screen::status()
+}
+
+/// Ask macOS for a permission: "capture" (Screen Recording) or "control" (Accessibility)
+#[tauri::command]
+fn screen_request_access(kind: String) {
+    screen::request_access(&kind)
+}
+
+/// Install the screen extension on a host (Pi loads it on the next start of a session)
+#[tauri::command]
+async fn screen_install(app: AppHandle, host_id: String) -> Result<(), String> {
+    let host = config::find_host(&app, &host_id)?;
+    tauri::async_runtime::spawn_blocking(move || screen::install(&host)).await.map_err(|e| e.to_string())?
+}
+
+/// Carry out a screen request the user approved and return the new screenshot
+#[tauri::command]
+async fn screen_act(
+    app: AppHandle,
+    action: screen::Action,
+    hide: bool,
+    show_after: bool,
+) -> Result<screen::Shot, String> {
+    tauri::async_runtime::spawn_blocking(move || screen::act(&app, &action, hide, show_after))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Bring PiBar back after it was hidden for screen actions
+#[tauri::command]
+fn screen_show(app: AppHandle) {
+    screen::show(&app)
+}
+
+/// Mark in the menu bar that a session may see or operate the screen
+#[tauri::command]
+fn screen_indicator(app: AppHandle, active: bool) {
+    use i18n::tr;
+    if let Some(tray) = app.tray_by_id("pibar") {
+        #[cfg(target_os = "macos")]
+        let _ = tray.set_title(if active { Some("🖥 Pi") } else { None });
+        let tip = if active {
+            tr("PiBar – Pi may see your screen", "PiBar – Pi darf deinen Bildschirm sehen")
+        } else {
+            "PiBar".into()
+        };
+        let _ = tray.set_tooltip(Some(tip));
+    }
 }
 
 /// Install the subsession extension on a host (Pi loads it on the next start of a session)
@@ -725,6 +818,7 @@ pub fn run() {
             test_host,
             list_sessions,
             delete_sessions,
+            copy_session,
             session_outlines,
             search_sessions,
             read_session_file,
@@ -732,6 +826,7 @@ pub fn run() {
             list_models,
             list_agents,
             agent_prompt_file,
+            project_prompt_file,
             pi_open,
             pi_send,
             pi_reply,
@@ -742,6 +837,12 @@ pub fn run() {
             bg_start,
             temp_install,
             subsession_install,
+            screen_status,
+            screen_request_access,
+            screen_install,
+            screen_act,
+            screen_show,
+            screen_indicator,
             bg_follow,
             bg_running,
             bg_stop,

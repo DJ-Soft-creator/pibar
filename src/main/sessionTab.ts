@@ -23,6 +23,7 @@ import type {
   PiEvent,
   PiMessage,
   PiSessionStats,
+  ImagePart,
   ToolArgs,
   Usage,
 } from "../shared/piProtocol";
@@ -45,6 +46,7 @@ import { PLAN_TOOLS, stripPlanMode, withPlanMode } from "../shared/planMode";
 import { subagentLimit } from "../shared/llmLimits";
 import { isSubagentTool, subagentFromArgs, subagentFromDetails, type SubagentCall } from "../shared/subagents";
 import { resolveChoice } from "../shared/presets";
+import type { ScreenMode } from "../shared/screenMode";
 import { clampTemp, isTemp, parseTemperatureStatus, temperatureCommand } from "../shared/temperature";
 import { speak, stopSpeaking } from "../shared/voice";
 import { icon, IconName } from "../shared/icons";
@@ -244,6 +246,11 @@ export class SessionTab {
   /** Skills, prompt templates and extension commands (for the "/" menu) */
   commands: PiCommand[] = [];
   /**
+   * May Pi see or operate the screen (src/main/screenControl.ts)? Never saved: every session starts with "off". Pi gets
+   * the screen tools only when it is started with "share" or "control".
+   */
+  screenMode: ScreenMode = "off";
+  /**
    * Context mode as Pi's mode-guard extension reports it (footer status); "" = not reported yet, usually because the
    * extension is not loaded on this host
    */
@@ -401,12 +408,31 @@ export class SessionTab {
   }
 
   /**
+   * Extra system prompt for Pi: the specification of the project the session lies in (Project.spec), after the agent
+   * prompt of a subagent session. Written to a file on the host at every start, so a changed specification applies
+   * from the next start of Pi. If the file cannot be written, Pi starts without the specification (with a toast).
+   */
+  async systemPromptFile(): Promise<string | null> {
+    const project = projectAt(state.config.projects ?? [], this.hostId, this.cwd);
+    const spec = project?.spec?.trim();
+    if (!project || !spec) return this.agentPromptFile;
+    try {
+      const content = `# Project specification: ${project.name}\n\n${spec}\n`;
+      return await api.projectPromptFile(this.hostId, project.id, content, this.agentPromptFile);
+    } catch (e) {
+      toast(`${t("Project specification")}: ${errMsg(e)}`, "err");
+      return this.agentPromptFile;
+    }
+  }
+
+  /**
    * pi_open behind the session lock: when another Pi (the webapp) holds the session, ask "read only" or "take over".
    * null = read only, the history is shown without Pi.
    */
   private async openPi(): Promise<number | null> {
+    const prompt = await this.systemPromptFile();
     const open = (force: boolean) =>
-      api.piOpen(this.hostId, this.cwd, this.sessionPath ?? undefined, this.toolset, this.agentPromptFile, force);
+      api.piOpen(this.hostId, this.cwd, this.sessionPath ?? undefined, this.toolset, prompt, force, this.screenMode);
     const force = this.forceOpen;
     this.forceOpen = false;
     try {
@@ -758,6 +784,8 @@ export class SessionTab {
         this.contextMode === "public" && this.contextAvailable(),
         // temperature also for the detached run: the flag of the pibar-temperature extension
         this.tempAvailable() ? this.temperature : null,
+        // project specification and agent prompt also for the detached run
+        await this.systemPromptFile(),
       );
       this.startRun(handle);
       this.cb.onBackground?.(this, true);
@@ -1932,9 +1960,19 @@ export class SessionTab {
     else if (typeof content === "string") text = content;
     if (text.length > MAX_RESULT)
       text = text.slice(0, MAX_RESULT) + `\n… ${t("({n} characters truncated)", { n: text.length - MAX_RESULT })}`;
+    // images of a result (e.g. the screenshots of the screen tools) are shown under the text
+    const imgs = Array.isArray(content)
+      ? content
+          .filter((c): c is ImagePart => c.type === "image" && !!c.data)
+          .map((c) => {
+            const src = `data:${c.mimeType || "image/png"};base64,${c.data}`;
+            return h("img", { class: "msg-img", src, onclick: () => window.open(src) });
+          })
+      : [];
     card.result.replaceChildren(
       h("div", { class: "sub" }, isError ? t("Error") : t("Result")),
       h("pre", {}, text || t("(empty)")),
+      ...imgs,
     );
     if (partial) return this.schedule();
     const dur = durationMs !== undefined ? ` · ${(durationMs / 1000).toFixed(1)} s` : "";

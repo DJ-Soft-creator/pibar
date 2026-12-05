@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { PiResult } from "./piProtocol";
 import type { SessionOutline } from "./branches";
 import type { SessionGroupBy, SessionSort } from "./sessionOrder";
+import type { ScreenAction, ScreenMode, ScreenShot, ScreenStatus } from "./screenMode";
 
 /** Answer of read_file_head, see src-tauri/src/files.rs */
 export interface HeadVersion {
@@ -89,6 +90,8 @@ export interface HostCfg {
   useHerdr: boolean;
   /** Colour profile of the chat on this host, "" = the default from the settings */
   colorProfile: string;
+  /** Model preset new sessions on this host start with (id from AppConfig.presets); empty = the default of the settings */
+  defaultPreset?: string;
 }
 
 /** A reminder on a saved session */
@@ -279,7 +282,7 @@ export interface Project {
   /** Folder of the project, "~/…" or absolute */
   dir: string;
   collapsed: boolean;
-  /** Fixed model preset for the sessions started here (id from AppConfig.presets); empty = the default of the settings */
+  /** Model preset new sessions here start with (id from AppConfig.presets; changeable in the dialog); empty = host, then settings */
   preset?: string;
   /**
    * Chat view its sessions start with: "natural", "semi", "technical" or "debug"; empty = as in the settings. A session that
@@ -291,6 +294,11 @@ export interface Project {
    * settings. A session switched in the header keeps its own.
    */
   contextMode?: "private" | "public";
+  /**
+   * Project specification: appended to Pi's system prompt of every session in the project (at each start of Pi,
+   * src/main/sessionTab.ts); empty = none
+   */
+  spec?: string;
   /** Last change (ms), for the webapp sync (src/shared/metaSync.ts) */
   updatedAt?: number;
 }
@@ -443,6 +451,16 @@ export interface SessionInfo {
   modified?: number;
 }
 
+/** A session copied into a new one (copy_session, src-tauri/src/sessions.rs copy) */
+export interface CopiedSession {
+  /** The new session file, in the folder of the original */
+  path: string;
+  /** Its new session id */
+  id: string;
+  /** Working folder, the same as the original's */
+  cwd: string;
+}
+
 export interface FolderListing {
   folder: string;
   root: string;
@@ -571,6 +589,12 @@ export const api = {
   /** Delete session files (only paths inside Pi's sessions folder) */
   deleteSessions: (hostId: string, paths: string[]) => invoke<number>("delete_sessions", { hostId, paths }),
   /**
+   * Copy a session into a new session of its own (whole history, new id, `name` as Pi's session name); the original
+   * stays as it is
+   */
+  copySession: (hostId: string, path: string, name: string) =>
+    invoke<CopiedSession>("copy_session", { hostId, path, name }),
+  /**
    * tools: null = Pi's default, [] = no tools, otherwise an allowlist. A session another Pi holds (the webapp, lock
    * file on the host) fails with "session-locked:…" (src/shared/sessionLock.ts) unless `force` takes it over.
    */
@@ -581,6 +605,8 @@ export const api = {
     tools?: string[] | null,
     appendPrompt?: string | null,
     force = false,
+    /** Screen mode of the session (src/main/screenControl.ts): the extension pibar-screen offers its tools only then */
+    screen: ScreenMode = "off",
   ) =>
     invoke<number>("pi_open", {
       hostId,
@@ -589,8 +615,28 @@ export const api = {
       tools: tools ?? null,
       appendPrompt: appendPrompt ?? null,
       force,
+      screen: screen === "off" ? null : screen,
     }),
+  /**
+   * Project specification as a prompt file on the host (src-tauri/src/agents.rs spec_file); `base` = agent prompt file
+   * of a subagent session, it comes first. Returns the path for --append-system-prompt.
+   */
+  projectPromptFile: (hostId: string, key: string, content: string, base?: string | null) =>
+    invoke<string>("project_prompt_file", { hostId, key, content, base: base ?? null }),
   piClose: (handle: number) => invoke<void>("pi_close", { handle }),
+  /** Screen sharing (src-tauri/src/screen.rs): macOS permissions of PiBar; supported = false off macOS */
+  screenStatus: () => invoke<ScreenStatus>("screen_status"),
+  /** Ask macOS for Screen Recording ("capture") or Accessibility ("control") */
+  screenRequestAccess: (kind: "capture" | "control") => invoke<void>("screen_request_access", { kind }),
+  /** Install the extension pibar-screen on a host (Pi loads it on the next start of a session) */
+  screenInstall: (hostId: string) => invoke<void>("screen_install", { hostId }),
+  /** Carry out an approved request: hide PiBar, act, return the new screenshot (`showAfter`: PiBar comes back) */
+  screenAct: (action: ScreenAction, hide: boolean, showAfter: boolean) =>
+    invoke<ScreenShot>("screen_act", { action, hide, showAfter }),
+  /** Bring PiBar back after it hid itself for screen actions */
+  screenShow: () => invoke<void>("screen_show"),
+  /** "🖥 Pi" in the menu bar while a session may see the screen */
+  screenIndicator: (active: boolean) => invoke<void>("screen_indicator", { active }),
   /** What a Pi process wrote to stderr (tail) */
   piStderr: (handle: number) => invoke<string>("pi_stderr", { handle }),
   /** Diagnosis report for a host (Pi, environment, model config, reachability), see src-tauri/src/diag.rs */
@@ -609,6 +655,7 @@ export const api = {
     tools?: string[] | null,
     publicMode = false,
     temperature?: number | null,
+    appendPrompt?: string | null,
   ) =>
     invoke<number>("bg_start", {
       hostId,
@@ -621,6 +668,7 @@ export const api = {
       tools: tools ?? null,
       publicMode,
       temperature: temperature ?? null,
+      appendPrompt: appendPrompt ?? null,
     }),
   /** Install the temperature extension on a host (src-tauri/src/temp.rs); Pi loads it on the next session start */
   tempInstall: (hostId: string) => invoke<void>("temp_install", { hostId }),

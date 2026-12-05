@@ -185,6 +185,9 @@ MIT-Lizenz
   Gruppe)
 - **Mehrfachauswahl** mit ⌘-Klick und ⇧-Klick: mehrere Sessions auf einmal verschieben, färben, anpinnen, schließen
   oder löschen (Leiste unten oder Rechtsklick)
+- **Kopieren** (Rechtsklick → „Session kopieren …"): eine neue Session mit dem ganzen Verlauf und eigenem Namen; Modell
+  (wie das Original oder ein Modell-Preset), Gruppe und ob die Einstellungen des Originals (Farbe, Ansicht, Modi,
+  Tools, Temperatur …) mitkommen, wählbar – das Original bleibt unverändert
 - **Löschen** (Rechtsklick, Leiste oder ⌫) nach einer Rückfrage mit Liste der Sessions; die Session-Dateien auf dem
   Host werden entfernt
 - **Erinnerungen**: in 1 Std., 3 Std., heute Abend, morgen, nächste Woche oder eigene Zeit, mit Notiz; fällige

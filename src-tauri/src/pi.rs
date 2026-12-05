@@ -98,6 +98,7 @@ pub struct PiManager {
 }
 
 impl PiManager {
+    #[allow(clippy::too_many_arguments)]
     pub fn open(
         &self,
         app: &AppHandle,
@@ -106,6 +107,7 @@ impl PiManager {
         session_path: Option<String>,
         tools: Option<Vec<String>>,
         append_prompt: Option<String>,
+        screen: Option<&str>,
     ) -> Result<u32, String> {
         let mut args = Vec::new();
         if let Some(p) = &session_path {
@@ -119,8 +121,10 @@ impl PiManager {
             args.push(p);
         }
         // the start script writes the session lock with Pi's pid (src-tauri/src/lock.rs); lib.rs::pi_open checked it
-        let pre =
+        let lock =
             session_path.as_deref().map(|p| crate::lock::write_prefix(crate::lock::owner(), p)).unwrap_or_default();
+        // screen sharing (src-tauri/src/screen.rs): the extension registers its tools only with PIBAR_SCREEN set
+        let pre = format!("{}{lock}", crate::screen::env_prefix(screen));
         let child = hostexec::spawn_pi(host, cwd, &args, &pre)?;
         self.register(app, child)
     }

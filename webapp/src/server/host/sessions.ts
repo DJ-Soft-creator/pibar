@@ -1,6 +1,7 @@
 // A host's sessions from Pi's session folder (~/.pi/agent/sessions) – port of src-tauri/src/sessions.rs (list,
-// outlines, delete, search, touches, export). Same shell scripts, same parsing, same answers as the
+// outlines, delete, copy, search, touches, export). Same shell scripts, same parsing, same answers as the
 // desktop (types SessionInfo/SessionOutline in src/shared/api.ts and src/shared/branches.ts).
+import { randomBytes, randomUUID } from "node:crypto";
 import { sq, type HostExec, type HostTarget } from "./hostexec.js";
 
 export interface SessionInfo {
@@ -138,6 +139,103 @@ export async function deleteSessions(exec: HostExec, host: HostTarget, paths: st
   if (paths.length === 0) return 0;
   await exec.runShell(host, `rm -f -- ${paths.map(sq).join(" ")}`);
   return paths.length;
+}
+
+// ---------------------------------------------------------------- copy a session into a new one (sessions.rs copy)
+
+/** Session file made by copySession: where it is, its new id and its working folder */
+export interface CopiedSession {
+  path: string;
+  id: string;
+  cwd: string;
+}
+
+export const COPY_MISSING = "__PIBAR_COPY_MISSING__";
+export const COPY_EXISTS = "__PIBAR_COPY_EXISTS__";
+export const COPY_DONE = "__PIBAR_COPY_DONE__";
+/** Keys of a session header in Pi's own order; other keys follow them */
+const HEADER_KEYS = ["type", "version", "id", "timestamp", "cwd"];
+
+/** File name Pi gives a session: its start time with ":" and "." as "-", then the id */
+export function copyFileName(timestamp: string, id: string): string {
+  return `${timestamp.replace(/[:.]/g, "-")}_${id}.jsonl`;
+}
+
+/**
+ * Header line of the copy: its own id and start time; the link of Pi's fork (parentSession) and of PiBar's
+ * subsessions (pibarParent) is dropped, so the copy is a session of its own
+ */
+export function copyHeader(header: string, id: string, timestamp: string): { line: string; cwd: string } {
+  const v = parseJson(header);
+  if (!v || v.type !== "session") throw new Error("The session file has no valid header");
+  const m: Record<string, unknown> = { ...v, id, timestamp };
+  delete m.parentSession;
+  delete m.pibarParent;
+  const ordered: Record<string, unknown> = {};
+  for (const k of HEADER_KEYS) if (k in m) ordered[k] = m[k];
+  for (const [k, val] of Object.entries(m)) if (!HEADER_KEYS.includes(k)) ordered[k] = val;
+  return { line: JSON.stringify(ordered), cwd: str(m.cwd) };
+}
+
+/** Id of the newest entry (the last line, cut), the parent of the name entry; none if the file is only a header */
+export function leafId(last: string): string | null {
+  return last.startsWith('{"type":"session",') ? null : entryId(last);
+}
+
+/** Name entry of the copy, like Pi's set_session_name writes it */
+export function copyInfoLine(name: string, entry: string, parent: string | null, timestamp: string): string {
+  return JSON.stringify({ type: "session_info", id: entry, parentId: parent, timestamp, name });
+}
+
+/** Step 1: a snapshot of the source next to the copy, then its header and its last line (cut) */
+export function copySnapshotScript(src: string, part: string): string {
+  return (
+    `src=${sq(src)}; part=${sq(part)}\n` +
+    `[ -f "$src" ] || { echo ${COPY_MISSING}; exit 0; }\n` +
+    `cp "$src" "$part" || exit 1\n` +
+    `head -n 1 "$part" | tr -d '\\n'; printf '\\n'\n` +
+    `tail -n 1 "$part" | cut -c1-400 | tr -d '\\n'; printf '\\n'\n`
+  );
+}
+
+/** Step 2: new header, the entries of the snapshot, the name entry; written to a temporary file, then moved */
+export function copyWriteScript(part: string, dst: string, header: string, info: string | null): string {
+  const infoCmd = info ? `printf '%s\\n' ${sq(info)}; ` : "";
+  return (
+    `part=${sq(part)}; dst=${sq(dst)}; tmp="$dst.tmp"\n` +
+    `[ ! -e "$dst" ] || { rm -f "$part"; echo ${COPY_EXISTS}; exit 0; }\n` +
+    `{ printf '%s\\n' ${sq(header)}; tail -n +2 "$part"; [ -z "$(tail -c 1 "$part")" ] || printf '\\n'; ${infoCmd}} ` +
+    `> "$tmp" && mv "$tmp" "$dst" || { rm -f "$tmp" "$part"; exit 1; }\n` +
+    `rm -f "$part"\n` +
+    `echo ${COPY_DONE}\n`
+  );
+}
+
+/**
+ * Copy a session file into a new session of its own in the same folder: the whole history with a new id and start
+ * time, plus a name entry with `name` (empty = keep Pi's name). The original stays untouched.
+ */
+export async function copySession(exec: HostExec, host: HostTarget, path: string, name: string): Promise<CopiedSession> {
+  if (!isSessionFile(path)) throw notSessionFile(path);
+  const timestamp = new Date().toISOString();
+  const id = randomUUID();
+  const dst = `${path.slice(0, path.lastIndexOf("/"))}/${copyFileName(timestamp, id)}`;
+  const part = `${dst}.part`;
+  const [header = "", last = ""] = (await exec.runShell(host, copySnapshotScript(path, part))).split("\n");
+  if (header.trim() === COPY_MISSING) throw new Error(`Session file not found: ${path}`);
+  let plan: { line: string; cwd: string };
+  try {
+    plan = copyHeader(header, id, timestamp);
+  } catch (e) {
+    await exec.runShell(host, `rm -f -- ${sq(part)}`).catch(() => "");
+    throw e;
+  }
+  const n = name.trim();
+  const info = n ? copyInfoLine(n, randomBytes(4).toString("hex"), leafId(last), timestamp) : null;
+  const out = (await exec.runShell(host, copyWriteScript(part, dst, plan.line, info))).trim();
+  if (out === COPY_DONE) return { path: dst, id, cwd: plan.cwd };
+  if (out === COPY_EXISTS) throw new Error(`File exists already: ${dst}`);
+  throw new Error("Copying the session failed");
 }
 
 export const OUTLINE_MARK = "__PIBAR_OUTLINE__";

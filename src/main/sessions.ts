@@ -38,6 +38,7 @@ import {
   type SessionSort,
 } from "../shared/sessionOrder";
 import { openMenu, type MenuEntry } from "./menu";
+import { presetOptions, presetPicker } from "../shared/presetPicker";
 import { configExchangeItems } from "./configExchangeMenu";
 import { COLORS } from "../shared/sessionColors";
 import { getLang, t, type Msg } from "../shared/i18n";
@@ -46,6 +47,7 @@ import { closeEditor, reloadFiles, renderFiles } from "./files";
 import { refreshBranches } from "./branchNav";
 import { applyRewind, planRewind, undoFiles, type RewindPlan } from "./rewindFiles";
 import { questionDialog, uiRequest } from "./answerDialog";
+import { isScreenRequest, screenRequest, screenSettled } from "./screenControl";
 import { answerStarted } from "./autoScroll";
 import { applyChatColors } from "./colors";
 import { broadcastActive } from "./quickBridge";
@@ -1211,16 +1213,33 @@ export async function undoBranch(tab: SessionTab) {
 // ---------- Default model for new sessions ----------
 
 /**
- * Settings → default model: apply to a new session right after its start. The session keeps it (saveChoice), so it
- * starts with the same model whenever it is opened again. `projectPreset` (a session started from a project) wins
- * over the default of the settings.
+ * Model preset a new session on this host/folder starts with: the project's preset, then the host's, then the one of
+ * the settings (presetForNewSession). "" = none (default model of the settings or Pi's default).
  */
-async function applyDefaults(tab: SessionTab, projectPreset?: string) {
+export function defaultPresetFor(hostId: string, cwd: string): string {
+  const host = state.config.hosts.find((x) => x.id === hostId);
+  return (
+    presetForNewSession(
+      state.config.presets ?? [],
+      projectOf(hostId, cwd)?.preset,
+      host?.defaultPreset,
+      state.config.ui.defaultPreset,
+    )?.id ?? ""
+  );
+}
+
+/**
+ * Apply the model of a new session right after its start. `choice` is the preset picked in the new-session dialog
+ * ("" = no preset: default model of the settings or Pi's default); undefined = derive it (defaultPresetFor). The
+ * session keeps it (saveChoice), so it starts with the same model whenever it is opened again.
+ */
+async function applyDefaults(tab: SessionTab, choice?: string) {
   const ui = state.config.ui;
-  const preset = presetForNewSession(state.config.presets ?? [], projectPreset, ui.defaultPreset);
+  const id = choice ?? defaultPresetFor(tab.hostId, tab.cwd);
+  const preset = id ? (state.config.presets ?? []).find((p) => p.id === id) : undefined;
   try {
     if (preset) await tab.setPreset(preset.id);
-    else if (ui.defaultModel || ui.defaultThinking) {
+    else if (!ui.defaultPreset && (ui.defaultModel || ui.defaultThinking)) {
       const model = splitModelKey(ui.defaultModel || "");
       if (model) await tab.setModel(model.provider, model.id);
       if (ui.defaultThinking) await tab.setThinking(ui.defaultThinking);
@@ -1238,6 +1257,8 @@ export const tabCallbacks: TabCallbacks = {
   onUiRequest: (x, req) => {
     // Pi waits for its dialogs: show the session they belong to
     if (["select", "confirm", "input", "editor"].includes(req.method) && x !== state.active) activate(x);
+    // the screen extension asks for a screenshot or an action: approval dialog instead of a text question
+    if (isScreenRequest(req)) return screenRequest(x, req);
     uiRequest(x, req, fillInput);
   },
   onHandle: (x) => {
@@ -1254,6 +1275,8 @@ export const tabCallbacks: TabCallbacks = {
   },
   onSettled: async (x) => {
     markSettled(x);
+    // screen control: PiBar comes back after hiding itself for Pi; a pending restart without the tools
+    screenSettled(x);
     // the next queued message (of this or another session) may start now (src/main/sendQueue.ts)
     sendQueueSettled(x);
     // Pi may have written files or committed: refresh the file panel of the visible session
@@ -1292,8 +1315,8 @@ export async function openSession(
   path: string | null,
   cwd: string,
   title: string,
-  /** fixed preset of a project: a new session in it starts with this model and thinking level */
-  projectPreset?: string,
+  /** preset picked in the new-session dialog ("" = none); undefined = project, host, settings (defaultPresetFor) */
+  presetChoice?: string,
 ): Promise<SessionTab> {
   const tab = new SessionTab(hostId, cwd, path, title, tabCallbacks);
   const meta = path ? state.config.sessionMeta?.[`${hostId}|${path}`] : undefined;
@@ -1317,7 +1340,7 @@ export async function openSession(
     } else {
       if (path && meta?.backgroundAt) setMeta(`${hostId}|${path}`, { backgroundAt: 0 });
       await tab.start(tabCallbacks.onHandle);
-      if (!path) await applyDefaults(tab, projectPreset);
+      if (!path) await applyDefaults(tab, presetChoice);
       else void updateBranches(tab);
     }
   } catch (e) {
@@ -1391,12 +1414,13 @@ export function defaultHostId(): string | undefined {
 
 /**
  * "New session" dialog. `opts.dir` pre-fills the folder; with `opts.locked` host and folder are fixed (a session
- * started from a project always runs in the project's folder). `opts.preset` is the fixed preset of a project (a
- * session started here uses it instead of the default model), `opts.title` replaces the dialog title.
+ * started from a project always runs in the project's folder). The model preset is chosen here: pre-selected is the
+ * one of the project (`opts.projectId`), else of the host, else of the settings (defaultPresetFor); "Remember as
+ * default" stores the choice on the project or the host. `opts.title` replaces the dialog title.
  */
 export function newSessionDialog(
   hostId?: string,
-  opts: { dir?: string; title?: string; locked?: boolean; preset?: string } = {},
+  opts: { dir?: string; title?: string; locked?: boolean; projectId?: string } = {},
 ) {
   const hosts = state.config.hosts;
   if (!hosts.length) return settingsDialog();
@@ -1440,8 +1464,6 @@ export function newSessionDialog(
     inDir.disabled = true;
     selHost.disabled = true;
   }
-  // fixed preset of the project the session starts in: shown, because it is not chosen here (see projects.ts)
-  const fixedPreset = (state.config.presets ?? []).find((p) => p.id === opts.preset);
   const hostOf = () => hosts.find((x) => x.id === selHost.value);
   // "remember as default": the folder is pre-filled for the next new session on this host (also in the quick bar)
   const remember = h("input", { type: "checkbox", style: "width:auto" }) as HTMLInputElement;
@@ -1462,6 +1484,67 @@ export function newSessionDialog(
   inDir.addEventListener("input", syncRemember);
   inDir.addEventListener("change", syncRemember);
   setDefault();
+
+  // Model preset: pre-selected from project → host → settings, follows host and folder until one is clicked
+  const modelPresets = state.config.presets ?? [];
+  const project = opts.projectId ? projects().find((x) => x.id === opts.projectId) : undefined;
+  const suggested = () => defaultPresetFor(selHost.value, inDir.value.trim() || "~");
+  let presetPick = suggested();
+  let presetTouched = false;
+  const rememberPreset = h("input", { type: "checkbox", style: "width:auto" }) as HTMLInputElement;
+  const rememberPresetLabel = h("span", {});
+  const presetChoice = presetPicker(
+    () => {
+      const ui = state.config.ui;
+      return [
+        {
+          id: "",
+          name: t("Default model"),
+          sub: ui.defaultPreset ? t("Model of the host") : ui.defaultModel || t("Model of the host"),
+        },
+        ...presetOptions(modelPresets),
+      ];
+    },
+    () => presetPick,
+    (id) => {
+      presetPick = id;
+      presetTouched = true;
+      renderPresetPick();
+    },
+  );
+  const presetGrid = presetChoice.el;
+  const renderPresetPick = () => {
+    presetChoice.render();
+    // "remember": project's preset when started from a project, else the host's
+    const current = project ? (project.preset ?? "") : (hostOf()?.defaultPreset ?? "");
+    const same = presetPick === current;
+    rememberPreset.disabled = same;
+    if (same) rememberPreset.checked = false;
+    rememberPresetLabel.textContent = ` ${
+      project
+        ? t("Remember as default preset for project {project}", { project: project.name })
+        : t("Remember as default preset for {host}", { host: hostOf()?.name ?? "" })
+    }`;
+  };
+  const followSuggestion = () => {
+    if (!presetTouched) presetPick = suggested();
+    renderPresetPick();
+  };
+  selHost.addEventListener("change", followSuggestion);
+  inDir.addEventListener("change", followSuggestion);
+  renderPresetPick();
+  /** Store the picked preset on the project or host if "remember" is ticked */
+  const savePresetDefault = () => {
+    if (!rememberPreset.checked || rememberPreset.disabled) return;
+    if (project) {
+      project.preset = presetPick;
+      project.updatedAt = Date.now();
+    } else {
+      const host = hostOf();
+      if (host) host.defaultPreset = presetPick;
+    }
+    saveConfig();
+  };
   // the session can go into a group right away, without waiting for the first message
   const groupSel = h(
     "select",
@@ -1481,28 +1564,27 @@ export function newSessionDialog(
     const host = hostOf();
     if (!host) return;
     const name = p.name.trim();
-    const tab = await openSession(host.id, null, p.dir.trim() || "~", name || t("New session"), opts.preset);
+    savePresetDefault();
+    const tab = await openSession(host.id, null, p.dir.trim() || "~", name || t("New session"), presetPick);
     if (name && tab.alive) await nameNewSession(tab, name);
   };
-  const presets = [...(state.config.ui.sessionPresets ?? [])];
-  while (presets.length < 4) presets.push({ name: "", dir: "" });
-  const quickStart = h(
-    "div",
-    { class: "quick-start" },
-    ...presets.slice(0, 4).map((p, i) => {
-      const set = !!p.dir.trim();
-      const chip = h(
-        "button",
-        {
-          class: set ? "qs-chip" : "qs-chip empty",
-          title: set ? t("Start in {dir}", { dir: p.dir.trim() }) : t("Not set — define it in Settings"),
-        },
-        set ? p.name.trim() || t("Preset {n}", { n: i + 1 }) : `${t("Preset {n}", { n: i + 1 })} +`,
-      );
-      chip.addEventListener("click", () => (set ? startPreset(p) : settingsDialog()));
-      return chip;
-    }),
-  );
+  // folder quick starts (Settings → Quick start): only the ones that are set; the picked model preset applies too
+  const folderStarts = (state.config.ui.sessionPresets ?? []).slice(0, 4).filter((p) => p.dir.trim());
+  const quickStart = folderStarts.length
+    ? h(
+        "div",
+        { class: "quick-start" },
+        ...folderStarts.map((p, i) => {
+          const chip = h(
+            "button",
+            { class: "qs-chip", title: t("Start in {dir}", { dir: p.dir.trim() }) },
+            p.name.trim() || t("Quick start {n}", { n: i + 1 }),
+          );
+          chip.addEventListener("click", () => startPreset(p));
+          return chip;
+        }),
+      )
+    : null;
   const go = async () => {
     if (started) return; // Enter in a field and ⌘Enter in the dialog must not start two sessions
     started = true;
@@ -1513,8 +1595,9 @@ export function newSessionDialog(
       host.defaultDir = dir;
       saveConfig();
     }
+    savePresetDefault();
     const name = newSessionName(naming, inName.value);
-    const tab = await openSession(selHost.value, null, inDir.value.trim() || "~", name, opts.preset);
+    const tab = await openSession(selHost.value, null, inDir.value.trim() || "~", name, presetPick);
     applyGroup(tab);
     if (tab.alive) await nameNewSession(tab, name);
   };
@@ -1531,12 +1614,18 @@ export function newSessionDialog(
     h(
       "div",
       {},
-      ...(locked ? [] : [quickStart]),
+      h("div", { class: "row" }, h("label", {}, t("Model preset")), presetGrid),
+      h(
+        "div",
+        { class: "row" },
+        h("label", {}, ""),
+        h("label", { class: "check" }, rememberPreset, rememberPresetLabel),
+      ),
+      locked || !quickStart ? null : h("div", { class: "row" }, h("label", {}, t("Quick start")), quickStart),
       h("div", { class: "row" }, h("label", {}, t("Name")), namingSwitch),
       h("div", { class: "row" }, h("label", {}, ""), inName),
       h("div", { class: "row" }, h("label", {}, t("Host")), selHost),
       h("div", { class: "row" }, h("label", {}, t("Group")), groupSel),
-      fixedPreset ? h("div", { class: "row" }, h("label", {}, t("Preset")), h("span", {}, fixedPreset.name)) : null,
       h(
         "div",
         { class: "row" },
@@ -1550,7 +1639,7 @@ export function newSessionDialog(
         "p",
         { class: "hint" },
         locked
-          ? t("The session starts in the folder of the project, with the preset fixed there.")
+          ? t("The session starts in the folder of the project.")
           : t("Pi starts in this folder. You can add more folders on the right afterwards."),
       ),
       locked ? null : h("p", { class: "hint" }, t("⌘Enter starts · ⌥↓ in the folder field: choose folder")),

@@ -1,9 +1,15 @@
-// Sessions (port of sessions.rs): parsing with the Rust test cases, listing/outlines/delete on the fake host.
+// Sessions (port of sessions.rs): parsing with the Rust test cases, listing/outlines/delete/copy on the fake host.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname } from "node:path";
 import {
+  copyFileName,
+  copyHeader,
+  copyInfoLine,
+  copySession,
   deleteSessions,
+  leafId,
   firstText,
   isSessionFile,
   listSessions,
@@ -145,4 +151,58 @@ test("sessionOutlines and deleteSessions on the fake host; paths outside session
   assert.equal(await deleteSessions(f.exec, f.host, []), 0);
   assert.equal(await deleteSessions(f.exec, f.host, [a]), 1);
   assert.equal(existsSync(a), false);
+});
+
+test("copyHeader, leafId, copyInfoLine, copyFileName (sessions.rs: copy_header_is_a_session_of_its_own, …)", () => {
+  const header =
+    '{"type":"session","version":3,"id":"old","timestamp":"t0","cwd":"/w","parentSession":"/s/a.jsonl","pibarParent":"p","pibarAgent":"scout"}';
+  assert.deepEqual(copyHeader(header, "new", "t1"), {
+    line: '{"type":"session","version":3,"id":"new","timestamp":"t1","cwd":"/w","pibarAgent":"scout"}',
+    cwd: "/w",
+  });
+  assert.throws(() => copyHeader('{"type":"message","id":"m"}', "new", "t1"), /no valid header/);
+  assert.throws(() => copyHeader("not json", "new", "t1"), /no valid header/);
+  assert.equal(leafId('{"type":"message","id":"a1","parentId":"u1","message":{'), "a1");
+  assert.equal(leafId('{"type":"session","version":3,"id":"s"}'), null);
+  assert.equal(
+    copyInfoLine('Name "2"', "e1", "a1", "t1"),
+    '{"type":"session_info","id":"e1","parentId":"a1","timestamp":"t1","name":"Name \\"2\\""}',
+  );
+  assert.equal(copyFileName("2024-12-05T20:22:01.123Z", "abc"), "2024-12-05T20-22-01-123Z_abc.jsonl");
+});
+
+test("copySession on the fake host: whole history, own id and name, the original untouched", async (t) => {
+  const f = fakeHost(t);
+  const src = f.writeSession("--w--", "2026-11-01_a.jsonl", [
+    { type: "session", version: 3, id: "a", timestamp: "t0", cwd: "/w", parentSession: "/s/x.jsonl" },
+    userMsg("u1", "Eins"),
+    { type: "message", id: "a1", parentId: "u1", message: { role: "assistant", content: [{ type: "text", text: "Antwort" }] } },
+  ]);
+  const before = readFileSync(src, "utf8");
+  const copy = await copySession(f.exec, f.host, src, "Kopie");
+  assert.equal(readFileSync(src, "utf8"), before);
+  assert.equal(copy.cwd, "/w");
+  assert.equal(dirname(copy.path), dirname(src));
+  assert.ok(copy.path.endsWith(`_${copy.id}.jsonl`));
+  const lines = readFileSync(copy.path, "utf8")
+    .trimEnd()
+    .split("\n")
+    .map((l) => JSON.parse(l) as Record<string, unknown>);
+  assert.equal(lines.length, 4);
+  assert.deepEqual(Object.keys(lines[0] ?? {}), ["type", "version", "id", "timestamp", "cwd"]);
+  assert.equal(lines[0]?.id, copy.id);
+  assert.deepEqual(lines.slice(1, 3), before.trimEnd().split("\n").slice(1).map((l) => JSON.parse(l)));
+  assert.equal(lines[3]?.type, "session_info");
+  assert.equal(lines[3]?.parentId, "a1");
+  assert.equal(lines[3]?.name, "Kopie");
+  const listed = (await listSessions(f.exec, f.host)).find((s) => s.path === copy.path);
+  assert.equal(listed?.name, "Kopie");
+  assert.equal(listed?.parent, null);
+  assert.deepEqual(
+    readdirSync(dirname(src)).filter((n) => !n.endsWith(".jsonl")),
+    [],
+    "no snapshot or temporary file stays behind",
+  );
+  await assert.rejects(copySession(f.exec, f.host, `${f.home}/.bashrc`, "x"), /Not a Pi session file/);
+  await assert.rejects(copySession(f.exec, f.host, src.replace("_a.jsonl", "_gone.jsonl"), "x"), /not found/);
 });

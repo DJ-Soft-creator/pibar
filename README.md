@@ -171,6 +171,9 @@ License
 - **Drag & drop** sessions onto a group, or onto the zones under the list (pin, no group, new group)
 - **Multi-select** with ⌘-click and ⇧-click: move, colour, pin, close or delete several sessions at once (bar at the
   bottom or right click)
+- **Copy** a session (right click → "Copy session …"): a new session with the whole history and a name of its own;
+  pick the model (like the original or a model preset), the group and whether the original's settings (colour, view,
+  modes, tools, temperature …) go along – the original stays as it is
 - **Delete** sessions (right click, bar or ⌫) after a confirmation listing them; the session files on the host are
   removed
 - **Reminders**: in 1 h, 3 h, this evening, tomorrow, next week or a custom time, with a note; due reminders show at
