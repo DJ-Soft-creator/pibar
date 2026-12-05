@@ -16,6 +16,8 @@ pub struct AgentInfo {
     pub tools: Option<Vec<String>>,
     /// Model ("provider/id" or a bare id), empty = the parent session's model
     pub model: String,
+    /// Thinking level ("off" … "max"), empty = Pi's default for the model
+    pub thinking: String,
     /// "user" (~/.pi/agent/agents) or "project" (.pi/agents)
     pub source: String,
     /// Path of the definition on the host
@@ -104,6 +106,7 @@ pub fn parse_agent(content: &str, source: &str, path: &str) -> Option<AgentInfo>
     let mut description = String::new();
     let mut tools: Option<Vec<String>> = None;
     let mut model = String::new();
+    let mut thinking = String::new();
     for line in fm.lines() {
         let Some((key, value)) = line.split_once(':') else { continue };
         let value = frontmatter_value(value);
@@ -111,6 +114,7 @@ pub fn parse_agent(content: &str, source: &str, path: &str) -> Option<AgentInfo>
             "name" => name = value,
             "description" => description = value,
             "model" => model = value,
+            "thinking" => thinking = value,
             "tools" => {
                 let list: Vec<String> = value
                     .trim_start_matches('[')
@@ -129,7 +133,7 @@ pub fn parse_agent(content: &str, source: &str, path: &str) -> Option<AgentInfo>
     if name.is_empty() || description.is_empty() {
         return None;
     }
-    Some(AgentInfo { name, description, tools, model, source: source.to_string(), path: path.to_string() })
+    Some(AgentInfo { name, description, tools, model, thinking, source: source.to_string(), path: path.to_string() })
 }
 
 /// Split a Markdown file into its frontmatter (between the first two "---" lines) and its body

@@ -5,10 +5,11 @@
 import { api, type AgentInfo, type RewindChange, type SessionInfo } from "@shared/api";
 import { branchesAt, branchFamily } from "@shared/branches";
 import { copyText, errMsg, h, openModal, toast } from "@shared/dom";
-import { splitScreenText, stripAnswerStyle } from "@shared/format";
+import { splitScreenText, stripAnswerStyle, thinkingLabel } from "@shared/format";
 import { t } from "@shared/i18n";
 import { stripPlanMode } from "@shared/planMode";
-import { resolveAgentModel } from "@shared/subagents";
+import { resolveAgentModel, resolveAgentThinking } from "@shared/subagents";
+import { levelsFor } from "@shared/thinkingLevels";
 import { openChat, state, type ChatTarget } from "../state";
 import { button } from "../ui";
 import type { ChatView } from "./chat";
@@ -281,15 +282,33 @@ export function subagentDialog(v: ChatView) {
         }
         modelSel.replaceChildren(...opts);
         modelSel.value = a?.model ? "agent" : "session";
+        fillThinking();
+      };
+      // thinking level: the agent's, the parent's, the model's default or one the chosen model supports
+      const thinkSel = h("select", {});
+      const fillThinking = () => {
+        const a = agents.find((x) => x.name === sel.value);
+        const prev = thinkSel.value;
+        const m = resolveAgentModel(modelSel.value, a?.model ?? "", s.model ?? s.savedModel(), s.models);
+        const levels = levelsFor(m ? `${m.provider}/${m.id}` : null, { hostId: v.target.hostId });
+        const opts: HTMLElement[] = [];
+        if (a?.thinking) opts.push(h("option", { value: "agent" }, `${t("Thinking of the agent")}: ${thinkingLabel(a.thinking)}`));
+        if (s.thinkingLevel) opts.push(h("option", { value: "session" }, `${t("Same as this session")}: ${thinkingLabel(s.thinkingLevel)}`));
+        opts.push(h("option", { value: "default" }, t("Default of the model")));
+        for (const l of levels) opts.push(h("option", { value: l }, thinkingLabel(l)));
+        thinkSel.replaceChildren(...opts);
+        const keep = prev && [...thinkSel.options].some((o) => o.value === prev);
+        thinkSel.value = keep ? prev : a?.thinking ? "agent" : s.thinkingLevel ? "session" : "default";
       };
       sel.addEventListener("change", fill);
+      modelSel.addEventListener("change", fillThinking);
       fill();
       const start = () => {
         const a = agents.find((x) => x.name === sel.value);
         const text = task.value.trim();
         if (!a || !text) return;
         close();
-        void openAgentSession(v, a, text, modelSel.value).catch((e: unknown) => toast(errMsg(e), "err"));
+        void openAgentSession(v, a, text, modelSel.value, thinkSel.value).catch((e: unknown) => toast(errMsg(e), "err"));
       };
       const close = openModal(
         t("New subagent"),
@@ -299,6 +318,7 @@ export function subagentDialog(v: ChatView) {
           h("label", { class: "field" }, h("span", { class: "field-label" }, t("Agent")), sel),
           desc,
           h("label", { class: "field" }, h("span", { class: "field-label" }, t("Model")), modelSel),
+          h("label", { class: "field" }, h("span", { class: "field-label" }, t("Thinking")), thinkSel),
           task,
           h(
             "p",
@@ -314,13 +334,14 @@ export function subagentDialog(v: ChatView) {
     .catch((e: unknown) => toast(errMsg(e), "err"));
 }
 
-async function openAgentSession(v: ChatView, agent: AgentInfo, task: string, choice: string) {
+async function openAgentSession(v: ChatView, agent: AgentInfo, task: string, choice: string, thinkingChoice: string) {
   const s = v.session;
   const prompt = await api.agentPromptFile(v.target.hostId, agent.path);
   const m = resolveAgentModel(choice, agent.model, s.model ?? s.savedModel(), s.models);
   const target: ChatTarget = { hostId: v.target.hostId, hostName: v.target.hostName, path: null, cwd: v.target.cwd, title: agent.name };
   setStartOptions(target, {
     model: m ? `${m.provider}/${m.id}` : undefined,
+    thinking: resolveAgentThinking(thinkingChoice, agent.thinking, s.thinkingLevel) || undefined,
     tools: agent.tools ?? null,
     appendPrompt: prompt,
     task,

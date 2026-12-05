@@ -5,6 +5,7 @@
 // Behaviour follows SessionTab in src/main/sessionTab.ts (applyChoice, adoptChoice, sendToBackground …).
 import { api, type ChatMode, type ModelInfo, type PiCommand, type PiModel, type Project, type SessionMeta } from "@shared/api";
 import { isChatMode } from "@shared/chatViews";
+import { rememberLevels } from "@shared/thinkingLevels";
 import {
   CONTEXT_SECTIONS,
   contextModeCommand,
@@ -258,6 +259,7 @@ export class ChatSession {
     }
     try {
       this.levels = (await this.pi({ type: "get_available_thinking_levels" })).levels ?? [];
+      if (this.model) rememberLevels(this.target.hostId, `${this.model.provider}/${this.model.id}`, this.levels);
     } catch {
       this.levels = [];
     }
@@ -334,8 +336,12 @@ export class ChatSession {
 
   setThinking(level: string) {
     return this.settle(async () => {
-      if (!this.detached && this.handle) await this.pi({ type: "set_thinking_level", level });
       this.thinkingLevel = level;
+      if (!this.detached && this.handle) {
+        await this.pi({ type: "set_thinking_level", level });
+        // Pi clamps a level the model does not support: show and keep the one it really uses
+        this.thinkingLevel = (await this.pi({ type: "get_state" })).thinkingLevel || level;
+      }
       await this.saveChoice();
       this.cb.changed();
     });
@@ -775,7 +781,7 @@ export class ChatSession {
     }
     if (thinking && this.thinkingLevel !== thinking) {
       await this.pi({ type: "set_thinking_level", level: thinking }).catch(() => {});
-      this.thinkingLevel = thinking;
+      this.thinkingLevel = (await this.pi({ type: "get_state" }).catch(() => null))?.thinkingLevel || thinking;
     }
     return result;
   }

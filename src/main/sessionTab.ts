@@ -1,4 +1,5 @@
 // One open session: a Pi process (via the Rust core) plus the chat rendering of its events
+import { rememberLevels } from "../shared/thinkingLevels";
 import { api, ChatMode, PiCommand, PiModel } from "../shared/api";
 import { isChatMode } from "../shared/chatViews";
 import {
@@ -483,7 +484,7 @@ export class SessionTab {
     if (thinking && this.thinkingLevel !== thinking) {
       try {
         await api.pi(this.handle, { type: "set_thinking_level", level: thinking });
-        this.thinkingLevel = thinking;
+        this.thinkingLevel = (await api.pi(this.handle, { type: "get_state" })).thinkingLevel || thinking;
       } catch {
         /* the model may not support this level */
       }
@@ -553,6 +554,7 @@ export class SessionTab {
     try {
       const l = await api.pi(this.handle, { type: "get_available_thinking_levels" });
       this.levels = l.levels ?? [];
+      if (this.model) rememberLevels(this.hostId, `${this.model.provider}/${this.model.id}`, this.levels);
     } catch {
       this.levels = [];
     }
@@ -839,7 +841,8 @@ export class SessionTab {
   setThinking(level: string) {
     return this.settle(async () => {
       await api.pi(this.handle, { type: "set_thinking_level", level });
-      this.thinkingLevel = level;
+      // Pi clamps a level the model does not support: show and keep the one it really uses
+      this.thinkingLevel = (await api.pi(this.handle, { type: "get_state" })).thinkingLevel || level;
       this.saveChoice();
       this.cb.onStateChange(this);
     });

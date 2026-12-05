@@ -5,7 +5,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api, AppConfig, SessionInfo, QuickTarget, QuickSubmit, ModelInfo, ModelPreset, Theme } from "../shared/api";
-import { cleanTitle, shortModel, shortPath, thinkingLabel, THINKING_LEVELS } from "../shared/format";
+import { cleanTitle, shortModel, shortPath, thinkingLabel } from "../shared/format";
+import { levelsFor } from "../shared/thinkingLevels";
 import { setLang, t, translateDom } from "../shared/i18n";
 import { applyTheme } from "../shared/theme";
 import { isRecording, showVoiceButtons, wireVoice } from "../shared/voice";
@@ -204,7 +205,7 @@ function selectedModel(): ModelInfo | null {
 function renderEffort() {
   const prev = keepSession() ? "" : touched ? effortSel.value : store(LAST_EFFORT) || "";
   const m = selectedModel();
-  const levels: string[] = m && !m.thinking ? ["off"] : [...THINKING_LEVELS];
+  const levels = levelsFor(m ? `${m.provider}/${m.id}` : null, { hostId: targetHostId(), thinking: m?.thinking });
   const o0 = document.createElement("option");
   o0.value = "";
   o0.textContent = existingTarget() ? t("Thinking: as in the session") : t("Thinking: default");

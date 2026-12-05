@@ -88,6 +88,18 @@ export function resolveAgentModel(
 }
 
 /**
+ * Thinking level a subagent session runs with: the explicit level of the dialog, "session" = the parent's level,
+ * "default" = Pi's default for the model ("" – nothing is set), "agent"/"" = the agent's `thinking:` with the parent's
+ * level as fallback. Pi clamps a level the model does not support.
+ */
+export function resolveAgentThinking(choice: string, agentThinking: string, parentThinking: string): string {
+  if (choice === "default") return "";
+  if (choice === "session") return parentThinking;
+  if (choice === "agent" || choice === "") return agentThinking || parentThinking;
+  return choice;
+}
+
+/**
  * Does a new subagent have to wait its turn? `limit` is how many may run at once (subagentLimit in llmLimits.ts); the
  * old modes still work: "sequential" (also unset) = one at a time, "parallel" = never waits. Only PiBar's own child
  * sessions are gated.

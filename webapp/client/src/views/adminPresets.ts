@@ -4,7 +4,8 @@
 // Quick actions of kind "shell" (desktop: a script in a terminal tab) cannot run in the webapp: they are kept but
 // shown as not usable here.
 import { api, type ModelPreset, type QuickAction } from "@shared/api";
-import { THINKING_LEVELS, thinkingLabel } from "@shared/format";
+import { thinkingLabel } from "@shared/format";
+import { levelsFor } from "@shared/thinkingLevels";
 import { h } from "@shared/dom";
 import { t } from "@shared/i18n";
 import { cleanPresets, movePreset } from "@shared/presets";
@@ -64,12 +65,13 @@ export function renderPresets(root: HTMLElement, settings: AdminSettings, save: 
     s.value = "";
     s.hidden = models.length === 0;
   };
-  const modelPicker = (p: ModelPreset, input: HTMLInputElement) => {
+  const modelPicker = (input: HTMLInputElement) => {
     const s = h("select", { class: "cfg-model-pick", "aria-label": t("Models of the hosts") });
     fill(s);
     s.addEventListener("change", () => {
       if (!s.value) return;
-      p.model = input.value = s.value;
+      input.value = s.value;
+      input.dispatchEvent(new Event("input")); // p.model and the thinking levels follow
       s.value = "";
     });
     return s;
@@ -78,16 +80,24 @@ export function renderPresets(root: HTMLElement, settings: AdminSettings, save: 
   const render = (focus?: number) => {
     list.replaceChildren(
       ...draft.map((p, idx) => {
-        const model = textInput(p.model, (v) => (p.model = v), { placeholder: t("Model: keep") });
+        // only the levels the preset's model supports (a saved level outside them stays visible)
+        const levelOpts = (): [string, string][] => {
+          const levels = levelsFor(p.model.trim());
+          if (p.thinking && !levels.includes(p.thinking)) levels.push(p.thinking);
+          return [["", t("Thinking: keep")], ...levels.map((l): [string, string] => [l, thinkingLabel(l)])];
+        };
+        const thinking = selectInput(p.thinking, levelOpts(), (v) => (p.thinking = v));
+        const fillLevels = () => {
+          thinking.replaceChildren(...selectInput(p.thinking, levelOpts(), () => {}).children);
+          thinking.value = p.thinking;
+        };
+        const model = textInput(p.model, (v) => ((p.model = v), fillLevels()), { placeholder: t("Model: keep") });
         return h(
           "section",
           { class: "card cfg-row", "data-idx": String(idx) },
           field(t("Name"), textInput(p.name, (v) => (p.name = v), { placeholder: t("e.g. Fast"), autocapitalize: "sentences" })),
-          field(t("Model"), h("div", { class: "stack" }, model, modelPicker(p, model)), t("<provider>/<model id>, empty = keep the session's model")),
-          field(
-            t("Thinking"),
-            selectInput(p.thinking, [["", t("Thinking: keep")], ...THINKING_LEVELS.map((l): [string, string] => [l, thinkingLabel(l)])], (v) => (p.thinking = v)),
-          ),
+          field(t("Model"), h("div", { class: "stack" }, model, modelPicker(model)), t("<provider>/<model id>, empty = keep the session's model")),
+          field(t("Thinking"), thinking),
           rowActions(draft, idx, render),
         );
       }),

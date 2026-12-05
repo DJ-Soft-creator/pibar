@@ -3,7 +3,8 @@ import { getVersion } from "@tauri-apps/api/app";
 import { emit } from "@tauri-apps/api/event";
 import { api, ChatMode, DoubleTapStatus, HostCfg, ModelPreset, SessionPreset, Theme } from "../shared/api";
 import { h, errMsg, openModal, toast, type KeysWith } from "../shared/dom";
-import { thinkingLabel, THINKING_LEVELS } from "../shared/format";
+import { thinkingLabel } from "../shared/format";
+import { levelsFor } from "../shared/thinkingLevels";
 import { LANGUAGES, t, type Msg } from "../shared/i18n";
 import { scaleLabel } from "../shared/textScale";
 import { playNotifySound, soundFileProblem, soundMode, soundVolume, type NotifySound } from "../shared/notifySound";
@@ -89,13 +90,18 @@ function presetEditor(): { el: HTMLElement; get: () => ModelPreset[] } {
           placeholder: t("Model: keep"),
           list: "preset-models",
         }) as HTMLInputElement;
-        model.addEventListener("input", () => (p.model = model.value));
-        const thinking = h(
-          "select",
-          {},
-          h("option", { value: "", selected: !p.thinking }, t("Thinking: keep")),
-          ...THINKING_LEVELS.map((l) => h("option", { value: l, selected: l === p.thinking }, thinkingLabel(l))),
-        ) as HTMLSelectElement;
+        const thinking = h("select", {}) as HTMLSelectElement;
+        // only the levels the preset's model supports (a saved level outside them stays visible)
+        const fillLevels = () => {
+          const levels = levelsFor(p.model.trim());
+          if (p.thinking && !levels.includes(p.thinking)) levels.push(p.thinking);
+          thinking.replaceChildren(
+            h("option", { value: "", selected: !p.thinking }, t("Thinking: keep")),
+            ...levels.map((l) => h("option", { value: l, selected: l === p.thinking }, thinkingLabel(l))),
+          );
+        };
+        fillLevels();
+        model.addEventListener("input", () => ((p.model = model.value), fillLevels()));
         thinking.addEventListener("change", () => (p.thinking = thinking.value));
         const remove = h("button", { class: "ghost", title: t("Remove") }, "×");
         remove.addEventListener("click", () => (draft.splice(idx, 1), render()));

@@ -1,6 +1,13 @@
 // Tests for the subagent parsing and model resolution (shared/subagents.ts)
 import { describe, expect, it } from "vitest";
-import { resolveAgentModel, subagentFromArgs, subagentFromDetails, subagentWaits, subagentWorking } from "./subagents";
+import {
+  resolveAgentModel,
+  resolveAgentThinking,
+  subagentFromArgs,
+  subagentFromDetails,
+  subagentWaits,
+  subagentWorking,
+} from "./subagents";
 
 describe("subagentFromArgs", () => {
   it("reads a single task", () => {
@@ -130,5 +137,18 @@ describe("subagentWaits", () => {
     expect(subagentWaits(1, 1)).toBe(true);
     expect(subagentWaits(3, 2)).toBe(false);
     expect(subagentWaits(3, 3)).toBe(true);
+  });
+});
+
+describe("resolveAgentThinking", () => {
+  it("follows the dialog's choice", () => {
+    expect(resolveAgentThinking("default", "high", "low")).toBe("");
+    expect(resolveAgentThinking("session", "high", "low")).toBe("low");
+    expect(resolveAgentThinking("xhigh", "high", "low")).toBe("xhigh");
+  });
+  it("agent level with the parent's as fallback", () => {
+    expect(resolveAgentThinking("agent", "high", "low")).toBe("high");
+    expect(resolveAgentThinking("", "", "low")).toBe("low");
+    expect(resolveAgentThinking("", "", "")).toBe("");
   });
 });

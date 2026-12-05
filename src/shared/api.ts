@@ -480,6 +480,8 @@ export interface AgentInfo {
   tools: string[] | null;
   /** "provider/id" or a bare model id, "" = the parent session's model (resolveAgentModel in shared/subagents.ts) */
   model: string;
+  /** Thinking level ("off" … "max") from the frontmatter, "" = none given */
+  thinking: string;
   /** "user" (~/.pi/agent/agents) or "project" (.pi/agents) */
   source: string;
   /** Path of the definition on the host */

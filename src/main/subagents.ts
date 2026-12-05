@@ -1,11 +1,19 @@
 // Subagents in the left column, indented under their session (collapsible): runs of Pi's subagent extension
 // (tool events, shared/subagents.ts) and child sessions PiBar starts itself with an agent definition
 // ("New subagent …" in the session menu, agents read by src-tauri/src/agents.rs).
+import { thinkingLabel } from "../shared/format";
 import { api, type AgentInfo } from "../shared/api";
 import { h, errMsg, openModal, toast } from "../shared/dom";
 import { t } from "../shared/i18n";
 import { subagentLimit } from "../shared/llmLimits";
-import { subagentWorking, resolveAgentModel, subagentWaits, type SubagentRun } from "../shared/subagents";
+import {
+  subagentWorking,
+  resolveAgentModel,
+  resolveAgentThinking,
+  subagentWaits,
+  type SubagentRun,
+} from "../shared/subagents";
+import { levelsFor } from "../shared/thinkingLevels";
 import { isWorking } from "./activity";
 import { metaOf, refKey, setMeta } from "./sessionGroups";
 import { activate, tabCallbacks, type ListRow } from "./sessions";
@@ -157,10 +165,16 @@ export function subagentClosed(tab: SessionTab): void {
 }
 
 /** Start a subagent now, or queue it when its session already runs as many as it may at once. */
-export function requestSubagent(parent: SessionTab, agent: AgentInfo, task: string, modelChoice = ""): void {
+export function requestSubagent(
+  parent: SessionTab,
+  agent: AgentInfo,
+  task: string,
+  modelChoice = "",
+  thinkingChoice = "",
+): void {
   prune();
   const run = () => {
-    openAgentSession(parent, agent, task, modelChoice).catch((e) => toast(errMsg(e), "err"));
+    openAgentSession(parent, agent, task, modelChoice, thinkingChoice).catch((e) => toast(errMsg(e), "err"));
   };
   if (!subagentWaits(parallelOf(parent), activeOf(parent))) {
     run();
@@ -174,6 +188,7 @@ export function requestSubagent(parent: SessionTab, agent: AgentInfo, task: stri
  * Start a subagent as a session of its own: the agent's tools and system prompt, indented under its parent.
  * The model is the dialog's choice (`modelChoice`): "session" = the parent's, "agent"/"" = the agent's with the
  * parent's as fallback, otherwise "provider/id" – never Pi's default (resolveAgentModel in shared/subagents.ts).
+ * The thinking level likewise (`thinkingChoice`, resolveAgentThinking).
  * The tab takes a concurrency slot (active) until its first task settles; requestSubagent queues it beforehand.
  */
 export async function openAgentSession(
@@ -181,6 +196,7 @@ export async function openAgentSession(
   agent: AgentInfo,
   task: string,
   modelChoice = "",
+  thinkingChoice = "",
 ): Promise<void> {
   const cb: TabCallbacks = {
     ...tabCallbacks,
@@ -212,6 +228,9 @@ export async function openAgentSession(
     const m = resolveAgentModel(modelChoice, agent.model, parentModel, tab.models);
     if (m && (tab.model?.provider !== m.provider || tab.model?.id !== m.id))
       await tab.setModel(m.provider, m.id).catch((e) => toast(`${t("Model")}: ${errMsg(e)}`, "err"));
+    const level = resolveAgentThinking(thinkingChoice, agent.thinking, parent.thinkingLevel);
+    if (level && tab.thinkingLevel !== level)
+      await tab.setThinking(level).catch((e) => toast(`${t("Thinking")}: ${errMsg(e)}`, "err"));
     await tab.send(task);
   } catch (e) {
     if (active.delete(tab)) pump();
@@ -255,15 +274,37 @@ export function subagentDialog(parent: SessionTab): void {
         modelSel.replaceChildren(...opts);
         const keep = prev && [...modelSel.options].some((o) => o.value === prev);
         modelSel.value = keep ? prev : a?.model ? "agent" : "session";
+        fillThinking();
+      };
+      // thinking level: the agent's, the parent's, the model's default or one the chosen model supports
+      const thinkSel = h("select", {}) as HTMLSelectElement;
+      const fillThinking = () => {
+        const a = agents.find((x) => x.name === sel.value);
+        const prev = thinkSel.value;
+        const m = resolveAgentModel(modelSel.value, a?.model ?? "", parent.model, parent.models);
+        const levels = levelsFor(m ? `${m.provider}/${m.id}` : null, { hostId: parent.hostId });
+        const opts: HTMLElement[] = [];
+        if (a?.thinking)
+          opts.push(h("option", { value: "agent" }, `${t("Thinking of the agent")}: ${thinkingLabel(a.thinking)}`));
+        if (parent.thinkingLevel)
+          opts.push(
+            h("option", { value: "session" }, `${t("Same as this session")}: ${thinkingLabel(parent.thinkingLevel)}`),
+          );
+        opts.push(h("option", { value: "default" }, t("Default of the model")));
+        for (const l of levels) opts.push(h("option", { value: l }, thinkingLabel(l)));
+        thinkSel.replaceChildren(...opts);
+        const keep = prev && [...thinkSel.options].some((o) => o.value === prev);
+        thinkSel.value = keep ? prev : a?.thinking ? "agent" : parent.thinkingLevel ? "session" : "default";
       };
       sel.onchange = fillModels;
+      modelSel.onchange = fillThinking;
       fillModels();
       const start = () => {
         const a = agents.find((x) => x.name === sel.value);
         const text = task.value.trim();
         if (!a || !text) return;
         close();
-        requestSubagent(parent, a, text, modelSel.value);
+        requestSubagent(parent, a, text, modelSel.value, thinkSel.value);
       };
       const close = openModal(
         t("New subagent"),
@@ -272,6 +313,7 @@ export function subagentDialog(parent: SessionTab): void {
           {},
           h("div", { class: "row" }, h("label", {}, t("Agent")), sel),
           h("div", { class: "row" }, h("label", {}, t("Model")), modelSel),
+          h("div", { class: "row" }, h("label", {}, t("Thinking")), thinkSel),
           task,
           h(
             "p",

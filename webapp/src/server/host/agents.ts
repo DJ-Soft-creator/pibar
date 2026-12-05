@@ -12,6 +12,8 @@ export interface AgentInfo {
   tools: string[] | null;
   /** "provider/id" or a bare id, "" = the parent session's model */
   model: string;
+  /** Thinking level ("off" … "max"), "" = Pi's default for the model */
+  thinking: string;
   /** "user" (~/.pi/agent/agents) or "project" (.pi/agents) */
   source: string;
   path: string;
@@ -72,6 +74,7 @@ export function parseAgent(content: string, source: string, path: string): Agent
   let description = "";
   let tools: string[] | null = null;
   let model = "";
+  let thinking = "";
   for (const line of split.fm.split("\n")) {
     const i = line.indexOf(":");
     if (i < 0) continue;
@@ -80,6 +83,7 @@ export function parseAgent(content: string, source: string, path: string): Agent
     if (key === "name") name = value;
     else if (key === "description") description = value;
     else if (key === "model") model = value;
+    else if (key === "thinking") thinking = value;
     else if (key === "tools") {
       const list = value
         .replace(/^\[+/, "")
@@ -91,7 +95,7 @@ export function parseAgent(content: string, source: string, path: string): Agent
     }
   }
   if (!name || !description) return null;
-  return { name, description, tools, model, source, path };
+  return { name, description, tools, model, thinking, source, path };
 }
 
 /** Parse the listing script's output; a project agent overrides a user agent with the same name */
