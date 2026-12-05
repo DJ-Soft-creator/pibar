@@ -27,7 +27,14 @@ import { cleanTitle, relTime, shortPath, splitScreenText, stripAnswerStyle } fro
 import { PLAN_TOOLS, stripPlanMode } from "../shared/planMode";
 import { presetForNewSession, splitModelKey } from "../shared/presets";
 import { newSessionName, timestampName, type SessionNaming } from "../shared/sessionNames";
-import { filterSet, passesFilter, type SessionFilterMode } from "../shared/listFilter";
+import {
+  effectiveCollapsed,
+  filterSet,
+  passesFilter,
+  scopedHosts,
+  toggledColors,
+  type SessionFilterMode,
+} from "../shared/listFilter";
 import { highlight, isSearching, matchesQuery, roleLabel } from "../shared/search";
 import {
   rowTime,
@@ -332,9 +339,10 @@ export function renderHosts() {
   elFilterBtn.classList.toggle("on", only);
   elFilterBtn.title = only
     ? `${t("Filter")}: ${filterLabel()}`
-    : t("Filter the list: what I am working on, or a colour");
+    : t("Filter the list: what I am working on, or colours");
   const sel = selectedHost();
-  const hosts = sel === "all" ? state.config.hosts : state.config.hosts.filter((x) => x.id === sel);
+  // a set filter reaches across all hosts and projects, whatever host tab is chosen (src/shared/listFilter.ts)
+  const hosts = scopedHosts(state.config.hosts, sel, filterMode(), filterColors());
   const collapsed = new Set(state.config.ui.collapsedHosts ?? []);
   // while searching, the list keeps only what matches the query (the messages themselves are in the block above)
   const query = state.search.query;
@@ -374,7 +382,12 @@ export function renderHosts() {
       const st = state.hostStatus.get(host.id);
       const list = state.sessionsByHost.get(host.id) ?? [];
       const openNew = unsavedTabs(host.id);
-      const isCollapsed = collapsed.has(host.id);
+      const isCollapsed = effectiveCollapsed(
+        collapsed.has(host.id),
+        rowsOf(host.id).length > 0,
+        filterMode(),
+        filterColors(),
+      );
       // sessions in a project's folder are shown under the project, not here
       const own = rowsOf(host.id).filter((r) => !inProject.has(refKey(r.ref)));
       const where =
@@ -645,11 +658,15 @@ function viewMenu(anchor: HTMLElement) {
   );
 }
 
-/** Header button: the view of the list – only what I am working on, and/or only one colour */
+/** Header button: the view of the list – only what I am working on, and/or colours (several at once, ORed) */
 function filterMenu(anchor: HTMLElement) {
   const mode = filterMode();
   const colors = filterColors();
-  const pickColor = (c: string) => setFilter({ sessionColors: [c] });
+  // colours toggle; the menu comes back right away so several can be picked in one go
+  const toggleColor = (c: string) => {
+    setFilter({ sessionColors: toggledColors(colors, c) });
+    filterMenu(anchor);
+  };
   const entries: MenuEntry[] = [
     { heading: t("Show") },
     {
@@ -666,14 +683,22 @@ function filterMenu(anchor: HTMLElement) {
     },
     { separator: true },
     { heading: t("Colour") },
-    { label: t("Every colour"), selected: !colors.length, onSelect: () => setFilter({ sessionColors: [] }) },
+    {
+      label: t("Every colour"),
+      desc: t("Projects can name colours themselves; the filter matches the colour itself"),
+      selected: !colors.length,
+      onSelect: () => {
+        setFilter({ sessionColors: [] });
+        filterMenu(anchor);
+      },
+    },
     ...COLORS.map((c): MenuEntry => ({
       label: colorName(c),
       color: c,
       selected: colors.includes(c),
-      onSelect: () => pickColor(c),
+      onSelect: () => toggleColor(c),
     })),
-    { label: t("Without colour"), selected: colors.includes("none"), onSelect: () => pickColor("none") },
+    { label: t("Without colour"), selected: colors.includes("none"), onSelect: () => toggleColor("none") },
   ];
   if (filtering()) {
     entries.push(
@@ -702,7 +727,7 @@ function filterChip(): HTMLElement {
   const clear = () => setFilter({ sessionFilter: "all", sessionColors: [] });
   return h(
     "div",
-    { class: "filter-chip", title: t("Filter the list: what I am working on, or a colour") },
+    { class: "filter-chip", title: t("Filter the list: what I am working on, or colours") },
     h("span", { class: "filter-chip-label" }, h("span", { class: "filter-chip-what" }, t("Filter")), label),
     h(
       "button",

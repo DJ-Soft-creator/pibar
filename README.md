@@ -4,7 +4,7 @@ Desktop GUI for the [Pi coding agent](https://pi.dev): sessions on the left, cha
 right, plus a quick bar you open from anywhere with a double tap.
 Built with Tauri 2 (Rust core + web UI); runs on macOS, Linux and Windows.
 
-**Version 1.9.3** · [Deutsch](README.de.md) · [Contributing](CONTRIBUTING.md) · [Codemap](docs/CODEMAP.md) · MIT
+**Version 1.10.0** · [Deutsch](README.de.md) · [Contributing](CONTRIBUTING.md) · [Codemap](docs/CODEMAP.md) · MIT
 License
 
 > Status: prototype. macOS is the main target; Linux and Windows build, but double tap, area screenshots and OCR are
@@ -171,8 +171,11 @@ License
   without a name there keeps the one of the settings
 - **Views of the list** (funnel in its header): "Only what I am working on" shows, across all hosts, the sessions that
   are active right now – Pi is working there (also as a run in the background), an answer is unread, or the tab is
-  open; plus one view per colour and "without colour", combinable with the working view. A chip above the list names
-  the view and switches it off; the choice is remembered
+  open; plus a colour filter with several colours at once (ORed) and "without colour", combinable with the working
+  view. A set filter spans all hosts and all projects, whatever host tab is chosen and whatever is collapsed – hosts
+  with hits are shown open. It matches the colour itself, so "Orange" finds orange sessions in every project, even
+  where projects name their colours their own way. A chip above the list names the view and switches it off; the
+  choice is remembered
 - **Unread**: right click → "Mark as unread" (or ⇧⌘U for the session on screen) keeps a session in sight until you
   open it: the row gets an accent bar, a stronger tint, the title in the accent colour and the pill says "unread".
   A run that finishes while you look elsewhere gets the same mark, and it is kept when PiBar is closed: the row and

@@ -6,6 +6,7 @@ import { errMsg, h, openModal, toast } from "@shared/dom";
 import { shortPath } from "@shared/format";
 import { t, type Msg } from "@shared/i18n";
 import { COLORS, colorLabel } from "@shared/sessionColors";
+import { toggledColors } from "@shared/listFilter";
 import { state } from "../state";
 import { button } from "../ui";
 import { data, deleteGroup, metaOf, prefs, saveGroup, setPrefs, type ListPrefs } from "./sessionsData";
@@ -220,19 +221,14 @@ export function viewSheet() {
             },
           },
           it.color !== undefined ? h("span", { class: `sl-dot ${it.color ? `c-${it.color}` : "none"}` }) : null,
-          h("span", { class: "sl-sheet-label" }, it.label),
+          h("span", { class: "sl-sheet-label" }, it.label, it.desc ? h("small", {}, it.desc) : null),
           it.selected ? h("span", { class: "sl-sheet-check", "aria-hidden": "true" }, "✓") : null,
         ),
       );
     }
     return list;
   };
-  const toggleColor = (c: string) => () => {
-    const cur = new Set(p.colors);
-    if (cur.has(c)) cur.delete(c);
-    else cur.add(c);
-    setPrefs({ colors: [...cur] });
-  };
+  const toggleColor = (c: string) => () => setPrefs({ colors: toggledColors(p.colors, c) });
   const action = (label: string, fn: () => void): SheetItem => ({ label, onSelect: fn });
   body.append(
     heading(t("Sort by")),
@@ -241,12 +237,17 @@ export function viewSheet() {
     rows(sections.map(([v, l]) => ({ label: t(l), selected: p.sections === v, onSelect: set({ sections: v }) }))),
     heading(t("Show")),
     rows([
-      { label: t("Everything"), selected: p.filter === "all", onSelect: set({ filter: "all" }) },
+      { label: t("Everything"), selected: p.filter === "all" && !p.colors.length, onSelect: set({ filter: "all", colors: [] }) },
       { label: t("Only what I am working on"), selected: p.filter === "active", onSelect: set({ filter: "active" }) },
     ]),
     heading(t("Colour")),
     rows([
-      { label: t("Every colour"), selected: !p.colors.length, onSelect: set({ colors: [] }) },
+      {
+        label: t("Every colour"),
+        desc: t("Projects can name colours themselves; the filter matches the colour itself"),
+        selected: !p.colors.length,
+        onSelect: set({ colors: [] }),
+      },
       ...COLORS.map((c) => ({ label: colorLabel(c, data.labels), color: c, selected: p.colors.includes(c), onSelect: toggleColor(c) })),
       { label: t("Without colour"), color: "", selected: p.colors.includes("none"), onSelect: toggleColor("none") },
     ]),

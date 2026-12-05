@@ -828,8 +828,8 @@ const de = {
   "New group": "Neue Gruppe",
   // left column: blocks (hosts and projects) can be dragged by their grip
   "Drag to move": "Zum Verschieben ziehen",
-  // views of the session list (funnel in its header): what I am working on, and/or a colour
-  "Filter the list: what I am working on, or a colour": "Liste filtern: woran ich arbeite, oder eine Farbe",
+  // views of the session list (funnel in its header): what I am working on, and/or colours (several at once)
+  "Filter the list: what I am working on, or colours": "Liste filtern: woran ich arbeite, oder Farben",
   Filter: "Filter",
   Show: "Zeigen",
   Everything: "Alles",
@@ -838,6 +838,8 @@ const de = {
   "Pi is working, an answer is unread or the session is open":
     "Pi arbeitet, eine Antwort ist ungelesen oder die Session ist geöffnet",
   "Every colour": "Jede Farbe",
+  "Projects can name colours themselves; the filter matches the colour itself":
+    "Projekte können Farben selbst benennen; der Filter geht nach der Farbe selbst",
   "Without colour": "Ohne Farbe",
   "Clear filter": "Filter löschen",
   "No session matches this filter.": "Keine Session passt zu diesem Filter.",

@@ -9,7 +9,7 @@ import { h } from "@shared/dom";
 import { t } from "@shared/i18n";
 import { colorLabel } from "@shared/sessionColors";
 import { isSearching, matchesQuery } from "@shared/search";
-import { passesFilter } from "@shared/listFilter";
+import { effectiveCollapsed, filterSet, passesFilter, scopedHosts } from "@shared/listFilter";
 import { go, isAdmin, state } from "../state";
 import { button, empty, header } from "../ui";
 import { startNewSession } from "./newSession";
@@ -177,9 +177,10 @@ function fill() {
   if (!body || !view.root?.isConnected) return;
   const p = prefs();
   const searching = isSearching(search.query);
-  const filtering = p.filter === "active" || p.colors.length > 0;
+  const filtering = filterSet(p.filter, p.colors);
   const trimmed = searching || filtering;
-  const hosts = state.hosts.filter((x) => !p.host || x.id === p.host);
+  // a set filter reaches across all hosts and projects, whatever host is picked (src/shared/listFilter.ts)
+  const hosts = scopedHosts(state.hosts, p.host, p.filter, p.colors);
   for (const x of hosts) if (!state.sessions.has(x.id) && !state.sessionErrors.has(x.id)) void loadHost(x.id);
   const open = state.chat?.path ? keyOf(state.chat.hostId, state.chat.path) : "";
   const keep = (r: ListRow) =>
@@ -218,7 +219,8 @@ function fill() {
     if (trimmed && !own.length && !err) continue;
     visible.push(...own.map((r) => r.key));
     const id = `h:${host.id}`;
-    const closed = isCollapsed(id);
+    // a collapsed host with hits is shown open while a filter is set; the saved state stays
+    const closed = effectiveCollapsed(isCollapsed(id), own.length > 0, p.filter, p.colors);
     const where = `SSH · ${host.sshUser ? `${host.sshUser}@` : ""}${host.sshTarget}`;
     out.push(
       h(

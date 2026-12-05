@@ -1,6 +1,6 @@
 [package]
 name = "pibar"
-version = "1.9.3"
+version = "1.10.0"
 description = "Desktop GUI for the Pi coding agent"
 license = "MIT"
 repository = "https://github.com/DJ-Soft-creator/pibar"

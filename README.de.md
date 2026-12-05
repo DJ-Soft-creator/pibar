@@ -4,7 +4,7 @@ Desktop-Oberfläche für den [Pi Coding Agent](https://pi.dev): Sessions links, 
 rechts, dazu eine Quick-Leiste, die man von überall per Doppeltipp öffnet.
 Gebaut mit Tauri 2 (Rust-Kern + Web-Oberfläche), läuft auf macOS, Linux und Windows.
 
-**Version 1.9.3** · [English](README.md) · [Mitarbeiten (englisch)](CONTRIBUTING.md) · [Codemap](docs/CODEMAP.md) ·
+**Version 1.10.0** · [English](README.md) · [Mitarbeiten (englisch)](CONTRIBUTING.md) · [Codemap](docs/CODEMAP.md) ·
 MIT-Lizenz
 
 > Stand: Prototyp. Hauptziel ist macOS; Linux und Windows bauen, Doppeltipp, Bereichs-Screenshot und OCR gibt es bisher
@@ -182,8 +182,11 @@ MIT-Lizenz
   Namen dort behält den aus den Einstellungen
 - **Ansichten der Liste** (Trichter in ihrer Kopfzeile): „Nur woran ich arbeite" zeigt über alle Hosts die Sessions,
   die gerade aktiv sind – Pi arbeitet darin (auch als Hintergrund-Lauf), eine Antwort ist ungelesen, oder der Tab ist
-  geöffnet; dazu je eine Ansicht pro Farbe und „ohne Farbe", kombinierbar mit der Arbeits-Ansicht. Ein Chip über der
-  Liste nennt die Ansicht und schaltet sie ab; die Wahl bleibt gespeichert
+  geöffnet; dazu ein Farbfilter mit mehreren Farben gleichzeitig (ODER) und „ohne Farbe", kombinierbar mit der
+  Arbeits-Ansicht. Ein gesetzter Filter umfasst alle Hosts und alle Projekte, egal welcher Host-Tab gewählt ist und
+  was eingeklappt ist – Hosts mit Treffern werden aufgeklappt gezeigt. Er geht nach der Farbe selbst: „Orange" findet
+  orange Sessions in jedem Projekt, auch wenn Projekte ihre Farben anders benennen. Ein Chip über der Liste nennt die
+  Ansicht und schaltet sie ab; die Wahl bleibt gespeichert
 - **Ungelesen**: Rechtsklick → „Als ungelesen markieren" (oder ⇧⌘U für die Session auf dem Bildschirm) hält eine
   Session im Blick, bis du sie öffnest: Akzentbalken links, kräftigere Tönung, Titel in der Akzentfarbe, Plakette
   „ungelesen". Ein Lauf, der fertig wird, während du woanders hinschaust, bekommt dieselbe Markierung – und sie bleibt
