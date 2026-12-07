@@ -18,6 +18,7 @@ import { installSubsession, subagentDialog } from "./subagents";
 import { colorLabelsFor, colorLabelsForKeys, subprojectEntries } from "./subprojects";
 import { saveConfig, state } from "./state";
 import { refreshTermTabs } from "./terminal";
+import { isPendingKey } from "../shared/pendingSessions";
 
 /**
  * Name shown for a colour: the user's description (Settings → Session colours, or `labels` of a session's project,
@@ -132,25 +133,28 @@ export interface SessionRef {
   title: string;
   cwd: string;
   tab?: SessionTab;
+  /** Settings key of a persistent placeholder (no tab, no file yet): "<hostId>|new-…" (pendingSessions.ts) */
+  key?: string;
 }
 
 /**
  * Key of a session in the settings (name, colour, group, …): "<hostId>|<sessionPath>". A session without a file yet
- * is kept under the key of its tab, so it can be organised right away, before the first message.
+ * is kept under the key of its tab or its placeholder entry, so it can be organised right away, before the first message.
  */
 export function refKey(s: SessionRef): string {
-  return s.tab?.key ?? `${s.hostId}|${s.path}`;
+  return s.tab?.key ?? s.key ?? `${s.hostId}|${s.path}`;
 }
 
 /** Rename: own name in PiBar; an open session also tells Pi (set_session_name), so the name is in the file */
 export function renameDialog(s: SessionRef) {
-  const key = `${s.hostId}|${s.path}`;
+  const key = refKey(s);
   textDialog(
     t("Rename session"),
     t("Name"),
-    s.path ? displayTitle(key, s.title) : s.title,
+    displayTitle(key, s.title),
     async (name) => {
-      if (s.path) setMeta(key, { name });
+      // saved sessions and persistent placeholders keep the name in their meta right away
+      if (s.path || isPendingKey(key)) setMeta(key, { name });
       if (s.tab?.alive && name) {
         try {
           await api.pi(s.tab.handle, { type: "set_session_name", name });
@@ -230,19 +234,19 @@ function splitKey(key: string): { hostId: string; path: string } {
   return { hostId: key.slice(0, i), path: key.slice(i + 1) };
 }
 
-/** Only a session that Pi has saved has a file on the host that could be deleted */
+/** Only a session that Pi has saved has a file on the host that could be deleted (a pending key never has one) */
 function savedKey(key: string): boolean {
   const tab = state.tabs.get(key);
-  return tab ? !!tab.sessionPath : !!splitKey(key).path;
+  if (tab) return !!tab.sessionPath;
+  return !!splitKey(key).path && !isPendingKey(key);
 }
 
 /** Title for confirmations: own name, Pi's name or first message */
 function titleOf(key: string): string {
   const { hostId, path } = splitKey(key);
   const s = state.sessionsByHost.get(hostId)?.find((x) => x.path === path);
-  return cleanTitle(
-    displayTitle(key, s?.name || s?.title || state.tabs.get(key)?.title || path.split("/").pop() || path),
-  );
+  const fallback = isPendingKey(key) ? t("New session") : path.split("/").pop() || path;
+  return cleanTitle(displayTitle(key, s?.name || s?.title || state.tabs.get(key)?.title || fallback));
 }
 
 /** Confirmation with a short list of the affected sessions */
@@ -292,14 +296,19 @@ export function closeSessionsDialog(keys: string[]) {
   );
 }
 
-/** Delete sessions for good (session files on the host), after asking */
+/** Delete sessions for good (session files on the host, placeholders from the config), after asking */
 export function deleteSessionsDialog(keys: string[]) {
-  keys = keys.filter(savedKey);
+  keys = keys.filter((k) => savedKey(k) || isPendingKey(k));
   if (!keys.length) return;
   const n = keys.length;
+  const anyPending = keys.some((k) => !savedKey(k));
   confirmDialog(
     n === 1 ? t("Delete session?") : t("Delete {n} sessions?", { n }),
-    t("The session files are deleted on the host. This cannot be undone."),
+    anyPending
+      ? t(
+          "Sessions without a message are removed from the list; saved session files are deleted on the host. This cannot be undone.",
+        )
+      : t("The session files are deleted on the host. This cannot be undone."),
     keys,
     n === 1 ? t("Delete") : t("Delete {n} sessions", { n }),
     () => deleteSessions(keys),
@@ -312,8 +321,15 @@ async function deleteSessions(keys: string[]) {
     const tab = state.tabs.get(k);
     if (tab) closeSession(tab);
   }
+  // sessions without a file: their persistent placeholder (meta, folders, selection) goes, nothing on the host
+  const pending = keys.filter((k) => !savedKey(k));
+  for (const k of pending) {
+    delete state.config.sessionMeta?.[k];
+    delete state.config.sessionFolders[k];
+    selection.delete(k);
+  }
   const byHost = new Map<string, string[]>();
-  for (const k of keys) {
+  for (const k of keys.filter(savedKey)) {
     const { hostId, path } = splitKey(k);
     byHost.set(hostId, [...(byHost.get(hostId) ?? []), path]);
   }
@@ -335,7 +351,9 @@ async function deleteSessions(keys: string[]) {
     loadSessions(hostId);
   }
   saveConfig();
-  if (deleted) toast(deleted === 1 ? t("Session deleted") : t("{n} sessions deleted", { n: deleted }));
+  renderHosts();
+  const gone = deleted + pending.length;
+  if (gone) toast(gone === 1 ? t("Session deleted") : t("{n} sessions deleted", { n: gone }));
 }
 
 /** Context menu for several selected sessions */
@@ -368,7 +386,7 @@ export function bulkMenu(keys: string[]): MenuEntry[] {
           },
         ]
       : []),
-    ...(keys.some(savedKey)
+    ...(keys.some((k) => savedKey(k) || isPendingKey(k))
       ? [
           {
             label: t("Delete {n} sessions …", { n: keys.length }),
@@ -492,7 +510,8 @@ export function sessionMenu(anchor: HTMLElement, s: SessionRef, at?: { x: number
       onSelect: () => void s.tab!.stopBackground(),
     });
   if (s.tab?.alive) entries.push({ label: t("Close session (⌘W)"), onSelect: () => closeSession(s.tab!) });
-  if (saved)
+  // saved sessions delete their file; a session without a file is only removed by this explicit entry
+  if (saved || isPendingKey(key))
     entries.push(
       { separator: true },
       { label: t("Delete …"), danger: true, onSelect: () => deleteSessionsDialog([key]) },

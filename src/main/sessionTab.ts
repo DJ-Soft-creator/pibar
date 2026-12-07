@@ -57,6 +57,7 @@ import { diagnoseDialog } from "./diagnose";
 import { branchMessages, lastModel, parseSessionLock, type SessionLock } from "../shared/sessionLock";
 import { askSessionLock, readOnlyBanner } from "./sessionLock";
 import { saveConfig, state } from "./state";
+import { newPendingId } from "../shared/pendingSessions";
 
 type PartKind = "text" | "thinking" | "tool";
 
@@ -126,9 +127,6 @@ export interface TabCallbacks {
 }
 
 const MAX_RESULT = 20000;
-
-/** Running number for sessions without a file yet: their key stays stable from the start (see `key`) */
-let sessionSeq = 0;
 
 /** Token counters of a session (shown in the header, see usageStats.ts) */
 export interface TabStats {
@@ -328,28 +326,39 @@ export class SessionTab {
    * after set_model could start before the switch is done and still use the old model. send() waits for this.
    */
   private settling: Promise<unknown> = Promise.resolve();
+  /** A restart in progress (close the old Pi, start the new one); overlapping restarts queue behind it */
+  private restarting: Promise<void> | null = null;
   private firstToken = 0;
   /** Number of user messages shown (index for the message actions) */
   private userCount = 0;
-  /** Own number of this tab; a session without a file is known by it from the start (see `key`) */
-  private readonly uid = ++sessionSeq;
+  /** Stable id of this session while it has no file (newPendingId); survives a restart, see `key` */
+  readonly newId: string;
 
-  constructor(hostId: string, cwd: string, sessionPath: string | null, title: string, cb: TabCallbacks) {
+  constructor(
+    hostId: string,
+    cwd: string,
+    sessionPath: string | null,
+    title: string,
+    cb: TabCallbacks,
+    newId?: string,
+  ) {
     this.hostId = hostId;
     this.cwd = cwd;
     this.sessionPath = sessionPath;
     this.title = title;
     this.cb = cb;
+    this.newId = newId ?? newPendingId();
     this.el = h("div", { class: "messages" });
   }
 
   /**
-   * Key of this session in the settings: "<hostId>|<sessionPath>". A session that has no file yet gets a key of its
-   * own from the first moment (`new-<number>`), so name, colour and group can be set before the first message. When
-   * Pi saves the session, the settings move over to the file (see `rekey` in sessions.ts).
+   * Key of this session in the settings: "<hostId>|<sessionPath>". A session that has no file yet gets a stable key
+   * of its own from the first moment (`new-<time>-<random>`, src/shared/pendingSessions.ts), so name, colour and
+   * group can be set before the first message and the session survives a restart as a placeholder row. When Pi
+   * saves the session, the settings move over to the file (see `rekey` in sessions.ts).
    */
   get key(): string {
-    return `${this.hostId}|${this.sessionPath ?? `new-${this.uid}`}`;
+    return `${this.hostId}|${this.sessionPath ?? this.newId}`;
   }
 
   // ---------- The chat view of this session ----------
@@ -484,10 +493,28 @@ export class SessionTab {
    * stays – a fresh process would otherwise take the model of the session file, i.e. the one used back then. */
   async restart() {
     if (this.detached) return this.attach();
-    // also after Pi ended by itself: frees its entry in the Rust core
-    if (this.handle) await api.piClose(this.handle).catch(() => {});
-    this.clearView();
-    await this.keepModel(() => this.start(this.cb.onHandle));
+    // Overlapping restarts (quick Plan↔Build clicks, screen mode) run one after another: never two starts at once
+    const prev = this.restarting;
+    const run = (async () => {
+      if (prev) await prev.catch(() => {});
+      // Drop the old handle before pi_close (like detach/closeSession): Rust emits its pi-exit asynchronously
+      // afterwards, and that late event must not end this tab – the new Pi is starting or already alive
+      const old = this.handle;
+      this.handle = 0;
+      if (old) {
+        state.tabsByHandle.delete(old);
+        // also after Pi ended by itself: frees its entry in the Rust core
+        await api.piClose(old).catch(() => {});
+      }
+      this.clearView();
+      await this.keepModel(() => this.start(this.cb.onHandle));
+    })();
+    this.restarting = run;
+    try {
+      await run;
+    } finally {
+      if (this.restarting === run) this.restarting = null;
+    }
   }
 
   private followTimer: number | undefined;

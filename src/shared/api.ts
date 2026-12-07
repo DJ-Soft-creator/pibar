@@ -258,6 +258,13 @@ export interface SessionMeta {
   kidsCollapsed?: boolean;
   /** The older versions under this session are folded away; saved on the family root (src/main/sessionVersions.ts) */
   versionsCollapsed?: boolean;
+  /**
+   * Working folder of a session without a file yet (key "<hostId>|new-…", src/shared/pendingSessions.ts): makes the
+   * entry a persistent placeholder row. Removed when Pi saves the session (rekey in sessions.ts).
+   */
+  cwd?: string;
+  /** Creation time (ms) of a session without a file yet: its placeholder row sorts and shows this */
+  createdAt?: number;
   /** Last change of this entry (ms), for the webapp sync (src/shared/metaSync.ts); 0/absent = not stamped yet */
   updatedAt?: number;
 }
@@ -430,7 +437,7 @@ export interface AppConfig {
     subagentMode?: "sequential" | "parallel";
     /** How many subagents of a session run at once (1 = one after another, MAX_PARALLEL = no limit); see subagentLimit */
     subagentLimit?: number;
-    /** Last session shown per host (host id → session file), so switching hosts brings it back */
+    /** Last session shown per host (host id → session file or pending id "new-…"), so switching hosts brings it back */
     sessionByHost?: Record<string, string>;
     /** Colour profile for hosts without their own, "" = the theme's colours */
     colorProfile?: string;
@@ -593,6 +600,13 @@ export interface QuickSubmit {
 
 /** Status of the double-tap listener (src-tauri/src/doubletap.rs) */
 export type DoubleTapStatus = "off" | "active" | "permission" | "error" | "unsupported";
+
+/** An app that can open links or PDFs, see src-tauri/src/opener.rs */
+export interface OpenApp {
+  name: string;
+  /** Absolute path of the .app bundle */
+  path: string;
+}
 
 export const api = {
   showMain: () => invoke<void>("show_main"),
@@ -773,6 +787,10 @@ export const api = {
   /** Save text to this computer through a native save dialog; false = cancelled (src-tauri/src/lib.rs) */
   saveTextFile: (name: string, text: string) => invoke<boolean>("save_text_file", { name, text }),
   listDirs: (hostId: string, path: string, hidden = false) => invoke<DirListing>("list_dirs", { hostId, path, hidden }),
+  /** Installed browsers ("web") or browsers + PDF viewers ("pdf") for the link picker (src-tauri/src/opener.rs) */
+  openListApps: (kind: "web" | "pdf") => invoke<OpenApp[]>("open_list_apps", { kind }),
+  /** Open a URL or file outside the WebView; null = system default app (src-tauri/src/opener.rs) */
+  openExternal: (target: string, appPath: string | null) => invoke<void>("open_external", { target, appPath }),
   /** Screenshot: "region" (drag an area) or "screen"; null if cancelled */
   captureScreen: (mode: "region" | "screen") =>
     invoke<{ path: string; data: string; mimeType: string } | null>("capture_screen", { mode }),

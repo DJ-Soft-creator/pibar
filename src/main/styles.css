@@ -1625,6 +1625,20 @@ body.resizing-v .term-split::after {
   color: var(--muted);
   overflow-wrap: anywhere;
 }
+/* Browser / PDF-viewer picker for chat links (shared/openExternal.ts) */
+.open-app-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.open-app-btn {
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elev);
+  text-align: left;
+}
 /* Folder quick starts in the new-session dialog */
 .quick-start {
   display: flex;
@@ -3145,6 +3159,13 @@ body.resizing-v {
 }
 .swatch:hover {
   transform: scale(1.12);
+}
+/* colour row in the "New session" dialog (sessions.ts): the menu swatches without the menu padding */
+.color-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
 }
 .sess-acts:has(.menu-open) {
   display: flex;

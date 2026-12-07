@@ -4,6 +4,7 @@ import "./styles.css";
 import { listen } from "@tauri-apps/api/event";
 import { api, QuickSubmit } from "../shared/api";
 import type { PiEvent } from "../shared/piProtocol";
+import { exitTargetsTab } from "../shared/exitGuard";
 import { errMsg, toast } from "../shared/dom";
 import { getLang, setLang, t, translateDom } from "../shared/i18n";
 import { applyTheme } from "../shared/theme";
@@ -53,7 +54,9 @@ async function init() {
   });
   await listen<{ handle: number; stderr: string }>("pi-exit", (e) => {
     const tab = state.tabsByHandle.get(e.payload.handle);
-    if (tab?.alive) tab.onExit(e.payload.stderr);
+    // only the tab that still owns this handle ends here – a restart drops the old handle first, so its
+    // late pi-exit (Rust kills asynchronously) cannot mark the new, living Pi as stopped
+    if (exitTargetsTab(tab, e.payload.handle)) tab.onExit(e.payload.stderr);
   });
 
   // Quick bar

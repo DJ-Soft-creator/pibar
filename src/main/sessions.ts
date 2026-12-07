@@ -47,7 +47,9 @@ import {
 import { openMenu, type MenuEntry } from "./menu";
 import { presetOptions, presetPicker } from "../shared/presetPicker";
 import { configExchangeItems } from "./configExchangeMenu";
-import { COLORS } from "../shared/sessionColors";
+import { COLORS, colorTitle, mergedColorLabels } from "../shared/sessionColors";
+import { startMetaPatch } from "../shared/sessionStartMeta";
+import { isPendingKey, migratedMeta, placeholdersOf } from "../shared/pendingSessions";
 import { getLang, t, type Msg } from "../shared/i18n";
 import { fillInput, renderToolbar, showEmpty, showTab } from "./chatView";
 import { closeEditor, reloadFiles, renderFiles } from "./files";
@@ -161,28 +163,35 @@ function selectHost(id: string) {
   void restoreHostSession(id);
 }
 
-/** Remember which session was shown for a host, so switching hosts brings it back */
+/** Remember which session was shown for a host, so switching hosts brings it back (also one without a file yet) */
 function rememberSession(tab: SessionTab | null) {
-  if (!tab?.sessionPath) return;
+  if (!tab) return;
+  const id = tab.sessionPath ?? tab.newId;
   const map = (state.config.ui.sessionByHost ??= {});
-  if (map[tab.hostId] === tab.sessionPath) return;
-  map[tab.hostId] = tab.sessionPath;
+  if (map[tab.hostId] === id) return;
+  map[tab.hostId] = id;
   saveConfig();
 }
 
 /** Another host chosen: show the session that was last shown there (nothing to do for "All") */
 async function restoreHostSession(hostId: string) {
   if (hostId === "all" || state.active?.hostId === hostId) return;
-  const path = state.config.ui.sessionByHost?.[hostId];
-  if (!path) return;
-  const open = [...state.tabs.values()].find((x) => x.hostId === hostId && x.sessionPath === path);
+  const id = state.config.ui.sessionByHost?.[hostId];
+  if (!id) return;
+  const open = state.tabs.get(`${hostId}|${id}`);
   if (open) {
     activate(open);
     return;
   }
-  const info = state.sessionsByHost.get(hostId)?.find((s) => s.path === path);
+  // a session without a file yet comes back from its persistent placeholder (src/shared/pendingSessions.ts)
+  if (isPendingKey(`${hostId}|${id}`)) {
+    const m = state.config.sessionMeta?.[`${hostId}|${id}`];
+    if (m?.cwd) await openSession(hostId, null, m.cwd, m.name || t("New session"), undefined, undefined, id);
+    return;
+  }
+  const info = state.sessionsByHost.get(hostId)?.find((s) => s.path === id);
   if (!info) return; // deleted or not loaded: the chat stays as it is
-  await openSession(hostId, path, info.cwd, info.name || info.title);
+  await openSession(hostId, id, info.cwd, info.name || info.title);
 }
 
 /**
@@ -211,7 +220,8 @@ function unsavedTabs(hostId: string): SessionTab[] {
 }
 
 function sessionCount(hostId: string): number {
-  return (state.sessionsByHost.get(hostId)?.length ?? 0) + unsavedTabs(hostId).length;
+  const pending = placeholdersOf(state.config.sessionMeta, hostId, new Set(state.tabs.keys())).length;
+  return (state.sessionsByHost.get(hostId)?.length ?? 0) + unsavedTabs(hostId).length + pending;
 }
 
 function renderHostTabs() {
@@ -256,22 +266,40 @@ function moveHost(fromId: string, toId: string, after: boolean) {
   renderHosts();
 }
 
-/** Session rows of a host: open sessions without a file first, then Pi's session list */
+/** Session rows of a host: open sessions without a file first, persistent placeholders, then Pi's session list */
 export function hostRows(host: HostCfg): ListRow[] {
   const list = state.sessionsByHost.get(host.id) ?? [];
   const openNew = unsavedTabs(host.id);
+  // created sessions without a file and without an open tab: their meta keeps them in the list over a restart
+  const pending = placeholdersOf(state.config.sessionMeta, host.id, new Set(state.tabs.keys()));
   return [
     ...openNew.map((x) => ({
       ref: { hostId: host.id, path: x.sessionPath ?? "", title: x.title, cwd: x.cwd, tab: x },
       title: x.title,
       cwd: x.cwd,
-      created: 0,
+      created: metaOf(x.key).createdAt ?? 0,
       modified: 0,
       fresh: true,
       // a tab without a file yet is by definition something being worked on
       open: true,
       color: metaOf(x.key).color,
     })),
+    ...pending.map(({ key, meta }): ListRow => {
+      const ref: SessionRef = { hostId: host.id, path: "", title: meta.name || t("New session"), cwd: meta.cwd!, key };
+      return {
+        ref,
+        title: displayTitle(key, ref.title),
+        cwd: meta.cwd!,
+        created: meta.createdAt ?? 0,
+        modified: meta.createdAt ?? 0,
+        fresh: true,
+        // created but not started yet: part of what is being worked on, like an open unsaved tab
+        open: true,
+        unread: !!meta.unread,
+        color: meta.color,
+        order: meta.order ?? 0,
+      };
+    }),
     ...list.map((s) => {
       const key = `${host.id}|${s.path}`;
       const tab = state.tabs.get(key);
@@ -939,7 +967,13 @@ function sessionItem(row: ListRow, ts: string, versions?: VersionNode) {
   const a = state.active;
   const isActive = !!a && ((tab && tab === a) || (a.hostId === hostId && a.sessionPath === path && !!path));
   const reminder = path ? reminderFor(key) : undefined;
-  const open = () => (tab ? activate(tab) : openSession(hostId, path, cwd, title));
+  // a placeholder row (no tab, no file) opens under its existing stable key, so its meta stays with it
+  const open = () => {
+    if (tab) return activate(tab);
+    if (!path && ref.key && isPendingKey(ref.key))
+      return void openSession(hostId, null, cwd, title, undefined, undefined, ref.key.slice(hostId.length + 1));
+    return openSession(hostId, path, cwd, title);
+  };
   const menuRef = { ...ref, title };
   noteVisible(key);
   // dragging a row up or down only sorts in "Own order"; elsewhere a drop belongs to a group or a drop zone
@@ -1088,8 +1122,9 @@ function rekey(tab: SessionTab, before: string, inherit = false) {
     const kept = { group: meta.group, color: meta.color, subproject: meta.subproject };
     if (meta.group || meta.color || meta.subproject) all[tab.key] = { ...kept, ...own };
   } else {
-    // name, colour, group and tools were chosen for the session before it had a file: they belong to it
-    all[tab.key] = { ...meta, ...own };
+    // name, colour, group and tools were chosen for the session before it had a file: they belong to it; the
+    // placeholder fields (cwd, createdAt) stay behind – the file brings its own folder and creation time
+    all[tab.key] = migratedMeta({ ...meta, ...own });
     delete all[before];
   }
   saveConfig();
@@ -1145,10 +1180,12 @@ async function onUserAction(tab: SessionTab, index: number, action: UserAction, 
   }
 }
 
-/** Name for a session that has no file yet: Pi stores it (set_session_name), PiBar keeps it as own name once saved */
+/** Name for a session that has no file yet: Pi stores it (set_session_name), PiBar keeps it as own name right away */
 async function nameNewSession(tab: SessionTab, name: string) {
   tab.title = name;
   tab.pendingName = name;
+  // the name belongs to the session from the start, so a placeholder row keeps it over a restart
+  if (name) setMeta(tab.key, { name });
   try {
     await api.pi(tab.handle, { type: "set_session_name", name });
   } catch {
@@ -1343,11 +1380,18 @@ export async function openSession(
   presetChoice?: string,
   /** Subproject a new session starts in (src/main/subprojects.ts): set before Pi starts, so its prompt applies */
   subproject?: string,
+  /** Existing stable id of a session without a file (placeholder row): the tab takes over its key and meta */
+  pendingId?: string,
 ): Promise<SessionTab> {
-  const tab = new SessionTab(hostId, cwd, path, title, tabCallbacks);
-  if (!path && subproject) setMeta(tab.key, { subproject });
-  const meta = path ? state.config.sessionMeta?.[`${hostId}|${path}`] : undefined;
-  if (path) tab.toolset = meta?.tools ?? null;
+  const tab = new SessionTab(hostId, cwd, path, title, tabCallbacks, pendingId);
+  if (!path) {
+    // a session without a file is kept in the config from the start (host, folder, creation time), so it survives
+    // a restart and closing its tab as a placeholder row (src/shared/pendingSessions.ts)
+    setMeta(tab.key, { cwd, createdAt: metaOf(tab.key).createdAt ?? Date.now() });
+    if (subproject) setMeta(tab.key, { subproject });
+  }
+  const meta = state.config.sessionMeta?.[tab.key];
+  tab.toolset = meta?.tools ?? null;
   // a subagent session keeps its agent prompt when it is opened again (src/main/subagents.ts)
   tab.agentPromptFile = meta?.agentPrompt || null;
   // plan mode survives a restart: read-only tools now, the session's own tools come back with Build
@@ -1367,8 +1411,9 @@ export async function openSession(
     } else {
       if (path && meta?.backgroundAt) setMeta(`${hostId}|${path}`, { backgroundAt: 0 });
       await tab.start(tabCallbacks.onHandle);
-      if (!path) await applyDefaults(tab, presetChoice);
-      else void updateBranches(tab);
+      // a reopened placeholder keeps the model chosen before (applyChoice); only a brand-new session gets defaults
+      if (!path && !pendingId) await applyDefaults(tab, presetChoice);
+      else if (path) void updateBranches(tab);
     }
   } catch (e) {
     // If Pi exits right away, onExit shows the exact message (stderr)
@@ -1413,12 +1458,7 @@ export function closeSession(tab: SessionTab) {
   sendQueueSettled(tab);
   state.tabs.delete(key);
   state.tabsByHandle.delete(tab.handle);
-  // a session that never got a file takes its settings (name, colour, group) with it
-  if (!tab.sessionPath && state.config.sessionMeta?.[key]) {
-    delete state.config.sessionMeta[key];
-    selection.delete(key);
-    saveConfig();
-  }
+  // a session without a file keeps its meta: its placeholder row stays in the list (only "Delete …" removes it)
   tab.el.remove();
   if (state.active === tab) {
     state.active = null;
@@ -1585,8 +1625,30 @@ export function newSessionDialog(
     h("option", { value: "" }, t("No group")),
     ...groups().map((g) => h("option", { value: g.id }, g.name)),
   ) as HTMLSelectElement;
-  const applyGroup = (tab: SessionTab) => {
-    if (groupSel.value) setMeta(tab.key, { group: groupSel.value, pinned: false });
+  // the session can get its colour right away too; started from a project, the project's colour names apply
+  const colorLabels = mergedColorLabels(state.config.ui.sessionColorLabels, resolvedById(opts.projectId)?.colorLabels);
+  let colorPick = "";
+  const colorRow = h("div", { class: "color-pick" });
+  const renderColorPick = () => {
+    colorRow.replaceChildren(
+      ...["", ...COLORS].map((c) =>
+        h("button", {
+          type: "button",
+          class: `swatch ${c ? `c-${c}` : "none"} ${c === colorPick ? "sel" : ""}`,
+          title: colorTitle(c, colorLabels),
+          "aria-label": colorTitle(c, colorLabels),
+          onclick: () => {
+            colorPick = c;
+            renderColorPick();
+          },
+        }),
+      ),
+    );
+  };
+  renderColorPick();
+  const applyGroupAndColor = (tab: SessionTab) => {
+    const patch = startMetaPatch(groupSel.value, colorPick);
+    if (patch) setMeta(tab.key, patch);
   };
   let started = false;
   // Quick start: up to 4 presets at the top, each with its own fixed folder — a click starts right away
@@ -1599,7 +1661,8 @@ export function newSessionDialog(
     const name = p.name.trim();
     savePresetDefault();
     const tab = await openSession(host.id, null, p.dir.trim() || "~", name || t("New session"), presetPick);
-    if (name && tab.alive) await nameNewSession(tab, name);
+    applyGroupAndColor(tab);
+    if (name) await nameNewSession(tab, name);
   };
   // folder quick starts (Settings → Quick start): only the ones that are set; the picked model preset applies too
   const folderStarts = (state.config.ui.sessionPresets ?? []).slice(0, 4).filter((p) => p.dir.trim());
@@ -1631,8 +1694,8 @@ export function newSessionDialog(
     savePresetDefault();
     const name = newSessionName(naming, inName.value);
     const tab = await openSession(selHost.value, null, inDir.value.trim() || "~", name, presetPick, subproject);
-    applyGroup(tab);
-    if (tab.alive) await nameNewSession(tab, name);
+    applyGroupAndColor(tab);
+    await nameNewSession(tab, name);
   };
   for (const i of [inName, inDir, selHost] as HTMLElement[])
     i.addEventListener("keydown", (e: KeyboardEvent) => {
@@ -1659,6 +1722,7 @@ export function newSessionDialog(
       h("div", { class: "row" }, h("label", {}, ""), inName),
       h("div", { class: "row" }, h("label", {}, t("Host")), selHost),
       h("div", { class: "row" }, h("label", {}, t("Group")), groupSel),
+      h("div", { class: "row" }, h("label", {}, t("Colour")), colorRow),
       h(
         "div",
         { class: "row" },

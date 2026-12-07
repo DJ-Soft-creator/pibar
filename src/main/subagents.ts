@@ -268,13 +268,16 @@ export async function openAgentSession(
     const prompt = await api.agentPromptFile(parent.hostId, agent.path);
     tab.toolset = agent.tools ?? null;
     tab.agentPromptFile = prompt;
-    // the link to the parent and the agent belong to the session from the start; rekey carries them to its file key
+    // the link to the parent and the agent belong to the session from the start; rekey carries them to its file key;
+    // cwd + createdAt make it a persistent placeholder, so it survives a restart before its first message
     setMeta(tab.key, {
       name: agent.name,
       parentKey: parent.key,
       agentName: agent.name,
       agentPrompt: prompt,
       tools: agent.tools ?? undefined,
+      cwd: parent.cwd,
+      createdAt: Date.now(),
     });
     activate(tab);
     await tab.start();

@@ -804,6 +804,8 @@ const de = {
     "Die Pi-Prozesse werden beendet; die Sessions bleiben in der Liste und lassen sich wieder öffnen.",
   "The session files are deleted on the host. This cannot be undone.":
     "Die Session-Dateien werden auf dem Host gelöscht. Das lässt sich nicht rückgängig machen.",
+  "Sessions without a message are removed from the list; saved session files are deleted on the host. This cannot be undone.":
+    "Sessions ohne Nachricht werden aus der Liste entfernt; gespeicherte Session-Dateien werden auf dem Host gelöscht. Das lässt sich nicht rückgängig machen.",
   "{n} sessions deleted": "{n} Sessions gelöscht",
   "… and {n} more": "… und {n} weitere",
   Pin: "Anpinnen",
@@ -1385,6 +1387,14 @@ const de = {
   "No screenshot of this session to show the point on.":
     "Kein Screenshot dieser Session, auf dem sich der Punkt zeigen lässt.",
   "Last screenshot": "Letzter Screenshot",
+
+  // opening links from the chat
+  "Open link in…": "Link öffnen in…",
+  "Open PDF in…": "PDF öffnen in…",
+  "System default": "System-Standard",
+  "Remember choice for this session": "Auswahl für diese Sitzung merken",
+  "Opened with {name}": "Geöffnet mit {name}",
+  Change: "Ändern",
 } as const;
 
 export type Msg = keyof typeof de;

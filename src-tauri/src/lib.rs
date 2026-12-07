@@ -10,6 +10,7 @@ mod hostexec;
 mod i18n;
 mod lock;
 mod models;
+mod opener;
 mod pi;
 mod quick;
 mod screen;
@@ -887,7 +888,9 @@ pub fn run() {
             transcribe_audio,
             improve_text,
             speak_text,
-            webapp_request
+            webapp_request,
+            opener::open_list_apps,
+            opener::open_external
         ])
         .build(tauri::generate_context!())
         .expect("PiBar failed to start");

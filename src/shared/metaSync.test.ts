@@ -131,3 +131,50 @@ describe("applyResponse", () => {
     expect(isSyncResponse(null)).toBe(false);
   });
 });
+
+describe("sessions without a file (pending keys) stay out of the sync", () => {
+  const withPending = (): SyncConfig => {
+    const c = cfg();
+    c.sessionMeta["h|new-lq1abc-x2y3z4"] = { cwd: "~/p", createdAt: 1000, name: "Idea", color: "red" };
+    c.sessionMeta["h|new-3"] = { color: "blue" }; // old in-memory counter key
+    return c;
+  };
+
+  it("buildRequest sends only saved sessions", () => {
+    const req = buildRequest(withPending(), []);
+    expect(Object.keys(req.sessionMeta)).toEqual(["h|/a.jsonl"]);
+  });
+
+  it("placeholders are not stamped and their removal leaves no tombstone", () => {
+    const c = withPending();
+    let { snap } = stampChanges(c, null, 1000);
+    expect(c.sessionMeta["h|new-lq1abc-x2y3z4"]!.updatedAt).toBeUndefined();
+    expect(snap.sessions.has("h|new-lq1abc-x2y3z4")).toBe(false);
+    delete c.sessionMeta["h|new-lq1abc-x2y3z4"];
+    delete c.sessionMeta["h|new-3"];
+    ({ snap } = stampChanges(c, snap, 2000));
+    expect(c.syncDeleted?.sessions).toEqual({});
+    // the migration to the file key is a normal new entry
+    c.sessionMeta["h|/new.jsonl"] = { name: "Idea", color: "red" };
+    stampChanges(c, snap, 3000);
+    expect(c.sessionMeta["h|/new.jsonl"]!.updatedAt).toBe(3000);
+  });
+
+  it("the answer neither brings placeholders back nor overwrites or deletes local ones", () => {
+    const c = withPending();
+    const r = applyResponse(
+      c,
+      answer({
+        sessionMeta: {
+          "h|new-lq1abc-x2y3z4": { name: "Overwritten", updatedAt: 9000 },
+          "h|new-other-1": { cwd: "~/x", createdAt: 1, updatedAt: 9000 },
+        },
+        deleted: { sessions: [{ key: "h|new-lq1abc-x2y3z4", updatedAt: 9000 }], groups: [], projects: [] },
+      }),
+    );
+    expect(r.updated).toBe(0);
+    expect(r.removed).toBe(0);
+    expect(c.sessionMeta["h|new-lq1abc-x2y3z4"]!.name).toBe("Idea");
+    expect(c.sessionMeta["h|new-other-1"]).toBeUndefined();
+  });
+});

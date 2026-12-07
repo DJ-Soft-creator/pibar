@@ -7,6 +7,7 @@
 // the current time, vanished ones a tombstone in `syncDeleted`. Merging: per entry the newer `updatedAt` wins (on
 // the server and here alike), a tombstone competes with its deletion time.
 import type { AppConfig, HostCfg, Project, SessionGroup, SessionMeta, SyncTombstones } from "./api";
+import { isPendingKey } from "./pendingSessions";
 
 /** Tombstones older than this are dropped (every desktop has synced long before) */
 export const TOMBSTONE_TTL_MS = 180 * 24 * 60 * 60 * 1000;
@@ -66,10 +67,10 @@ function tombstones(cfg: SyncConfig): SyncTombstones {
   return cfg.syncDeleted;
 }
 
-/** The three sections as key → entry */
+/** The three sections as key → entry; sessions without a file (pending keys) never take part in the sync */
 function sections(cfg: SyncConfig): Record<keyof Snapshot, Map<string, Stamped>> {
   return {
-    sessions: new Map(Object.entries(cfg.sessionMeta ?? {})),
+    sessions: new Map(Object.entries(cfg.sessionMeta ?? {}).filter(([k]) => !isPendingKey(k))),
     groups: new Map((cfg.groups ?? []).map((g) => [g.id, g])),
     projects: new Map((cfg.projects ?? []).map((p) => [p.id, p])),
   };
@@ -151,7 +152,8 @@ export function buildRequest(cfg: SyncConfig, hosts: HostInfo[]): SyncRequest {
   const dead = tombstones(cfg);
   return {
     hosts,
-    sessionMeta: cfg.sessionMeta ?? {},
+    // placeholders of sessions without a file are desktop-only: the webapp must not see them as sessions
+    sessionMeta: Object.fromEntries(Object.entries(cfg.sessionMeta ?? {}).filter(([k]) => !isPendingKey(k))),
     groups: cfg.groups ?? [],
     projects: cfg.projects ?? [],
     deleted: {
@@ -203,6 +205,7 @@ export function applyResponse(cfg: SyncConfig, res: SyncResponse): ApplyCounts &
   const counts: ApplyCounts = { updated: 0, removed: 0 };
   const meta = (cfg.sessionMeta ??= {});
   for (const [key, v] of Object.entries(res.sessionMeta)) {
+    if (isPendingKey(key)) continue; // a placeholder is local only; the answer must not bring one back or overwrite it
     const at = v.updatedAt ?? 0;
     if (at > localTime(meta[key], dead.sessions[key])) {
       meta[key] = { ...v, updatedAt: at };
@@ -211,6 +214,7 @@ export function applyResponse(cfg: SyncConfig, res: SyncResponse): ApplyCounts &
     }
   }
   for (const { key, updatedAt } of res.deleted.sessions) {
+    if (isPendingKey(key)) continue;
     if (meta[key] && updatedAt > (meta[key].updatedAt ?? 0)) {
       delete meta[key];
       dead.sessions[key] = updatedAt;

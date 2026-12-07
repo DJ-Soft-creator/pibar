@@ -2,6 +2,7 @@
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 import hljs from "highlight.js/lib/common";
+import { openLink } from "./openExternal";
 
 marked.setOptions({ gfm: true, breaks: false });
 
@@ -61,6 +62,11 @@ export function renderMarkdown(target: HTMLElement, text: string) {
   target.querySelectorAll("a").forEach((a) => {
     a.setAttribute("target", "_blank");
     a.setAttribute("rel", "noopener noreferrer");
+    // The WKWebView swallows target=_blank: open through the picker (desktop) or window.open (webapp)
+    a.addEventListener("click", (e) => {
+      e.preventDefault();
+      void openLink(a.href);
+    });
   });
 }
 
