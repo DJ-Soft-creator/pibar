@@ -17,8 +17,7 @@ speed statistics and the webapp's new-session sheet.
 
 **Review hint.** Everything in this entry is on the branch `feat/journal-bar` (**not merged** into `main`). Journal
 plan packages and their commits: P1 `6de81ed`, P2 `4e9fd51`, P3 `eed8570`, P4 `5570fba`, P5 `2dabca6`, P6 `395bb3c`,
-P7 `dbdbeca`, P8 `199960f`, P9 `51ef757`, P10 = this entry (commit `docs: version 2.0.1, journal bar docs, test
-protocol and review-ready changelog`). Before the plan, on the same branch: `90618a4` and `bce6cdd` (call mode,
+P7 `dbdbeca`, P8 `199960f`, P9 `51ef757`, P10 `7ce9d3b` (this entry). Before the plan, on the same branch: `90618a4` and `bce6cdd` (call mode,
 project folders, manual arrangement, model speed, new-session sheet) and `89c3cf2` (call level via audio worklet).
 To verify, on that branch: `npm run check` and `cd webapp && npm run check` must be green (they include
 `check:version` = 2.0.1, `check:codemap`, `npm test`, `cargo test` and the webapp tests). The point-by-point
@@ -89,10 +88,6 @@ the plan):*
   session/project, webapp journal buttons). Version bumped to 2.0.1 in all version places.
 - New docs: ADR [0008](docs/adr/0008-bar-as-journal.md) (bar as journal) and the test protocol
   [`docs/JOURNAL_BAR_TESTPROTOKOLL.md`](docs/JOURNAL_BAR_TESTPROTOKOLL.md).
-
-### Fixed
-
-- None.
 
 ### Tests
 
