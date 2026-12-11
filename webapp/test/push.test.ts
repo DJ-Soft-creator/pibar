@@ -141,6 +141,58 @@ test("answer finished in a new session (no file yet): matched by host and folder
   assert.equal(await s.push.settled(other.handle), 0);
 });
 
+test('answer finished: notify "on"/"off" per session (spec 2.7)', async (t) => {
+  const f = fakeHost(t);
+  const pi = new PiManager(f.exec);
+  t.after(() => pi.closeAll());
+  const s = await setup(t, { pi });
+  s.push.subscribe(s.anna, SUB(1), "en");
+
+  // "on": a push even without a watch – the session was never open on the phone
+  const p1 = f.writeSession("--w--", "on.jsonl", [{ type: "session", id: "on1", cwd: "/w" }]);
+  s.meta.setSession(sessionKey("fake", p1), { notify: "on" });
+  const h1 = pi.open(f.host, "~", { sessionPath: p1 });
+  assert.equal(await s.push.settled(h1.handle), 1);
+  assert.equal(s.sent.length, 1);
+
+  // "on" but the very chat is on the phone's screen: nothing
+  const p2 = f.writeSession("--w--", "screen.jsonl", [{ type: "session", id: "sc1", cwd: "/w" }]);
+  s.meta.setSession(sessionKey("fake", p2), { notify: "on" });
+  s.push.watch(s.anna, "dev-anna-1", "fake", p2, "/w", true);
+  const h2 = pi.open(f.host, "/w", { sessionPath: p2 });
+  assert.equal(await s.push.settled(h2.handle), 0);
+
+  // "off": never a push, not even with a watch
+  const p3 = f.writeSession("--w--", "off.jsonl", [{ type: "session", id: "off1", cwd: "/w" }]);
+  s.meta.setSession(sessionKey("fake", p3), { notify: "off" });
+  s.push.watch(s.anna, "dev-anna-1", "fake", p3, "/w", false);
+  const h3 = pi.open(f.host, "/w", { sessionPath: p3 });
+  assert.equal(await s.push.settled(h3.handle), 0);
+  assert.equal(s.sent.length, 1);
+});
+
+test("answer finished: the project's notify applies, subprojects inherit it", async (t) => {
+  const f = fakeHost(t);
+  const pi = new PiManager(f.exec);
+  t.after(() => pi.closeAll());
+  const s = await setup(t, { pi });
+  s.push.subscribe(s.anna, SUB(1), "en");
+  s.meta.setProject("p1", { id: "p1", name: "Proj", hostId: "fake", dir: "/w/proj", collapsed: false, notify: "on" });
+  s.meta.setProject("p2", { id: "p2", name: "Sub", hostId: "fake", dir: "/w/proj", parentId: "p1", collapsed: false });
+
+  // a session in the project's folder: "on" pushes without a watch
+  const h = pi.open(f.host, "/w/proj");
+  assert.equal(await s.push.settled(h.handle), 1);
+  assert.equal(s.sent.length, 1);
+
+  // a session in the subproject (meta.subproject) inherits "on"
+  const p = f.writeSession("--w--", "sub.jsonl", [{ type: "session", id: "sub1", cwd: "/w/proj" }]);
+  s.meta.setSession(sessionKey("fake", p), { subproject: "p2" });
+  const h2 = pi.open(f.host, "/w/proj", { sessionPath: p });
+  assert.equal(await s.push.settled(h2.handle), 1);
+  assert.equal(s.sent.length, 2);
+});
+
 test("reminders: due ones pushed once, a new time again, overdue ones at the first start silently", async (t) => {
   let now = 1_000_000_000_000;
   const s = await setup(t, { now: () => now });

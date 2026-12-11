@@ -1,6 +1,7 @@
 // Project dialog and project sheet of the webapp's session list (like src/main/projectDialog.ts): name, host and
 // folder (main projects; folder picker over list_dirs), colour, preset, view, context mode, Pi's system prompt, the
-// project specification and the colour names; a subproject (@shared/subprojects) gets "Inherit" switches and lives in its main project's folder. The sheet
+// project specification, the notification for its sessions (spec 2.7) and the colour names; a subproject
+// (@shared/subprojects) gets "Inherit" switches and lives in its main project's folder. The sheet
 // offers a new session or subproject, editing and deleting.
 import { type Project } from "@shared/api";
 import { h, toast, openModal } from "@shared/dom";
@@ -24,7 +25,7 @@ import { isChatMode, VIEWS } from "@shared/chatViews";
 import { isContextMode } from "@shared/contextMode";
 
 /** The settings this dialog edits (all of them, like the desktop's dialog) */
-const EDITED: ProjectSetting[] = ["preset", "view", "contextMode", "systemPrompt", "spec", "colors"];
+const EDITED: ProjectSetting[] = ["preset", "view", "contextMode", "systemPrompt", "spec", "colors", "notify"];
 
 /** A select with "Default of the settings" first */
 function choice(options: [string, string][], value: string | undefined): HTMLSelectElement {
@@ -110,6 +111,15 @@ export function projectDialog(existing?: Project, hostId?: string, dir?: string,
     ],
     isContextMode(modeNow) ? modeNow : "",
   );
+  // notification for the sessions here: standard (project → default), on or off; subprojects inherit it (spec 2.7)
+  const notifyNow = from("notify")?.notify;
+  const selNotify = h(
+    "select",
+    {},
+    h("option", { value: "", selected: !notifyNow }, t("Default")),
+    h("option", { value: "on", selected: notifyNow === "on" }, t("On")),
+    h("option", { value: "off", selected: notifyNow === "off" }, t("Off")),
+  );
   // Pi's system prompt and the specification (@shared/projectPrompt)
   const promptFrom = from("systemPrompt");
   const current = promptFrom?.systemPrompt && isSystemPromptChoice(promptFrom.systemPrompt) ? promptFrom.systemPrompt : "";
@@ -179,6 +189,10 @@ export function projectDialog(existing?: Project, hostId?: string, dir?: string,
         if (off) input.value = labels[COLORS[i]!] ?? "";
       });
     },
+    notify: (off) => {
+      selNotify.disabled = off;
+      if (off) selNotify.value = inherited?.notify ?? "";
+    },
   };
   const inheritSwitch = (s: ProjectSetting) => {
     if (!sub) return null;
@@ -204,6 +218,7 @@ export function projectDialog(existing?: Project, hostId?: string, dir?: string,
     }
     const name = inName.value.trim() || (sub ? "" : baseName(folder)) || t("Project");
     const labels = owns("colors") ? cleanColorLabels(Object.fromEntries(COLORS.map((c, i) => [c, colorInputs[i]!.value]))) : {};
+    const notifyPick = selNotify.value === "on" || selNotify.value === "off" ? selNotify.value : undefined;
     // the settings this dialog does not show keep their state (own or inherited)
     const kept = (existing?.own ?? []).filter((s) => !EDITED.includes(s as ProjectSetting));
     const values: Omit<Project, "id" | "collapsed"> = {
@@ -214,6 +229,7 @@ export function projectDialog(existing?: Project, hostId?: string, dir?: string,
       systemPrompt,
       customPrompt,
       spec: spec.value.trim(),
+      notify: owns("notify") ? notifyPick : undefined,
       colorLabels: Object.keys(labels).length ? labels : undefined,
       color: selColor.value || undefined,
       preset: owns("preset") ? selPreset.value : undefined,
@@ -261,6 +277,8 @@ export function projectDialog(existing?: Project, hostId?: string, dir?: string,
       inheritSwitch("view"),
       field(t("Context mode"), selMode),
       inheritSwitch("contextMode"),
+      field(t("Notifications for sessions"), selNotify),
+      inheritSwitch("notify"),
       field(t("Pi system prompt"), sel),
       customField,
       inheritSwitch("systemPrompt"),

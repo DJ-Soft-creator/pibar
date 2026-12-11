@@ -1,11 +1,14 @@
 // Which sessions are working, and which finished while you looked elsewhere: marks in the session list, counters at
-// the hosts, a badge on the app icon and (in the background) a system notification.
+// the hosts, a badge on the app icon and (in the background) a system notification. The notification and the sound
+// follow the session's notify value (session meta → project, spec 2.7, notifyFor).
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
+import { notifyFor } from "../shared/barTarget";
 import { h } from "../shared/dom";
 import { cleanTitle } from "../shared/format";
 import { t } from "../shared/i18n";
 import { playNotifySound, soundMode, soundVolume } from "../shared/notifySound";
+import { projectForSession } from "./subprojects";
 import type { SessionTab } from "./sessionTab";
 import { state } from "./state";
 
@@ -74,12 +77,27 @@ export function markSettled(tab: SessionTab) {
     tab.unseen = true;
     if (!document.hasFocus()) {
       const ui = state.config.ui;
-      if (ui.notifyDone !== false) void notifyDone(tab);
-      // the sound has its own switch: notification, sound, both or neither
-      playNotifySound(soundMode(ui.notifySound), soundVolume(ui.notifySoundVolume), ui.notifySoundFile);
+      // the notification per session/project (spec 2.7): "off" means no notification and no sound, "on" means the
+      // notification also with ui.notifyDone off; null keeps today's behaviour
+      const notify = sessionNotify(tab);
+      if (notify !== "off") {
+        if (notify === "on" || ui.notifyDone !== false) void notifyDone(tab);
+        // the sound has its own switch: notification, sound, both or neither
+        playNotifySound(soundMode(ui.notifySound), soundVolume(ui.notifySoundVolume), ui.notifySoundFile);
+      }
     }
   }
   updateBadge();
+}
+
+/** The notification value that works for a session (spec 2.7): its meta, else its project (subprojects inherit) */
+function sessionNotify(tab: SessionTab): "on" | "off" | null {
+  return notifyFor(
+    state.config.sessionMeta?.[tab.key],
+    projectForSession(tab.hostId, tab.cwd, tab.key),
+    state.config.projects ?? [],
+    null,
+  );
 }
 
 /** The session is on screen: drop its "finished" mark */

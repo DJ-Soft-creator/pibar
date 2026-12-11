@@ -48,7 +48,8 @@ import { openMenu, type MenuEntry } from "./menu";
 import { presetOptions, presetPicker } from "../shared/presetPicker";
 import { configExchangeItems } from "./configExchangeMenu";
 import { COLORS, colorTitle, mergedColorLabels } from "../shared/sessionColors";
-import { startMetaPatch } from "../shared/sessionStartMeta";
+import { startMetaPatch, notifyPrefill, startNotifyPatch } from "../shared/sessionStartMeta";
+import { notifyFor } from "../shared/barTarget";
 import { isPendingKey, migratedMeta, placeholdersOf } from "../shared/pendingSessions";
 import { getLang, t, type Msg } from "../shared/i18n";
 import { fillInput, renderToolbar, showEmpty, showTab } from "./chatView";
@@ -1483,7 +1484,9 @@ export function defaultHostId(): string | undefined {
  * "New session" dialog. `opts.dir` pre-fills the folder; with `opts.locked` host and folder are fixed (a session
  * started from a project always runs in the project's folder). The model preset is chosen here: pre-selected is the
  * one of the project (`opts.projectId`), else of the host, else of the settings (defaultPresetFor); "Remember as
- * default" stores the choice on the project or the host. `opts.title` replaces the dialog title.
+ * default" stores the choice on the project or the host. The "Notify me when Pi is done" checkbox is pre-filled
+ * from the project or the default and stores `notify` only when it differs (spec 2.7). `opts.title` replaces the
+ * dialog title.
  */
 export function newSessionDialog(
   hostId?: string,
@@ -1646,9 +1649,25 @@ export function newSessionDialog(
     );
   };
   renderColorPick();
-  const applyGroupAndColor = (tab: SessionTab) => {
-    const patch = startMetaPatch(groupSel.value, colorPick);
-    if (patch) setMeta(tab.key, patch);
+  // Notification for this session (spec 2.7): the checkbox is pre-filled from the project or the default; at the
+  // start only a difference against what the session would do anyway (its project, else the default) is saved
+  const notifyIn = h("input", { type: "checkbox", style: "width:auto" }) as HTMLInputElement;
+  const notifyPrefilled = (hostId: string, cwd: string) =>
+    notifyPrefill(
+      notifyFor(
+        undefined,
+        opts.projectId ? projects().find((x) => x.id === opts.projectId) : projectOf(hostId, cwd),
+        projects(),
+        null,
+      ),
+      state.config.ui.notifyDone !== false,
+    );
+  notifyIn.checked = notifyPrefilled(selHost.value, inDir.value.trim() || "~");
+  const applyGroupAndColor = (tab: SessionTab, hostId: string, cwd: string) => {
+    const patch: SessionMeta = { ...(startMetaPatch(groupSel.value, colorPick) ?? {}) };
+    const notifyPatch = startNotifyPatch(notifyIn.checked, notifyPrefilled(hostId, cwd));
+    if (notifyPatch) patch.notify = notifyPatch.notify;
+    if (Object.keys(patch).length) setMeta(tab.key, patch);
   };
   let started = false;
   // Quick start: up to 4 presets at the top, each with its own fixed folder — a click starts right away
@@ -1661,7 +1680,7 @@ export function newSessionDialog(
     const name = p.name.trim();
     savePresetDefault();
     const tab = await openSession(host.id, null, p.dir.trim() || "~", name || t("New session"), presetPick);
-    applyGroupAndColor(tab);
+    applyGroupAndColor(tab, host.id, p.dir.trim() || "~");
     if (name) await nameNewSession(tab, name);
   };
   // folder quick starts (Settings → Quick start): only the ones that are set; the picked model preset applies too
@@ -1694,7 +1713,7 @@ export function newSessionDialog(
     savePresetDefault();
     const name = newSessionName(naming, inName.value);
     const tab = await openSession(selHost.value, null, inDir.value.trim() || "~", name, presetPick, subproject);
-    applyGroupAndColor(tab);
+    applyGroupAndColor(tab, selHost.value, dir);
     await nameNewSession(tab, name);
   };
   for (const i of [inName, inDir, selHost] as HTMLElement[])
@@ -1723,6 +1742,12 @@ export function newSessionDialog(
       h("div", { class: "row" }, h("label", {}, t("Host")), selHost),
       h("div", { class: "row" }, h("label", {}, t("Group")), groupSel),
       h("div", { class: "row" }, h("label", {}, t("Colour")), colorRow),
+      h(
+        "div",
+        { class: "row" },
+        h("label", {}, ""),
+        h("label", { class: "check" }, notifyIn, ` ${t("Notify me when Pi is done")}`),
+      ),
       h(
         "div",
         { class: "row" },

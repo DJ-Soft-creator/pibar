@@ -1,7 +1,7 @@
 // Start a new session (task E5): a sheet with the folder (default: the project's folder, else the given one, else the
 // host's default folder; a folder picker over list_dirs like src/main/folderPicker.ts, typing a path always works),
-// the preset it starts with (project preset, else the user's last choice) and the name (own name or date and time,
-// src/shared/sessionNames.ts). Then the chat opens;
+// the preset it starts with (project preset, else the user's last choice), the name (own name or date and time,
+// src/shared/sessionNames.ts) and the notification checkbox (spec 2.7, @shared/sessionStartMeta). Then the chat opens;
 // Pi creates the session file with the first message. Used by the session list ("+", projects) and the chat.
 import { api, type DirListing, type Project, type SessionGroup } from "@shared/api";
 import { errMsg, h, openModal } from "@shared/dom";
@@ -13,9 +13,10 @@ import { openChat, state, type ChatTarget } from "../state";
 import { button } from "../ui";
 import "./chat.css";
 import { mainOf, resolveProject } from "@shared/subprojects";
+import { notifyFor } from "@shared/barTarget";
 import { setStartOptions } from "./chatSession";
 import { COLOR_NAMES, COLORS } from "@shared/sessionColors";
-import { startMetaPatch } from "@shared/sessionStartMeta";
+import { notifyPrefill, startMetaPatch, startNotifyPatch } from "@shared/sessionStartMeta";
 import { invoke } from "../bridge";
 import { chatSettings, loadMeta, saveChatSettings, sharedConfig } from "./chatStore";
 
@@ -213,12 +214,21 @@ export function startNewSession(o: NewSessionOptions) {
         ),
       );
     renderColors();
+    // Notification for this session (spec 2.7): pre-filled from the project or the default; only a difference
+    // against the pre-fill is saved (@shared/sessionStartMeta)
+    const notifyIn = h("input", { type: "checkbox" });
+    const notifyPrefilled = notifyPrefill(notifyFor(undefined, chosen, meta.projects, null), true);
+    notifyIn.checked = notifyPrefilled;
+    const notifyRow = h("label", { class: "check" }, notifyIn, ` ${t("Notify me when Pi is done")}`);
     const start = () => {
       const cwd = folder.value.trim() || "~";
       close();
       const title = newSessionName(naming, name.value);
       const target: ChatTarget = { hostId: o.hostId, hostName: o.hostName, path: null, cwd, title };
-      const extra = startMetaPatch(groupSel.value, color) ?? {};
+      const extra = {
+        ...(startMetaPatch(groupSel.value, color) ?? {}),
+        ...(startNotifyPatch(notifyIn.checked, notifyPrefilled) ?? {}),
+      };
       setStartOptions(target, {
         preset: preset || undefined,
         meta: subproject ? { name: title, subproject, ...extra } : { name: title, ...extra },
@@ -257,6 +267,7 @@ export function startNewSession(o: NewSessionOptions) {
         h("div", { class: "field" }, h("span", { class: "field-label" }, t("Name")), namingSwitch, name),
         meta.groups.length ? h("label", { class: "field" }, h("span", { class: "field-label" }, t("Group")), groupSel) : null,
         h("div", { class: "field" }, h("span", { class: "field-label" }, t("Colour")), colorBox),
+        notifyRow,
       ),
       [button(t("Cancel"), () => close()), button(t("Start"), start, "primary")],
     );

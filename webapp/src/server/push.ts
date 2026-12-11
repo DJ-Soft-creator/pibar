@@ -1,6 +1,7 @@
 // Web push of the webapp (task J3): a notification on the phone when Pi finished an answer in a session the user had
 // open, and when a reminder of the session list is due (the user's own meta store: remindAt/remindNote of a session
-// entry).
+// entry). The notification per session/project (spec 2.7) changes the "had it open" rule: "on" pushes even without
+// a watch, "off" never pushes (notifyRule.ts).
 //
 // - VAPID keys are generated on the first start and kept in DATA_DIR/vapid.json (owner only).
 // - Subscriptions (one per browser/device) belong to a user and live in DATA_DIR/push.json together with the
@@ -15,6 +16,7 @@ import webpush from "web-push";
 import { canUseHost } from "./helpers.js";
 import type { PiManager } from "./host/pi.js";
 import { keyHost, sessionKey, type UserMetaStores } from "./meta.js";
+import { notifyRule, toProjectLike, type ProjectLike } from "./notifyRule.js";
 import type { Store, UserRecord } from "./store.js";
 import { isRecord } from "./validation.js";
 
@@ -277,6 +279,18 @@ export class PushService {
     return [...this.opts.store.users.values()].filter((u) => canUseHost(u, hostId) && this.subscriptionsOf(u.id).length > 0);
   }
 
+  /** The user's projects for the notification rule: the live entries of their own meta store on this host */
+  private projectsOf(userId: string, hostId: string): ProjectLike[] {
+    const state = this.opts.metas?.of(userId).state;
+    if (!state) return [];
+    const out: ProjectLike[] = [];
+    for (const e of Object.values(state.projects)) {
+      const p = toProjectLike(e.value);
+      if (p && p.hostId === hostId) out.push(p);
+    }
+    return out;
+  }
+
   /** Pi finished an answer: tell the users who had this session open and do not see it right now */
   async settled(handle: number): Promise<number> {
     const info = this.opts.pi?.info(handle);
@@ -290,12 +304,18 @@ export class PushService {
         ? this.opts.metas?.of(user.id).state.sessions[sessionKey(info.hostId, info.sessionPath)]?.value
         : null;
       const title = sessionTitle(metaValue, info.cwd);
+      // the notification per session/project (spec 2.7): "off" never pushes, "on" pushes even without a watch;
+      // null keeps the "had it open" rule below
+      const notify = notifyRule(metaValue, this.projectsOf(user.id, info.hostId), info.hostId, info.cwd);
+      if (notify === "off") continue;
       const w = this.watches.get(user.id);
       const watched = keys.some((k) => {
         const at = w?.get(k);
         return at !== undefined && now - at <= WATCH_MS;
       });
-      if (!watched || this.onScreen(user.id, keys)) continue;
+      if (notify !== "on" && !watched) continue;
+      // never while the very chat is on the phone's screen
+      if (this.onScreen(user.id, keys)) continue;
       sent += await this.notifyUser(user.id, (lang) => ({
         title: tr("done", lang),
         body: title || tr("session", lang),

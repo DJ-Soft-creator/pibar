@@ -463,6 +463,14 @@ export function sessionMenu(anchor: HTMLElement, s: SessionRef, at?: { x: number
         void state.tabs.get(key)?.applySubsessionLimit();
       },
     })),
+    // the notification of this session (spec 2.7): standard (project → default), on or off
+    { separator: true },
+    { heading: t("Notify") },
+    ...([undefined, "on", "off"] as const).map((v): MenuEntry => ({
+      label: v === undefined ? t("Default") : v === "on" ? t("On") : t("Off"),
+      selected: m.notify === v,
+      onSelect: () => setMeta(key, { notify: v }),
+    })),
     { separator: true },
     { heading: t("Colour") },
     {

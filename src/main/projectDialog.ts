@@ -1,7 +1,7 @@
 // Dialog to create or edit a project or subproject (AppConfig.projects): name, host and folder (main projects only),
-// preset, view, context mode, Pi's system prompt (default, own, none), the project specification and the colour
-// names. A subproject inherits each setting from its parent unless "Inherit" is cleared (src/shared/subprojects.ts).
-// The project list itself is drawn in projects.ts.
+// preset, view, context mode, Pi's system prompt (default, own, none), the project specification, the notification
+// for its sessions (spec 2.7) and the colour names. A subproject inherits each setting from its parent unless
+// "Inherit" is cleared (src/shared/subprojects.ts). The project list itself is drawn in projects.ts.
 import { type Project } from "../shared/api";
 import { VIEWS, isChatMode } from "../shared/chatViews";
 import { isContextMode } from "../shared/contextMode";
@@ -93,6 +93,15 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
     ],
     isContextMode(mode) ? mode : "",
   );
+  // notification for the sessions here: standard (project → default), on or off; subprojects inherit it (spec 2.7)
+  const notifyNow = from("notify")?.notify;
+  const selNotify = h(
+    "select",
+    {},
+    h("option", { value: "", selected: !notifyNow }, t("Default")),
+    h("option", { value: "on", selected: notifyNow === "on" }, t("On")),
+    h("option", { value: "off", selected: notifyNow === "off" }, t("Off")),
+  ) as HTMLSelectElement;
   // own colour of the project in the session list (rail and heading band)
   const selColor = h(
     "select",
@@ -174,8 +183,10 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
     },
     // the specification stays editable: inheriting means the parents' come first
     spec: () => {},
-    // the dialog has no "notify" switch (yet); it always stays inheritable (P5 adds the journal fields)
-    notify: () => {},
+    notify: (off) => {
+      selNotify.disabled = off;
+      if (off) selNotify.value = inherited?.notify ?? "";
+    },
     colors: (off) => {
       colors.setDisabled(off);
       if (off) colors.set(cleanColorLabels(inherited?.colorLabels));
@@ -215,6 +226,7 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
     }
     const name = inName.value.trim() || (sub ? "" : baseName(dir)) || t("Project");
     const labels = owns("colors") ? colors.get() : {};
+    const notifyPick = selNotify.value === "on" || selNotify.value === "off" ? selNotify.value : undefined;
     const fields: Omit<Project, "id" | "collapsed"> = {
       name,
       // a subproject lies in the folder of its main project
@@ -227,10 +239,11 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
       // the own prompt is kept while another option is chosen, so switching back does not lose it
       customPrompt: custom,
       spec: inSpec.value.trim(),
+      notify: owns("notify") ? notifyPick : undefined,
       colorLabels: Object.keys(labels).length ? labels : undefined,
       color: selColor.value || undefined,
       parentId: up?.id,
-      // only the settings the dialog shows a switch for; "notify" stays inheritable and out of `own`
+      // only the settings the dialog shows a switch for; settings without one stay inheritable and out of `own`
       own: sub ? PROJECT_SETTINGS.filter((s) => inherit.has(s) && owns(s)) : undefined,
       updatedAt: Date.now(),
     };
@@ -298,6 +311,8 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
       inheritRow("view"),
       row(t("Context mode"), selMode),
       inheritRow("contextMode"),
+      row(t("Notifications for sessions"), selNotify),
+      inheritRow("notify"),
       row(t("Pi system prompt"), selSystem),
       customRow,
       inheritRow("systemPrompt"),

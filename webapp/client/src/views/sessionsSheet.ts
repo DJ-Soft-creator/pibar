@@ -1,6 +1,6 @@
 // The sheet of one session (task H1, the desktop's sessionMenu of src/main/sessionGroups.ts): rename, colour, pin,
-// group, move to project, reminder, export, copy the session, copy session id, mark (un)read, delete – plus the same
-// actions for a multi-selection (H4). Everything is stored with meta_set_session; the other fields of an entry are kept.
+// group, move to project, notify (standard/on/off, spec 2.7), reminder, export, copy the session, copy session id,
+// mark (un)read, delete – plus the same actions for a multi-selection (H4). Everything is stored with meta_set_session; the other fields of an entry are kept.
 import { api, type SessionGroup } from "@shared/api";
 import { copyText, h, openModal, toast } from "@shared/dom";
 import { cleanTitle } from "@shared/format";
@@ -186,6 +186,17 @@ async function deleteKeys(keys: string[]) {
   if (deleted) toast(deleted === 1 ? t("Session deleted") : t("{n} sessions deleted", { n: deleted }));
 }
 
+/** "Notify when Pi is done" (spec 2.7): standard (project → default), on or off */
+function notifyPicker(key: string) {
+  const cur = metaOf(key).notify;
+  const items: SheetItem[] = [
+    { label: t("Default"), selected: !cur, onSelect: () => setMeta(key, { notify: undefined }) },
+    { label: t("On"), selected: cur === "on", onSelect: () => setMeta(key, { notify: "on" }) },
+    { label: t("Off"), selected: cur === "off", onSelect: () => setMeta(key, { notify: "off" }) },
+  ];
+  actionSheet(t("Notify"), items);
+}
+
 /** "⋯" or a long press on a row */
 export function sessionSheet(r: ListRow) {
   const m = metaOf(r.key);
@@ -212,6 +223,11 @@ export function sessionSheet(r: ListRow) {
       label: t("Move to project"),
       desc: project ? pathName(projects(), project) : t("No project"),
       onSelect: () => projectPicker(r),
+    },
+    {
+      label: t("Notify"),
+      desc: m.notify === "on" ? t("On") : m.notify === "off" ? t("Off") : t("Default"),
+      onSelect: () => notifyPicker(r.key),
     },
     {
       label: m.remindAt ? t("Change reminder") : t("Remind me later"),
