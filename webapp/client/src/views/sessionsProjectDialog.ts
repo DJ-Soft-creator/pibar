@@ -2,7 +2,8 @@
 // folder (main projects; folder picker over list_dirs), colour, preset, view, context mode, Pi's system prompt, the
 // project specification, the notification for its sessions (spec 2.7) and the colour names; a subproject
 // (@shared/subprojects) gets "Inherit" switches and lives in its main project's folder. The sheet
-// offers a new session or subproject, editing and deleting.
+// offers a new session or subproject, editing and deleting. Main projects also get the journal fields (day
+// sessions, spec 2.1, sessionsProjectDaily.ts – `daily` is not inherited by subprojects).
 import { type Project } from "@shared/api";
 import { h, toast, openModal } from "@shared/dom";
 import { baseName, shortPath } from "@shared/format";
@@ -14,6 +15,7 @@ import { state } from "../state";
 import { button } from "../ui";
 import { startNewSession } from "./newSession";
 import { data, prefs, projects, saveProject } from "./sessionsData";
+import { dailyFields } from "./sessionsProjectDaily";
 import { pickFolder } from "./sessionsOrg";
 import { deleteProjectTree } from "./sessionsProjects";
 import { hostName } from "./sessionsRows";
@@ -129,6 +131,8 @@ export function projectDialog(existing?: Project, hostId?: string, dir?: string,
     { rows: 6, placeholder: t("e.g. You are a careful senior developer. Answer briefly and in German. …") },
     promptFrom?.customPrompt ?? "",
   );
+  // day sessions (journal, spec 2.1): only for main projects – subprojects keep an existing `daily` as it is
+  const daily = sub ? null : dailyFields(existing);
   const spec = h(
     "textarea",
     { rows: 6, placeholder: t("e.g. goal, tech stack, conventions, what to avoid – Pi gets this in every session of the project") },
@@ -232,6 +236,7 @@ export function projectDialog(existing?: Project, hostId?: string, dir?: string,
       notify: owns("notify") ? notifyPick : undefined,
       colorLabels: Object.keys(labels).length ? labels : undefined,
       color: selColor.value || undefined,
+      daily: sub ? existing?.daily : daily?.value(),
       preset: owns("preset") ? selPreset.value : undefined,
       view: owns("view") ? selView.value : undefined,
       contextMode: owns("contextMode") && isContextMode(selMode.value) ? selMode.value : undefined,
@@ -270,6 +275,8 @@ export function projectDialog(existing?: Project, hostId?: string, dir?: string,
         : null,
       sub ? null : field(t("Host"), selHost),
       sub ? null : h("div", { class: "field" }, h("span", { class: "field-label" }, t("Folder")), h("div", { class: "sl-folder-row" }, inDir, browse)),
+      daily?.checkRow ?? null,
+      daily?.box ?? null,
       field(t("Colour"), selColor),
       field(t("Inference preset"), selPreset),
       inheritSwitch("preset"),

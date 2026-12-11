@@ -1513,6 +1513,15 @@ const de = {
   "Keep yesterday's session": "Gestrige Session weiter nutzen",
   "New session from midnight on": "Ab Mitternacht neue Session",
   "Today's name: {name}": "Name für heute: {name}",
+  // journal buttons of the webapp session list (spec 2.8)
+  Journal: "Journal",
+  "Call in the day session": "Anruf in der Tages-Session",
+  "Which journal day?": "Welcher Journal-Tag?",
+  "The day switches at {at}.": "Der Tag wechselt um {at} Uhr.",
+  "Yesterday is {name}.": "Gestern ist {name}.",
+  "New day session ({name})": "Neue Tages-Session ({name})",
+  "Continue {name}": "Weiter mit {name}",
+  "Start call": "Anruf starten",
 } as const;
 
 export type Msg = keyof typeof de;

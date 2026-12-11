@@ -43,6 +43,11 @@
   min-width: 40px;
 }
 
+/* the journal buttons (📓 📞) take the place of a button in the head row (journal.ts) */
+.sl-journal {
+  display: contents;
+}
+
 .sl .toolbar {
   position: sticky;
   top: 0;

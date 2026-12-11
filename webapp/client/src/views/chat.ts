@@ -18,6 +18,7 @@ import { onSocketMessage, onSocketOpen, socketSend } from "../socketBus";
 import { go, openChat, rememberChat, state, type ChatTarget } from "../state";
 import { button } from "../ui";
 import { ChatCall } from "./chatCall";
+import { takeArmedCall } from "./journal";
 import { Composer } from "./chatComposer";
 import { diagnoseDialog, questionDialog, uiRequest } from "./chatDialogs";
 import { refreshBranches, subagentDialog, userAction } from "./chatExtras";
@@ -52,6 +53,8 @@ export class ChatView {
   /** Time of the last scroll input by the user, incl. the momentum scroll after the finger lifts */
   private userAt = 0;
   private questions: QuestionGroup[] = [];
+  /** 📞 from the journal button armed a call for this chat (starts once it is open) */
+  private armedCall = false;
   disposed = false;
 
   constructor(readonly target: ChatTarget) {
@@ -97,6 +100,11 @@ export class ChatView {
       draft: (text) => this.composer.insert(text),
       anchor: () => this.composer.el,
       setActive: (on) => this.composer.setCallActive(on),
+      // a blocked journal call (iOS: no gesture) gets the big start button; a manual call keeps the hint
+      blocked: (retry) =>
+        this.armedCall
+          ? this.callFallback(retry)
+          : toast(t("No access to the microphone – allow it for this page in the browser settings."), "err"),
     });
     this.statusLine = h("button", { class: "status-line", type: "button", "aria-label": t("Session statistics"), onclick: () => void statsSheet(this.session) });
     this.el = h("div", { class: "chat" }, head, this.scroller, this.activity, this.undoBar, this.questionBar, this.composer.el, this.statusLine);
@@ -105,6 +113,7 @@ export class ChatView {
   // ------------------------------------------------------------------ lifecycle
 
   async start() {
+    this.armedCall = takeArmedCall(this.target);
     this.list.note(t("Starting Pi on {host} …", { host: this.target.hostName }), "loading");
     this.unlisten.push(
       await listen<{ handle: number; event: PiEvent; seq?: number }>("pi-event", (e) => {
@@ -133,6 +142,22 @@ export class ChatView {
     }
     this.composer.setQuickActions(this.session.shared.quickActions);
     await this.afterAttach(a.joined);
+    // 📞 from the journal: start the call right away (iOS may block it → the big start button)
+    if (this.armedCall) this.call.toggle();
+  }
+
+  /** iOS blocked the journal call (audio needs a user gesture): a big button starts it from a real tap */
+  private callFallback(retry: () => void) {
+    const btn = h(
+      "button",
+      { type: "button", class: "call-start-fallback", onclick: () => {
+        btn.remove();
+        retry();
+      } },
+      `📞 ${t("Start call")}`,
+    );
+    this.el.append(btn);
+    btn.focus();
   }
 
   /**

@@ -19,6 +19,11 @@ export interface ChatCallHost {
   anchor(): HTMLElement;
   /** The phone button shows whether a call runs */
   setActive(on: boolean): void;
+  /**
+   * iOS only allows audio from a user gesture: a start that was blocked (no microphone permission from a tap,
+   * e.g. right after opening the chat) is offered as a big button instead of an error toast; retry starts again
+   */
+  blocked?(retry: () => void): void;
 }
 
 export class ChatCall {
@@ -57,6 +62,10 @@ export class ChatCall {
       if (this.ctrl !== ctrl) return;
       this.end();
       const name = (e as { name?: string }).name;
+      if ((name === "NotAllowedError" || name === "SecurityError") && this.host.blocked) {
+        this.host.blocked(() => this.toggle());
+        return;
+      }
       toast(
         name === "NotAllowedError" || name === "SecurityError"
           ? t("No access to the microphone – allow it for this page in the browser settings.")
