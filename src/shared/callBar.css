@@ -36,7 +36,7 @@
 .call-bar[data-phase="speaking"] .cb-dot {
   background: var(--accent);
 }
-.call-bar.muted .cb-dot {
+.call-bar[data-phase="paused"] .cb-dot {
   background: var(--muted);
   animation: none;
 }
@@ -67,6 +67,45 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* the running recording: a red pulsing point and its time (mm:ss) */
+.call-bar .cb-time {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  color: var(--danger);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.call-bar .cb-time[hidden] {
+  display: none;
+}
+.call-bar .cb-time i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--danger);
+  animation: cb-pulse 1s ease-in-out infinite;
+}
+.call-bar .cb-note,
+.call-bar .cb-ask {
+  flex: 1 1 100%;
+  color: var(--muted);
+}
+.call-bar .cb-ask {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+}
+.call-bar .cb-ask[hidden],
+.call-bar .cb-note[hidden] {
+  display: none;
+}
+.call-bar .cb-ask-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
 .call-bar .cb-acts {
   display: flex;
   gap: 6px;
@@ -87,7 +126,8 @@
 .call-bar .cb-btn:hover {
   border-color: var(--accent);
 }
-.call-bar .cb-talk.on {
+.call-bar .cb-talk.on,
+.call-bar .cb-latch.on {
   background: var(--danger);
   border-color: var(--danger);
   color: #fff;

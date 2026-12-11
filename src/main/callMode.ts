@@ -1,12 +1,14 @@
 // Call mode in the main window: the phone button next to the microphone starts a spoken conversation with the session
 // on screen (src/shared/call.ts) and shows its bar above the input (src/shared/callBar.ts). The call stays with that
 // session until it is hung up or the session is closed; the answer is read aloud instead of "Read answers aloud".
+// What a call leaves behind (hung up or a recording that ended) goes into the input as a draft, and "🎙" marks the
+// running call in the menu bar next to "🖥 Pi".
 import { api } from "../shared/api";
 import { CallController } from "../shared/call";
 import { CallBar } from "../shared/callBar";
-import { errMsg, toast } from "../shared/dom";
+import { $, errMsg, toast } from "../shared/dom";
 import { getLang, t } from "../shared/i18n";
-import { speak, stopSpeaking } from "../shared/voice";
+import { pauseSpeaking, resumeSpeaking, speak, stopSpeaking } from "../shared/voice";
 import type { SessionTab } from "./sessionTab";
 import { state } from "./state";
 
@@ -28,6 +30,11 @@ export function inCall(): boolean {
   return !!current;
 }
 
+/** "🎙" in the menu bar while a call runs (next to "🖥 Pi" when a session sees the screen) */
+function markCall(on: boolean) {
+  void api.indicator("call", on).catch(() => {});
+}
+
 export function hangUp() {
   const c = current;
   if (!c) return;
@@ -35,12 +42,29 @@ export function hangUp() {
   c.tab.call = null;
   c.ctrl.hangUp();
   c.bar.dispose();
+  markCall(false);
   render();
+}
+
+/**
+ * Put a text at the end of the input of the session: a draft, never sent. Another session on screen? Then the text
+ * stays with the session of the call and is shown when it is opened.
+ */
+function appendDraft(tab: SessionTab, text: string) {
+  const input = $("input") as HTMLTextAreaElement | null;
+  const join = (cur: string) => (cur && !/\s$/.test(cur) ? `${cur} ${text}` : cur + text);
+  if (state.active === tab && input) {
+    input.value = join(input.value);
+    input.dispatchEvent(new Event("input")); // the input grows
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  } else tab.draft = join(tab.draft);
 }
 
 async function startCall(tab: SessionTab, composer: HTMLElement) {
   if (!tab.alive) return toast(t("Pi has stopped."), "err");
   const voice = state.config.voice;
+  let bar: CallBar | null = null;
   const ctrl: CallController = new CallController(voice?.call, {
     send: async (text) => {
       if (!tab.alive) {
@@ -53,10 +77,15 @@ async function startCall(tab: SessionTab, composer: HTMLElement) {
     transcribe: (data, mime) => api.transcribe(data, mime),
     speak: (text) => speak(state.config.voice, text, getLang()),
     stopSpeaking,
+    pauseSpeaking,
+    resumeSpeaking,
+    draft: (text) => appendDraft(tab, text),
+    // the question after 30 minutes is answered in the bar of the call
+    ask: (question) => (bar ? bar.ask(question) : Promise.resolve("continue")),
     onChange: () => current?.ctrl === ctrl && current.bar.update(),
     onError: (msg) => toast(`${t("Call mode")}: ${msg}`, "err", 8000),
   });
-  const bar = new CallBar(ctrl, hangUp);
+  bar = new CallBar(ctrl, hangUp);
   current = { tab, ctrl, bar };
   tab.call = {
     answered: (answer, failed) => ctrl.answered(failed ? t("Pi could not answer.") : answer),
@@ -64,6 +93,7 @@ async function startCall(tab: SessionTab, composer: HTMLElement) {
   };
   composer.before(bar.el);
   render();
+  markCall(true);
   try {
     await ctrl.start();
   } catch (e) {

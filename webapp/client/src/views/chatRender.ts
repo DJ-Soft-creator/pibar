@@ -12,7 +12,7 @@ import type { AssistantMessage, Content, PiEvent, PiMessage, ToolArgs } from "@s
 import { stripPlanMode } from "@shared/planMode";
 import { placeTool, refreshToolGroup, type ToolGroupSelectors } from "@shared/toolGroups";
 import { isSubagentTool, subagentFromArgs, subagentFromDetails, type SubagentCall } from "@shared/subagents";
-import { canSpeak, isSpeaking, speakText, stopSpeaking } from "../voiceInput";
+import { canSpeak, isSpeaking, speakText, stopSpeaking } from "../readAloud";
 
 export type UserAction = "edit" | "rerun" | "rewind" | "reuse" | "copy";
 

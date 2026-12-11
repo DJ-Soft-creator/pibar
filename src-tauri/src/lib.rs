@@ -349,19 +349,89 @@ fn screen_show(app: AppHandle) {
     screen::show(&app)
 }
 
-/// Mark in the menu bar that a session may see or operate the screen
-#[tauri::command]
-fn screen_indicator(app: AppHandle, active: bool) {
+/// The marks in the menu bar: which of them are on (a session may see the screen, a call is running)
+#[derive(Clone, Copy, Default)]
+struct Marks {
+    screen: bool,
+    call: bool,
+}
+
+/// The marks that are on right now (command `indicator_set` keeps them up to date)
+static MARKS: std::sync::Mutex<Marks> = std::sync::Mutex::new(Marks { screen: false, call: false });
+
+/// One mark of the menu bar
+#[derive(Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Indicator {
+    Screen,
+    Call,
+}
+
+/// Title of the menu bar for the marks that are on: "🖥 Pi" for screen sharing, "🎙" for a call, both together
+/// (only macOS shows a title in the menu bar, elsewhere the tip says it)
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn marks_title(m: Marks) -> Option<&'static str> {
+    match (m.screen, m.call) {
+        (false, false) => None,
+        (true, false) => Some("🖥 Pi"),
+        (false, true) => Some("🎙"),
+        (true, true) => Some("🖥 Pi · 🎙"),
+    }
+}
+
+/// Tip of the menu bar: what the marks that are on mean
+fn marks_tip(m: Marks) -> String {
     use i18n::tr;
+    let mut parts: Vec<String> = Vec::new();
+    if m.screen {
+        parts.push(tr("PiBar – Pi may see your screen", "PiBar – Pi darf deinen Bildschirm sehen"));
+    }
+    if m.call {
+        parts.push(tr("PiBar – a call is running", "PiBar – ein Anruf läuft"));
+    }
+    if parts.is_empty() {
+        "PiBar".to_string()
+    } else {
+        parts.join(" · ")
+    }
+}
+
+/// Put a mark in the menu bar on or off (screen sharing, running call); both can be on at the same time
+#[tauri::command]
+fn indicator_set(app: AppHandle, kind: Indicator, active: bool) {
+    let marks = {
+        let mut m = MARKS.lock().unwrap_or_else(|e| e.into_inner());
+        match kind {
+            Indicator::Screen => m.screen = active,
+            Indicator::Call => m.call = active,
+        }
+        *m
+    };
     if let Some(tray) = app.tray_by_id("pibar") {
         #[cfg(target_os = "macos")]
-        let _ = tray.set_title(if active { Some("🖥 Pi") } else { None });
-        let tip = if active {
-            tr("PiBar – Pi may see your screen", "PiBar – Pi darf deinen Bildschirm sehen")
-        } else {
-            "PiBar".into()
-        };
-        let _ = tray.set_tooltip(Some(tip));
+        let _ = tray.set_title(marks_title(marks));
+        let _ = tray.set_tooltip(Some(marks_tip(marks)));
+    }
+}
+
+#[cfg(test)]
+mod indicator_tests {
+    use super::*;
+
+    #[test]
+    fn the_menu_bar_title_shows_both_marks() {
+        assert_eq!(marks_title(Marks::default()), None);
+        assert_eq!(marks_title(Marks { screen: true, call: false }), Some("🖥 Pi"));
+        assert_eq!(marks_title(Marks { screen: false, call: true }), Some("🎙"));
+        assert_eq!(marks_title(Marks { screen: true, call: true }), Some("🖥 Pi · 🎙"));
+    }
+
+    #[test]
+    fn the_tip_names_every_mark_that_is_on() {
+        assert_eq!(marks_tip(Marks::default()), "PiBar");
+        let both = marks_tip(Marks { screen: true, call: true });
+        assert!(both.contains('·'), "{both}");
+        assert_ne!(both, marks_tip(Marks { screen: true, call: false }));
     }
 }
 
@@ -846,7 +916,7 @@ pub fn run() {
             screen_install,
             screen_act,
             screen_show,
-            screen_indicator,
+            indicator_set,
             bg_follow,
             bg_running,
             bg_stop,

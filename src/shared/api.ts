@@ -1,5 +1,5 @@
 // Interface to the Rust core: types and all invoke() calls (counterpart: src-tauri/src/lib.rs)
-import type { CallCfg } from "./call";
+import type { CallCfg } from "./callVad";
 import { invoke } from "@tauri-apps/api/core";
 import type { PiResult } from "./piProtocol";
 import type { SessionOutline } from "./branches";
@@ -743,8 +743,8 @@ export const api = {
     invoke<ScreenShot>("screen_act", { action, hide, showAfter }),
   /** Bring PiBar back after it hid itself for screen actions */
   screenShow: () => invoke<void>("screen_show"),
-  /** "🖥 Pi" in the menu bar while a session may see the screen */
-  screenIndicator: (active: boolean) => invoke<void>("screen_indicator", { active }),
+  /** A mark in the menu bar: "screen" = "🖥 Pi" (a session may see the screen), "call" = "🎙" (a call runs) */
+  indicator: (kind: "screen" | "call", active: boolean) => invoke<void>("indicator_set", { kind, active }),
   /** What a Pi process wrote to stderr (tail) */
   piStderr: (handle: number) => invoke<string>("pi_stderr", { handle }),
   /** Diagnosis report for a host (Pi, environment, model config, reachability), see src-tauri/src/diag.rs */
