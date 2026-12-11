@@ -1,6 +1,7 @@
 // Collecting store of the quick bar (spec 2.6), pure logic: entries with time and target, which groups are due
 // X minutes after their last entry, and the collected message as one text. The storage itself (localStorage in the
 // main window) and the timers live in src/main/collector.ts; tested in collector.test.ts.
+import type { QuickTarget } from "./api";
 
 /** One collected text: when it came in and where it goes (bar target key; "day" targets carry the journal day) */
 export interface CollectorEntry {
@@ -45,12 +46,17 @@ export interface DueGroup {
   entries: CollectorEntry[];
 }
 
+/** Minutes of silence, clamped into 1…120 (a broken value falls back to 10) */
+function clampMinutes(minutes: number): number {
+  return Math.min(120, Math.max(1, Math.round(Number.isFinite(minutes) ? minutes : 10)));
+}
+
 /**
  * The groups that are due now: entries grouped per target, a group due X minutes after the LAST entry of its
  * target. Ordered by due time; groups still waiting are left out.
  */
 export function dueGroups(entries: CollectorEntry[], now: number, minutes: number): DueGroup[] {
-  const wait = Math.min(120, Math.max(1, Math.round(Number.isFinite(minutes) ? minutes : 10))) * 60_000;
+  const wait = clampMinutes(minutes) * 60_000;
   const byTarget = new Map<string, CollectorEntry[]>();
   for (const e of entries) {
     const list = byTarget.get(e.target);
@@ -64,6 +70,39 @@ export function dueGroups(entries: CollectorEntry[], now: number, minutes: numbe
     if (at <= now) due.push({ target, due: at, entries: list });
   }
   return due.sort((a, b) => a.due - b.due);
+}
+
+/**
+ * The group key of a target (spec 2.6): entries of one target share a group and never mix with another one –
+ * a day target carries its journal day, so yesterday's entries stay in yesterday's group, and the "bar" key
+ * names the ⇄ slot (standard/alternative) that collected them.
+ */
+export function groupOfTarget(q: QuickTarget): string {
+  switch (q.kind) {
+    case "bar": {
+      const slot = q.slot === "alternative" ? "alt" : "std";
+      return q.date ? `bar:${slot}:${q.date}` : `bar:${slot}`;
+    }
+    case "active":
+      return "active";
+    case "session":
+      return `session:${q.hostId ?? ""}|${q.path ?? ""}`;
+    case "tab":
+      return `tab:${q.key ?? ""}`;
+    case "new":
+      return `new:${q.hostId ?? ""}`;
+  }
+}
+
+/** Timestamp of the earliest due group (null = nothing collected): the last entry of each target plus the wait */
+export function nextDueAt(entries: CollectorEntry[], minutes: number): number | null {
+  if (!entries.length) return null;
+  const wait = clampMinutes(minutes) * 60_000;
+  const last = new Map<string, number>();
+  for (const e of entries) last.set(e.target, Math.max(last.get(e.target) ?? 0, e.at));
+  let next = Infinity;
+  for (const at of last.values()) next = Math.min(next, at + wait);
+  return next;
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");

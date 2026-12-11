@@ -1,7 +1,16 @@
 // Tests for collector.ts: adding and removing entries, due groups (per target, X minutes after the last entry)
 // and the collected message.
 import { describe, expect, it } from "vitest";
-import { addEntry, composeCollected, type CollectorEntry, dueGroups, newEntryId, removeEntry } from "./collector";
+import {
+  addEntry,
+  composeCollected,
+  type CollectorEntry,
+  dueGroups,
+  groupOfTarget,
+  newEntryId,
+  nextDueAt,
+  removeEntry,
+} from "./collector";
 
 const entry = (o: Partial<CollectorEntry> & { id: string }): CollectorEntry => ({
   at: 0,
@@ -84,5 +93,47 @@ describe("composeCollected", () => {
     expect(
       composeCollected([entry({ id: "1", at: new Date(2026, 0, 2, 9, 5).getTime(), text: "solo" })], "Notes"),
     ).toBe("Notes (1):\n\n[09:05] solo");
+  });
+  it("repeated entries of the same target stay separate and keep their times", () => {
+    const at = (h: number, m: number) => new Date(2026, 11, 11, h, m).getTime();
+    const list = addEntry(
+      addEntry([], { text: "same", target: "x" }, at(14, 1)),
+      { text: "same", target: "x" },
+      at(14, 2),
+    );
+    expect(list).toHaveLength(2);
+    expect(composeCollected(list, "Notes")).toContain("[14:01] same\n\n[14:02] same");
+  });
+});
+
+describe("groupOfTarget", () => {
+  it("the ⇄ slot separates the groups, a day target also its journal day", () => {
+    expect(groupOfTarget({ kind: "bar" })).toBe("bar:std");
+    expect(groupOfTarget({ kind: "bar", slot: "alternative" })).toBe("bar:alt");
+    expect(groupOfTarget({ kind: "bar", slot: "alternative", date: "2026-12-11" })).toBe("bar:alt:2026-12-11");
+    expect(groupOfTarget({ kind: "bar", date: "2026-12-10" })).not.toBe(
+      groupOfTarget({ kind: "bar", date: "2026-12-11" }),
+    );
+  });
+  it("the plain targets get their own stable keys", () => {
+    expect(groupOfTarget({ kind: "active" })).toBe("active");
+    expect(groupOfTarget({ kind: "session", hostId: "h", path: "/p" })).toBe("session:h|/p");
+    expect(groupOfTarget({ kind: "tab", key: "h|new-x" })).toBe("tab:h|new-x");
+    expect(groupOfTarget({ kind: "new", hostId: "h" })).toBe("new:h");
+  });
+});
+
+describe("nextDueAt", () => {
+  it("null without entries, otherwise the earliest target's clock", () => {
+    expect(nextDueAt([], 10)).toBeNull();
+    const list = [entry({ id: "1", at: 0, target: "x" }), entry({ id: "2", at: 2 * MIN, target: "y" })];
+    expect(nextDueAt(list, 10)).toBe(10 * MIN); // x due at 10, y due at 12 → the earliest one
+  });
+  it("a new entry moves its target's clock", () => {
+    expect(nextDueAt([entry({ id: "1", at: 5 * MIN })], 10)).toBe(15 * MIN);
+  });
+  it("broken minutes fall back into 1…120 like dueGroups", () => {
+    expect(nextDueAt([entry({ id: "1", at: 0 })], 0)).toBe(MIN);
+    expect(nextDueAt([entry({ id: "1", at: 0 })], 500)).toBe(120 * MIN);
   });
 });

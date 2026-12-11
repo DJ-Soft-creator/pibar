@@ -62,6 +62,18 @@
           </svg>
         </button>
       </div>
+      <!-- Collecting store (spec 2.6): a discreet line, only while something is collected -->
+      <div class="qcollect" id="q-collect" hidden>
+        <span class="qcollect-sum" id="q-collect-sum"></span>
+        <button
+          id="q-collect-send"
+          class="qmini qcollect-send"
+          data-i18n-title="Send the collected notes now"
+          data-i18n="Send now"
+        ></button>
+        <button id="q-collect-toggle" class="qmini" data-i18n-title="Show the collected notes">⌄</button>
+      </div>
+      <div class="qcollect-list" id="q-collect-list" hidden></div>
       <div class="qnight" id="q-night" hidden>
         <span class="qnight-text" id="q-night-text"></span>
         <button id="q-night-keep" class="qmini qnight-btn" data-i18n-title="Use yesterday's day session"></button>

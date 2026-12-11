@@ -273,6 +273,8 @@ export interface VoiceUi {
   onError: (msg: string) => void;
   /** Called after the input text changed (resize etc.) */
   onText?: () => void;
+  /** Called after dictation was inserted into the input (the quick bar's collecting store, spec 2.6) */
+  onDictated?: () => void;
 }
 
 function setBusy(btn: HTMLButtonElement, busy: boolean) {
@@ -337,6 +339,7 @@ export function wireVoice(ui: VoiceUi) {
       }
       if (text) insertText(ui.input, text);
       ui.onText?.();
+      if (text) ui.onDictated?.(); // collecting store: the whole input becomes one entry
     } catch (e) {
       ui.onError(`${t("Dictation")}: ${e instanceof Error ? e.message : String(e)}`);
     } finally {

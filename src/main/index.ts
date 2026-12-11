@@ -9,6 +9,7 @@ import { errMsg, toast } from "../shared/dom";
 import { getLang, setLang, t, translateDom } from "../shared/i18n";
 import { applyTheme } from "../shared/theme";
 import { applyChatColors, wireChatColors } from "./colors";
+import { takeCollected, wireCollector } from "./collector";
 import { applyUiPrefs, wireChatView } from "./chatView";
 import { wireFiles } from "./files";
 import { wireLayout } from "./layout";
@@ -61,10 +62,17 @@ async function init() {
   });
 
   // Quick bar
-  await listen<QuickSubmit>("quick-submit", (e) => handleQuick(e.payload).catch((err) => toast(errMsg(err), "err")));
+  await listen<QuickSubmit>("quick-submit", (e) => {
+    // collecting store (spec 2.6): the collected notes of the same target go in front of an attachment message
+    const extra = takeCollected(e.payload.target);
+    const q = extra ? { ...e.payload, text: `${extra}\n\n${e.payload.text}` } : e.payload;
+    return handleQuick(q).catch((err) => toast(errMsg(err), "err"));
+  });
   await listen("quick-request-active", () => broadcastActive());
   // the call of the quick bar: its messages go to a session without this window coming forward (src/quick/call.ts)
   wireQuickCall();
+  // the collecting store of the quick bar (spec 2.6): entries in localStorage, sent per target when they are due
+  wireCollector();
 
   startReminderClock();
   wireActivity();

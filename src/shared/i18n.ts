@@ -1502,6 +1502,14 @@ const de = {
   "Minutes of silence": "Minuten Ruhe",
   "Collected entries go to the bar target as one message.":
     "Gesammelte Einträge gehen als eine Nachricht an das Bar-Ziel.",
+  "Collected notes": "Gesammelte Notizen",
+  "{count} collected · sends in {time}": "{count} gesammelt · sendet in {time}",
+  "Send failed – trying again …": "Senden fehlgeschlagen – neuer Versuch …",
+  "Send now": "Jetzt senden",
+  "Send the collected notes now": "Die gesammelten Notizen jetzt senden",
+  "Show the collected notes": "Die gesammelten Notizen zeigen",
+  "Hide the collected notes": "Die gesammelten Notizen verbergen",
+  "Remove this entry": "Diesen Eintrag entfernen",
   "The day target needs a project – pick one in the settings (Quick launcher).":
     "Das Tages-Ziel braucht ein Projekt – wähle es in den Einstellungen (Quick launcher).",
   "The project of the bar target is gone – pick another one in the settings (Quick launcher).":

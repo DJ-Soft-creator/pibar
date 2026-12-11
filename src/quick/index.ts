@@ -1,6 +1,6 @@
 // Quick launcher: floating input bar (window "quick", opened by hotkey from src-tauri/src/quick.rs). This module
 // only wires the bar together and sends: the target and its preselection live in targets.ts, preset/model/thinking
-// in models.ts, screenshot/OCR/files in attach.ts, the call in call.ts, the shared values in state.ts and dom.ts,
+// in models.ts, screenshot/OCR/files in attach.ts, the call in call.ts, the collecting store in collect.ts, the shared values in state.ts and dom.ts,
 // the window height in size.ts. 📌 pins the bar (ui.bar.pinned): stayOpen() also keeps it open while a call or a
 // recording runs (spec 2.5); Esc and the bar shortcut hide it in any case – and never end a call.
 import "./quick.css";
@@ -16,6 +16,7 @@ import { normalizeScale } from "../shared/textScale";
 import { isRecording, showVoiceButtons, wireVoice } from "../shared/voice";
 import { clearAttachment, hasAttachment, renderFiles, runOcr, takeShot, wireAttach } from "./attach";
 import { barShowing, callRunning, onBarShown, renderCallButton, wireCall } from "./call";
+import { collectEnabled, collectEntry, onDictated, sendNow, wireCollect } from "./collect";
 import { effortSel, improveBtn, input, micBtn, pinBtn, sendBtn, showError, store } from "./dom";
 import {
   currentPreset,
@@ -108,10 +109,18 @@ async function submit() {
 
 input.addEventListener("input", fit);
 input.addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+  if (e.key !== "Enter" || e.isComposing) return;
+  if ((e.metaKey || e.ctrlKey) && !e.shiftKey) {
+    // ⌘Enter: this target's collection plus this text go out immediately (spec 2.6)
     e.preventDefault();
-    submit();
+    void sendNow();
+    return;
   }
+  if (e.shiftKey) return; // ⇧Enter: new line
+  e.preventDefault();
+  // collecting store (spec 2.6): Enter puts the text in as an entry; a message with attachment sends at once
+  if (collectEnabled() && !hasAttachment()) void collectEntry();
+  else void submit();
 });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
@@ -131,11 +140,13 @@ wireVoice({
   config: async () => (await api.getConfig()).voice,
   onError: showError,
   onText: fit,
+  onDictated,
 });
 pinBtn.addEventListener("click", () => void setPinned(!S.pinned));
 wireTargets();
 wireAttach();
 wireCall();
+wireCollect();
 
 /** The target list changed (sessions arrived, the active session, a send): list, presets and models again */
 function rerenderTargets() {

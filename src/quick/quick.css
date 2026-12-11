@@ -375,6 +375,63 @@ textarea {
   filter: brightness(1.08);
 }
 
+/* collecting store line (spec 2.6, src/quick/collect.ts): only shown while something is collected */
+.qcollect {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 4px 0 0 44px;
+  font-size: calc(11.5px * var(--fs));
+  color: var(--q-muted);
+}
+.qcollect-sum {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.qcollect.err .qcollect-sum {
+  color: #d9443a;
+}
+.qcollect-send {
+  border: 1px solid var(--q-border);
+}
+.qcollect-list {
+  margin: 2px 0 0 44px;
+  max-height: 130px;
+  overflow-y: auto;
+}
+.qcollect-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 0;
+  font-size: calc(11.5px * var(--fs));
+  color: var(--q-muted);
+}
+.qcollect-time {
+  flex: none;
+}
+.qcollect-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.qcollect-x {
+  flex: none;
+  border: none;
+  background: transparent;
+  color: var(--q-muted);
+  font-size: calc(13px * var(--fs));
+  cursor: pointer;
+}
+.qcollect-x:hover {
+  color: #d9443a;
+}
+
 /* night question of the journal day (spec 2.2), asked when the bar opens */
 .qnight {
   display: flex;
