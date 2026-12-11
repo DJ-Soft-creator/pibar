@@ -2,9 +2,10 @@
 // resolved here to a session – the bar's targets (kind "bar", spec 2.3, planning in barTargets.ts), a session
 // without a file yet (kind "tab") or a plain target (active, session, new) – then model, thinking and the message
 // go to it. ui.bar.showMain decides whether the main window comes forward; after the send, quick-sent tells the
-// bar which session the send actually went to (its "last" target).
+// bar which session the send actually went to (its "last" target). A call from the bar uses the same resolution
+// (openQuickTarget) without showing this window, see quickCall.ts.
 import { emit } from "@tauri-apps/api/event";
-import { api, BarCfg, QuickSubmit } from "../shared/api";
+import { api, BarCfg, QuickSubmit, QuickTarget } from "../shared/api";
 import { cleanBar } from "../shared/barTarget";
 import { errMsg, toast } from "../shared/dom";
 import { withFiles, withScreenText } from "../shared/format";
@@ -77,8 +78,8 @@ async function openPlanned(plan: BarPlan): Promise<{ tab: SessionTab; created: b
 }
 
 /** Resolve the bar's target (standard or alternative, spec 2.3) and open its session */
-async function openBarTarget(q: QuickSubmit, bar: BarCfg): Promise<{ tab: SessionTab; created: boolean }> {
-  const target = (q.target.slot === "alternative" ? bar.alternative : bar.standard) ?? bar.standard;
+async function openBarTarget(q: QuickTarget, bar: BarCfg): Promise<{ tab: SessionTab; created: boolean }> {
+  const target = (q.slot === "alternative" ? bar.alternative : bar.standard) ?? bar.standard;
   const base = {
     target,
     projects: state.config.projects ?? [],
@@ -92,8 +93,8 @@ async function openBarTarget(q: QuickSubmit, bar: BarCfg): Promise<{ tab: Sessio
       metas: state.config.sessionMeta ?? {},
       loadSessions: (hostId) => api.listSessions(hostId).catch(() => []),
       now: new Date(),
-      date: q.target.date,
-      night: q.target.night,
+      date: q.date,
+      night: q.night,
     });
     if (!r.ok) throw new Error(failText(r.fail));
     return openPlanned(r.plan);
@@ -105,49 +106,53 @@ async function openBarTarget(q: QuickSubmit, bar: BarCfg): Promise<{ tab: Sessio
   }
   if (target.mode === "pick") throw new Error(failText("pickTarget"));
   // "last": the bar resolves the session it last used itself (kind "session"/"tab"); arriving here falls back
-  return openPlain({ ...q, target: { kind: "new" } });
+  return openPlain({ kind: "new" });
 }
 
 /** The plain targets: the active session, a session file, or a new session in the given folder */
-async function openPlain(q: QuickSubmit): Promise<{ tab: SessionTab; created: boolean }> {
-  if (q.target.kind === "active" && state.active) {
+async function openPlain(q: QuickTarget): Promise<{ tab: SessionTab; created: boolean }> {
+  if (q.kind === "active" && state.active) {
     const tab = state.active;
     activate(tab);
     return { tab, created: false };
   }
-  if (q.target.kind === "session" && q.target.hostId && q.target.path) {
-    const open = state.tabs.get(`${q.target.hostId}|${q.target.path}`);
+  if (q.kind === "session" && q.hostId && q.path) {
+    const open = state.tabs.get(`${q.hostId}|${q.path}`);
     if (open) {
       activate(open);
       return { tab: open, created: false };
     }
     return {
-      tab: await openSession(q.target.hostId, q.target.path, q.target.cwd || "~", q.target.title || ""),
+      tab: await openSession(q.hostId, q.path, q.cwd || "~", q.title || ""),
       created: false,
     };
   }
-  const hostId = q.target.hostId ?? state.config.hosts[0]?.id;
+  const hostId = q.hostId ?? state.config.hosts[0]?.id;
   if (!hostId) throw new Error(t("No host configured"));
-  const cwd = q.target.cwd || state.config.hosts.find((x) => x.id === hostId)?.defaultDir || "~";
+  const cwd = q.cwd || state.config.hosts.find((x) => x.id === hostId)?.defaultDir || "~";
   return { tab: await openSession(hostId, null, cwd, t("New session")), created: true };
+}
+
+/**
+ * Open the session a message from the quick bar goes to (spec 2.3): the bar's standard or alternative target, a
+ * session without a file yet (kind "tab") or a plain target. No model or preset is changed here, and this window
+ * is not shown – a call from the bar sends through it as well (quickCall.ts).
+ */
+export async function openQuickTarget(q: QuickTarget): Promise<{ tab: SessionTab; created: boolean }> {
+  if (q.kind === "bar") return openBarTarget(q, cleanBar(state.config.ui.bar));
+  if (q.kind === "tab") {
+    const r = barTabPlan(q.key ?? "", state.config.sessionMeta ?? {});
+    if (!r.ok) throw new Error(failText(r.fail));
+    return openPlanned(r.plan);
+  }
+  return openPlain(q);
 }
 
 /** Message from the quick bar: open the target session, set model/thinking, send, show the main window */
 export async function handleQuick(q: QuickSubmit) {
-  const bar = cleanBar(state.config.ui.bar);
   // a normal send shows the main window (ui.bar.showMain, default on); calls and collections never do (P7/P8)
-  if (bar.showMain) await api.showMain();
-  let tab: SessionTab;
-  let created: boolean;
-  if (q.target.kind === "bar") {
-    ({ tab, created } = await openBarTarget(q, bar));
-  } else if (q.target.kind === "tab") {
-    const r = barTabPlan(q.target.key, state.config.sessionMeta ?? {});
-    if (!r.ok) throw new Error(failText(r.fail));
-    ({ tab, created } = await openPlanned(r.plan));
-  } else {
-    ({ tab, created } = await openPlain(q));
-  }
+  if (cleanBar(state.config.ui.bar).showMain) await api.showMain();
+  const { tab, created } = await openQuickTarget(q.target);
   if (!tab.alive) return;
   if (tab.detached) {
     // no live process to ask: model and thinking level go with the run in the background (and stay for the session)

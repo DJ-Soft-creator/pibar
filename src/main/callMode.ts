@@ -2,7 +2,8 @@
 // on screen (src/shared/call.ts) and shows its bar above the input (src/shared/callBar.ts). The call stays with that
 // session until it is hung up or the session is closed; the answer is read aloud instead of "Read answers aloud".
 // What a call leaves behind (hung up or a recording that ended) goes into the input as a draft, and "🎙" marks the
-// running call in the menu bar next to "🖥 Pi".
+// running call in the menu bar next to "🖥 Pi". Only one call runs at a time (spec 1): a call in the quick bar ends
+// the one here, and setCallStartGuard lets the bar's side (quickCall.ts) end its call before one starts here.
 import { api } from "../shared/api";
 import { CallController } from "../shared/call";
 import { CallBar } from "../shared/callBar";
@@ -14,6 +15,13 @@ import { state } from "./state";
 
 let current: { tab: SessionTab; ctrl: CallController; bar: CallBar } | null = null;
 let button: HTMLButtonElement | null = null;
+/** Ends a call that runs elsewhere before one starts here (the quick bar, src/main/quickCall.ts) */
+let startGuard: (() => void) | null = null;
+
+/** Register what happens before a call starts in this window; null = nothing (quickCall.ts sets it) */
+export function setCallStartGuard(fn: (() => void) | null) {
+  startGuard = fn;
+}
 
 function render() {
   button?.classList.toggle("on", !!current);
@@ -35,14 +43,18 @@ function markCall(on: boolean) {
   void api.indicator("call", on).catch(() => {});
 }
 
-export function hangUp() {
+/**
+ * End the call in this window. `keepMark`: the call goes on in the quick bar, which shows "🎙" for itself – then
+ * the mark stays on instead of being cleared here.
+ */
+export function hangUp(keepMark?: boolean) {
   const c = current;
   if (!c) return;
   current = null;
   c.tab.call = null;
   c.ctrl.hangUp();
   c.bar.dispose();
-  markCall(false);
+  if (!keepMark) markCall(false);
   render();
 }
 
@@ -63,6 +75,7 @@ function appendDraft(tab: SessionTab, text: string) {
 
 async function startCall(tab: SessionTab, composer: HTMLElement) {
   if (!tab.alive) return toast(t("Pi has stopped."), "err");
+  startGuard?.(); // a call in the quick bar ends first: one microphone in the whole app (spec 1)
   const voice = state.config.voice;
   let bar: CallBar | null = null;
   const ctrl: CallController = new CallController(voice?.call, {
@@ -85,11 +98,11 @@ async function startCall(tab: SessionTab, composer: HTMLElement) {
     onChange: () => current?.ctrl === ctrl && current.bar.update(),
     onError: (msg) => toast(`${t("Call mode")}: ${msg}`, "err", 8000),
   });
-  bar = new CallBar(ctrl, hangUp);
+  bar = new CallBar(ctrl, () => hangUp());
   current = { tab, ctrl, bar };
   tab.call = {
     answered: (answer, failed) => ctrl.answered(failed ? t("Pi could not answer.") : answer),
-    closed: hangUp,
+    closed: () => hangUp(),
   };
   composer.before(bar.el);
   render();

@@ -5,6 +5,8 @@ import { t, type Msg } from "../shared/i18n";
 
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
+/** The rounded card of the bar: everything the bar shows lives in it and its height decides the window height */
+export const qbar = $("qbar");
 export const input = $<HTMLTextAreaElement>("q-input");
 export const targetSel = $<HTMLSelectElement>("q-target");
 export const sendBtn = $<HTMLButtonElement>("q-send");
@@ -16,6 +18,7 @@ export const modelSel = $<HTMLSelectElement>("q-model");
 export const effortSel = $<HTMLSelectElement>("q-effort");
 export const micBtn = $<HTMLButtonElement>("q-mic");
 export const improveBtn = $<HTMLButtonElement>("q-improve");
+export const callBtn = $<HTMLButtonElement>("q-call");
 export const pinBtn = $<HTMLButtonElement>("q-pin");
 export const slotWrap = $("q-slot-wrap");
 export const slotBtn = $<HTMLButtonElement>("q-slot");

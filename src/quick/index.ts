@@ -1,19 +1,21 @@
 // Quick launcher: floating input bar (window "quick", opened by hotkey from src-tauri/src/quick.rs). This module
 // only wires the bar together and sends: the target and its preselection live in targets.ts, preset/model/thinking
-// in models.ts, screenshot/OCR/files in attach.ts, the shared values in state.ts and dom.ts, the window height in
-// size.ts. 📌 pins the bar (ui.bar.pinned): stayOpen() is the hook P7 extends by "a call or a recording is
-// running"; Esc and the bar shortcut hide it in any case.
+// in models.ts, screenshot/OCR/files in attach.ts, the call in call.ts, the shared values in state.ts and dom.ts,
+// the window height in size.ts. 📌 pins the bar (ui.bar.pinned): stayOpen() also keeps it open while a call or a
+// recording runs (spec 2.5); Esc and the bar shortcut hide it in any case – and never end a call.
 import "./quick.css";
 import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api, QuickSubmit, Theme } from "../shared/api";
+import { barStaysOpen } from "../shared/barCall";
 import { setLang, t, translateDom } from "../shared/i18n";
 import { splitModelKey } from "../shared/presets";
 import { applyTheme } from "../shared/theme";
 import { normalizeScale } from "../shared/textScale";
 import { isRecording, showVoiceButtons, wireVoice } from "../shared/voice";
 import { clearAttachment, hasAttachment, renderFiles, runOcr, takeShot, wireAttach } from "./attach";
+import { barShowing, callRunning, onBarShown, renderCallButton, wireCall } from "./call";
 import { effortSel, improveBtn, input, micBtn, pinBtn, sendBtn, showError, store } from "./dom";
 import {
   currentPreset,
@@ -29,9 +31,10 @@ import { bar, K, rememberSent, S, shot } from "./state";
 import { fit } from "./size";
 import type { QuickSentLike } from "../shared/barPick";
 
-/** 📌 pinned (ui.bar.pinned): the bar stays open when the window loses focus */
+/** 📌 pinned (ui.bar.pinned): the bar stays open when the window loses focus – and never while a call or a
+ *  recording runs, pinned or not (spec 2.5) */
 function stayOpen(): boolean {
-  return S.pinned;
+  return barStaysOpen({ pinned: S.pinned, callRunning: callRunning(), recording: isRecording() });
 }
 
 /** Hide the bar on purpose (Esc, shortcut): pinning does not keep it open */
@@ -132,6 +135,7 @@ wireVoice({
 pinBtn.addEventListener("click", () => void setPinned(!S.pinned));
 wireTargets();
 wireAttach();
+wireCall();
 
 /** The target list changed (sessions arrived, the active session, a send): list, presets and models again */
 function rerenderTargets() {
@@ -149,6 +153,7 @@ async function refresh() {
   // text size chosen in the main window (see src/shared/textScale.ts)
   document.documentElement.style.setProperty("--fs", String(normalizeScale(cfg.ui.fontScale)));
   showVoiceButtons({ mic: micBtn, improveBtn }, cfg.voice);
+  renderCallButton();
   S.pinned = bar().pinned;
   renderPin();
   applyBarTarget();
@@ -174,7 +179,9 @@ listen("quick-show", () => {
   resetModelErrors();
   input.focus();
   input.select();
-  refresh().catch(() => {});
+  // a call shortcut may arrive while the bar is still loading: it starts once the target list is there
+  barShowing();
+  refresh().then(onBarShown, onBarShown);
   fit();
 });
 listen<QuickSentLike | null>("quick-sent", (e) => {
@@ -186,9 +193,6 @@ listen<{ hostId: string; path: string | null; title: string } | null>("main-acti
   S.active = e.payload;
   rerenderTargets();
 });
-// The call shortcut (ui.bar.callTap) showed the bar and asked for a call. P7 starts the call here (spec 2.5);
-// until then the event is only logged, so the shortcut can be checked.
-listen("quick-call", () => console.info("quick-call"));
 
 getCurrentWindow()
   .onFocusChanged(({ payload: focused }) => {

@@ -2,7 +2,7 @@
 // window, the attachment (screenshot, OCR, files), the pin (📌) and the bar's target choice – which of the two
 // targets (⇄) is active, the session the bar last sent to (quick-sent) and the night answer. One module so
 // targets.ts, models.ts, attach.ts and index.ts share it instead of importing each other.
-import { AppConfig, BarTarget, ModelInfo, SessionInfo } from "../shared/api";
+import { AppConfig, BarTarget, ModelInfo, QuickTarget, SessionInfo } from "../shared/api";
 import { cleanBar } from "../shared/barTarget";
 import { cleanNightAnswer, nightStoreKey, type BarSlot, type QuickSentLike } from "../shared/barPick";
 import { ymd } from "../shared/daily";
@@ -45,6 +45,9 @@ export interface BarState {
   slot: BarSlot;
   /** The session the bar last sent to (quick-sent), for the "last" mode */
   sent: QuickSentLike | null;
+  /** The target of the call that runs in the bar, resolved when the call started (call.ts, spec 1 "Anruf-Ziel");
+   *  null = no call. It stays until the call hangs up, so the switch time cannot move it. */
+  callTarget: QuickTarget | null;
 }
 
 export const S: BarState = {
@@ -57,6 +60,7 @@ export const S: BarState = {
   pinned: false,
   slot: "standard",
   sent: null,
+  callTarget: null,
 };
 
 // ---------- attachment (attach.ts) ----------

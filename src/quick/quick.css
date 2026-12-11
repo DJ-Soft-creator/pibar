@@ -8,6 +8,14 @@
   --q-seg: #efeeea;
   /* Text size (factor, set from the settings; every font size below is scaled with it) */
   --fs: 1;
+  /* The shared call bar (src/shared/callBar.css) uses these names; the bar maps them to its own palette */
+  --text: var(--q-text);
+  --muted: var(--q-muted);
+  --border: var(--q-border);
+  --accent: var(--q-accent);
+  --bg-elev: var(--q-seg);
+  --danger: #c8372d;
+  --ok: #2f8a4c;
   color-scheme: light;
 }
 :root[data-theme="dark"] {
@@ -18,6 +26,8 @@
   --q-hover: rgba(255, 255, 255, 0.07);
   --q-accent: #7a9cf5;
   --q-seg: #333338;
+  --danger: #f06b5f;
+  --ok: #5cc27e;
   color-scheme: dark;
 }
 @media (prefers-color-scheme: dark) {
@@ -29,6 +39,8 @@
     --q-hover: rgba(255, 255, 255, 0.07);
     --q-accent: #7a9cf5;
     --q-seg: #333338;
+    --danger: #f06b5f;
+    --ok: #5cc27e;
     color-scheme: dark;
   }
 }
@@ -343,6 +355,24 @@ textarea {
 .qslot.set {
   color: var(--q-accent);
   border-color: var(--q-accent);
+}
+
+/* the big button that starts a call whose start audio blocked (spec 2.5, src/quick/call.ts) */
+.qcall-start {
+  display: block;
+  width: 100%;
+  margin: 2px 0 6px;
+  padding: 9px 12px;
+  border: none;
+  border-radius: 10px;
+  background: var(--q-accent);
+  color: #fff;
+  font-size: calc(15px * var(--fs));
+  font-weight: 600;
+  cursor: pointer;
+}
+.qcall-start:hover {
+  filter: brightness(1.08);
 }
 
 /* night question of the journal day (spec 2.2), asked when the bar opens */

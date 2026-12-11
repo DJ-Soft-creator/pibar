@@ -3,15 +3,8 @@
 // question of the journal day (spec 2.2) and the QuickTarget a send carries. Extracted from index.ts and extended
 // by P6; every pure decision (label, journal day, slot after the switch time) lives in src/shared/barPick.ts.
 import { DailyCfg, Project, QuickTarget } from "../shared/api";
-import {
-  dayMonth,
-  nightPlan,
-  pickLabel,
-  sentTarget,
-  slotAfterSwitch,
-  switchAtOf,
-  type NightAnswer,
-} from "../shared/barPick";
+import { dayMonth, nightPlan, pickLabel, sentTarget, switchAtOf, type NightAnswer } from "../shared/barPick";
+import { slotForBar } from "../shared/barCall";
 import { cleanDaily, dailyDate, dailyName, findDailySession } from "../shared/daily";
 import { cleanTitle, shortPath } from "../shared/format";
 import { t } from "../shared/i18n";
@@ -216,7 +209,8 @@ export function applyBarTarget() {
   const stored = storedSlot();
   // when the day switches decides the reset: the alternative's switch time if there is an alternative, else the standard's
   const switchAt = switchAtOf(S.config?.projects ?? [], cfg.alternative ?? cfg.standard);
-  const slot = slotAfterSwitch(stored, new Date(), switchAt);
+  // while a call runs its target holds (spec 1): the switch time does not bring the standard target back then
+  const slot = slotForBar(stored, new Date(), switchAt, !!S.callTarget);
   S.slot = slot;
   if (stored && stored.slot !== slot) rememberSlot(slot); // the switch time put the standard target back
   S.sent = storedSent();
@@ -257,11 +251,26 @@ export function renderNight() {
   fit();
 }
 
+/** Is the night question up right now (the bar's own day target asks and nothing is answered yet)? A call waits
+ *  for that answer before it resolves its target (src/quick/call.ts, spec 2.2). */
+export function nightPending(): boolean {
+  return isBarPick() && barTargetMode() === "day" && !!nightInfo()?.ask;
+}
+
+/** What happens after an answer to the night question (a call start waits for it); null = nothing waits */
+let nightContinuation: (() => void) | null = null;
+export function afterNightAnswer(fn: (() => void) | null) {
+  nightContinuation = fn;
+}
+
 /** An answer to the night question lasts until the next switch time (stored by the date of the night) */
 export function answerNight(answer: NightAnswer) {
   rememberNight(today(), answer);
   renderTargets(); // the day name in the target changes with the answer
   input.focus();
+  const go = nightContinuation;
+  nightContinuation = null;
+  go?.();
 }
 
 // ---------- send ----------

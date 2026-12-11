@@ -14,6 +14,7 @@ import { wireFiles } from "./files";
 import { wireLayout } from "./layout";
 import { wireTerminal } from "./terminal";
 import { wireSessionSelect } from "./sessionSelect";
+import { wireQuickCall } from "./quickCall";
 import { broadcastActive, handleQuick } from "./quickBridge";
 import { startReminderClock } from "./reminders";
 import { wireSearch } from "./search";
@@ -62,6 +63,8 @@ async function init() {
   // Quick bar
   await listen<QuickSubmit>("quick-submit", (e) => handleQuick(e.payload).catch((err) => toast(errMsg(err), "err")));
   await listen("quick-request-active", () => broadcastActive());
+  // the call of the quick bar: its messages go to a session without this window coming forward (src/quick/call.ts)
+  wireQuickCall();
 
   startReminderClock();
   wireActivity();

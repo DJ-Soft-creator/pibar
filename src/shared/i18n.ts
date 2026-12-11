@@ -948,6 +948,10 @@ const de = {
   "Recording ended – the text is in the input field.": "Aufnahme beendet – der Text liegt im Eingabefeld.",
   "Call mode: talk with this session": "Anruf-Modus: mit dieser Session sprechen",
   "Call mode": "Anruf-Modus",
+  "Call: talk with this target": "Anruf: mit diesem Ziel sprechen",
+  "Another call ended": "Anderer Anruf beendet",
+  "A call needs the session open – it runs in the background.":
+    "Ein Anruf braucht die offene Session – sie läuft im Hintergrund.",
   "Pi could not answer.": "Pi konnte nicht antworten.",
   "Talk with the open session: the phone button next to the microphone starts it. Needs dictation.":
     "Mit der offenen Session sprechen: Der Telefon-Button neben dem Mikrofon startet den Anruf. Braucht Diktieren.",
