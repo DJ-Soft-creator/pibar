@@ -259,6 +259,8 @@ export interface SessionMeta {
   agentPrompt?: string;
   /** Subproject (Project id) the session lies in, below its main project; empty = the main project itself */
   subproject?: string;
+  /** Notification when Pi is done (src/shared/barTarget.ts notifyFor): "on"/"off" wins over the project; absent = the project → the default */
+  notify?: "on" | "off";
   /** The subagent rows under this session are folded away (src/main/subagents.ts) */
   kidsCollapsed?: boolean;
   /** The older versions under this session are folded away; saved on the family root (src/main/sessionVersions.ts) */
@@ -347,8 +349,22 @@ export interface Project {
   folder?: string;
   /** Position in the list (synced with the webapp; src/shared/projects.ts sortProjects); unset = after the arranged ones */
   order?: number;
+  /** Day sessions of this project (journal, src/shared/daily.ts); synced with the webapp, not inherited by subprojects; unset = off */
+  daily?: DailyCfg;
+  /** Notification when Pi is done here (src/shared/barTarget.ts notifyFor): "on"/"off"; subprojects inherit it (PROJECT_SETTINGS); unset = the default */
+  notify?: "on" | "off";
   /** Last change (ms), for the webapp sync (src/shared/metaSync.ts) */
   updatedAt?: number;
+}
+
+/** Day session (journal) settings of a project (src/shared/daily.ts): name pattern, switch time and night rule */
+export interface DailyCfg {
+  /** Name pattern, tokens YYYY, MM, DD; default "YYYY-MM-DD_Journal"; empty/broken = the default */
+  pattern: string;
+  /** Time of the day switch, "HH:MM"; default "06:00" */
+  switchAt: string;
+  /** 00:00 … switchAt: "ask" once · "keep" yesterday's day session · "new" from midnight on; default "ask" */
+  night: "ask" | "keep" | "new";
 }
 
 /**
@@ -467,6 +483,8 @@ export interface AppConfig {
     sessionNaming?: "manual" | "timestamp";
     /** Text size of the whole window as a factor (1 = 100 %), see src/main/layout.ts */
     fontScale?: number;
+    /** The quick bar (src/shared/barTarget.ts cleanBar); absent = the defaults (mode "last", collect off) */
+    bar?: BarCfg;
   };
 }
 
@@ -580,11 +598,45 @@ export interface PiResponse {
 }
 
 export interface QuickTarget {
-  kind: "active" | "new" | "session";
+  kind: "active" | "new" | "session" | "bar" | "tab";
   hostId?: string;
   path?: string;
   cwd?: string;
   title?: string;
+  /** "bar": which target of the bar sent (standard or the alternative) */
+  slot?: "standard" | "alternative";
+  /** "bar" with the day target: the journal day to find or create ("YYYY-MM-DD", src/shared/daily.ts) */
+  date?: string;
+  /** "bar" with the day target: the night answer that chose the date ("keep"/"new") */
+  night?: "keep" | "new";
+  /** "tab": settings key "<hostId>|new-…" of a session without a file yet (src/shared/pendingSessions.ts) */
+  key?: string;
+}
+
+/** Where the bar sends: one for the standard target, optionally one for the alternative (src/shared/barTarget.ts) */
+export interface BarTarget {
+  /** "day" day session · "last" session last used in the bar · "new" always a new session · "pick" choose every time */
+  mode: "day" | "last" | "new" | "pick";
+  /** Project (also a subproject); day: required · new: optional (else the default folder of the first host) */
+  projectId?: string;
+  /** Model preset for new sessions of this target; empty = project → settings (presetForNewSession) */
+  preset?: string;
+}
+
+/** ui.bar – Rust: BarCfg in UiPrefs (src-tauri/src/config.rs), every field #[serde(default)] */
+export interface BarCfg {
+  /** Default target; default { mode: "last" } = today's behaviour */
+  standard: BarTarget;
+  /** null/absent = off → no switch button in the bar */
+  alternative?: BarTarget | null;
+  /** Collecting store: minutes 1…120; default { enabled: false, minutes: 10 } (src/shared/collector.ts) */
+  collect: { enabled: boolean; minutes: number };
+  /** Normal send shows the main window like today; default true */
+  showMain: boolean;
+  /** The bar stays open on focus loss; default false */
+  pinned: boolean;
+  /** Double tap for "call" (TapKey names of doubletap.rs); default "off" */
+  callTap: string;
 }
 
 export interface ModelInfo {

@@ -174,6 +174,8 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
     },
     // the specification stays editable: inheriting means the parents' come first
     spec: () => {},
+    // the dialog has no "notify" switch (yet); it always stays inheritable (P5 adds the journal fields)
+    notify: () => {},
     colors: (off) => {
       colors.setDisabled(off);
       if (off) colors.set(cleanColorLabels(inherited?.colorLabels));
@@ -228,7 +230,8 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
       colorLabels: Object.keys(labels).length ? labels : undefined,
       color: selColor.value || undefined,
       parentId: up?.id,
-      own: sub ? PROJECT_SETTINGS.filter(owns) : undefined,
+      // only the settings the dialog shows a switch for; "notify" stays inheritable and out of `own`
+      own: sub ? PROJECT_SETTINGS.filter((s) => inherit.has(s) && owns(s)) : undefined,
       updatedAt: Date.now(),
     };
     if (existing) {

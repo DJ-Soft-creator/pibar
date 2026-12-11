@@ -148,3 +148,34 @@ test("meta commands: host rights on session keys and projects; every user has an
   const cfg = (await run("app_config_get", {})) as { presets: unknown[] };
   assert.deepEqual(cfg.presets, []);
 });
+
+test("journal fields (Project.daily/notify, SessionMeta.notify) travel unchanged through merge and persistence", (t) => {
+  const daily = { pattern: "YYYY-MM-DD_Journal", switchAt: "06:00", night: "ask" };
+  const project = {
+    id: "p1",
+    name: "P",
+    hostId: "h2",
+    dir: "~/P",
+    collapsed: false,
+    daily,
+    notify: "off",
+  };
+  // persistence: set, read back from disk, fields untouched
+  const dir = tmp(t);
+  const m = new MetaStore(dir);
+  m.setProject("p1", project);
+  m.setSession(sessionKey("h2", "/s/a.jsonl"), { name: "A", notify: "on" });
+  const back = new MetaStore(dir);
+  assert.deepEqual(back.state.projects["p1"]?.value, project);
+  assert.equal(back.state.sessions["h2|/s/a.jsonl"]?.value?.notify, "on");
+  // merge: the newer entry wins with all of its fields
+  const base = emptyState();
+  base.projects.p1 = { value: { ...project }, updatedAt: 1 };
+  const inc = emptyState();
+  inc.projects.p1 = { value: { ...project, daily: { pattern: "T", switchAt: "05:00", night: "keep" }, notify: "on" }, updatedAt: 2 };
+  inc.sessions["h2|/s/a.jsonl"] = { value: { name: "A", notify: "off" }, updatedAt: 2 };
+  assert.equal(mergeState(base, inc), true);
+  assert.deepEqual(base.projects.p1?.value?.daily, { pattern: "T", switchAt: "05:00", night: "keep" });
+  assert.equal(base.projects.p1?.value?.notify, "on");
+  assert.equal(base.sessions["h2|/s/a.jsonl"]?.value?.notify, "off");
+});

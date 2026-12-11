@@ -86,6 +86,78 @@ pub struct SessionPreset {
     pub dir: String,
 }
 
+/// Where the bar sends: one for the standard target, optionally one for the alternative (src/shared/barTarget.ts)
+#[derive(Clone, Serialize, Deserialize, Debug)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BarTargetCfg {
+    /// "day" (day session), "last" (default), "new" or "pick"
+    #[serde(default = "default_bar_mode")]
+    pub mode: String,
+    /// Project id (also a subproject); empty = none
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub project_id: String,
+    /// Model preset for new sessions of this target; empty = project → settings
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub preset: String,
+}
+
+impl Default for BarTargetCfg {
+    fn default() -> Self {
+        BarTargetCfg { mode: default_bar_mode(), project_id: String::new(), preset: String::new() }
+    }
+}
+
+/// Collecting store of the bar: text waits X minutes after the last entry, per target (src/shared/collector.ts)
+#[derive(Clone, Serialize, Deserialize, Debug)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CollectCfg {
+    pub enabled: bool,
+    /// Minutes 1…120
+    pub minutes: u32,
+}
+
+impl Default for CollectCfg {
+    fn default() -> Self {
+        CollectCfg { enabled: false, minutes: 10 }
+    }
+}
+
+/// Settings of the quick bar, desktop only (src/shared/barTarget.ts cleanBar)
+#[derive(Clone, Serialize, Deserialize, Debug)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BarCfg {
+    /// Default target; { mode: "last" } keeps today's behaviour
+    #[serde(default)]
+    pub standard: BarTargetCfg,
+    /// null/absent = off → no switch button in the bar
+    #[serde(default)]
+    pub alternative: Option<BarTargetCfg>,
+    #[serde(default)]
+    pub collect: CollectCfg,
+    /// Normal send shows the main window like today
+    #[serde(default = "yes")]
+    pub show_main: bool,
+    /// The bar stays open on focus loss
+    #[serde(default)]
+    pub pinned: bool,
+    /// Double tap for "call": TapKey names of doubletap.rs, "off" = off
+    #[serde(default = "off")]
+    pub call_tap: String,
+}
+
+impl Default for BarCfg {
+    fn default() -> Self {
+        BarCfg {
+            standard: BarTargetCfg::default(),
+            alternative: None,
+            collect: CollectCfg::default(),
+            show_main: true,
+            pinned: false,
+            call_tap: off(),
+        }
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct UiPrefs {
@@ -221,6 +293,9 @@ pub struct UiPrefs {
     /// Text size of the whole window as a factor (1 = 100 %, see `FONT_SCALES` in src/main/layout.ts)
     #[serde(default = "one")]
     pub font_scale: f64,
+    /// Settings of the quick bar (src/shared/barTarget.ts), desktop only
+    #[serde(default)]
+    pub bar: BarCfg,
 }
 
 pub fn default_auto_scroll() -> String {
@@ -253,6 +328,14 @@ pub fn default_answer_mode() -> String {
 
 pub fn default_double_tap() -> String {
     "option".into()
+}
+
+fn default_bar_mode() -> String {
+    "last".into()
+}
+
+fn off() -> String {
+    "off".into()
 }
 
 pub fn default_hotkey() -> String {
@@ -328,6 +411,7 @@ impl Default for UiPrefs {
             session_presets: vec![],
             session_naming: String::new(),
             font_scale: 1.0,
+            bar: BarCfg::default(),
         }
     }
 }
@@ -853,6 +937,65 @@ mod tests {
         // older files without the sync fields still load
         let old: AppConfig = serde_json::from_str(r#"{"hosts":[]}"#).unwrap();
         assert!(old.sync_deleted.sessions.is_empty());
+    }
+
+    #[test]
+    fn old_config_without_bar_loads_and_bar_fields_survive_a_save() {
+        // an old config.json without "bar" loads with the defaults from spec 2.1
+        let json = r#"{"hosts":[],"ui":{"showTools":false}}"#;
+        let cfg: AppConfig = serde_json::from_str(json).unwrap();
+        assert_eq!(cfg.ui.bar.standard.mode, "last");
+        assert!(cfg.ui.bar.alternative.is_none());
+        assert!(!cfg.ui.bar.collect.enabled);
+        assert_eq!(cfg.ui.bar.collect.minutes, 10);
+        assert!(cfg.ui.bar.show_main);
+        assert!(!cfg.ui.bar.pinned);
+        assert_eq!(cfg.ui.bar.call_tap, "off");
+        // set values and save: they survive the round trip
+        let mut cfg = cfg;
+        cfg.ui.bar.standard = BarTargetCfg { mode: "day".into(), project_id: "p1".into(), preset: String::new() };
+        cfg.ui.bar.alternative = Some(BarTargetCfg { mode: "new".into(), ..Default::default() });
+        cfg.ui.bar.collect = CollectCfg { enabled: true, minutes: 45 };
+        cfg.ui.bar.show_main = false;
+        cfg.ui.bar.pinned = true;
+        cfg.ui.bar.call_tap = "rightOption".into();
+        let text = serde_json::to_string(&cfg).unwrap();
+        let back: AppConfig = serde_json::from_str(&text).unwrap();
+        let b = &back.ui.bar;
+        assert_eq!(b.standard.mode, "day");
+        assert_eq!(b.standard.project_id, "p1");
+        assert_eq!(b.alternative.as_ref().map(|a| a.mode.as_str()), Some("new"));
+        assert!(b.collect.enabled && b.collect.minutes == 45);
+        assert!(!b.show_main && b.pinned);
+        assert_eq!(b.call_tap, "rightOption");
+        // the JSON uses the camelCase names of the TypeScript BarCfg
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(value["ui"]["bar"]["standard"]["mode"], "day");
+        assert_eq!(value["ui"]["bar"]["showMain"], false);
+        assert_eq!(value["ui"]["bar"]["callTap"], "rightOption");
+        assert!(value["ui"]["bar"]["alternative"]["projectId"].is_null());
+        // project fields the Rust Project does not know (daily, notify) stay through `extra`
+        let json = concat!(
+            r#"{"hosts":[],"projects":[{"id":"p","name":"P","hostId":"h","dir":"~", "#,
+            r#""daily":{"pattern":"YYYY-MM-DD_Journal","switchAt":"06:00","night":"ask"},"notify":"off"}]}"#
+        );
+        let cfg: AppConfig = serde_json::from_str(json).unwrap();
+        let text = serde_json::to_string(&cfg).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(value["projects"][0]["daily"]["switchAt"], "06:00");
+        assert_eq!(value["projects"][0]["notify"], "off");
+    }
+
+    #[test]
+    fn partial_bar_config_loads() {
+        let json = r#"{"hosts":[],"ui":{"bar":{"standard":{"mode":"day","projectId":"p"},"collect":{"minutes":30}}}}"#;
+        let cfg: AppConfig = serde_json::from_str(json).unwrap();
+        assert_eq!(cfg.ui.bar.standard.mode, "day");
+        assert_eq!(cfg.ui.bar.standard.project_id, "p");
+        assert!(!cfg.ui.bar.collect.enabled);
+        assert_eq!(cfg.ui.bar.collect.minutes, 30);
+        assert!(cfg.ui.bar.show_main); // untouched fields keep their defaults
+        assert_eq!(cfg.ui.bar.call_tap, "off");
     }
 
     #[test]

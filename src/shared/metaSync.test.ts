@@ -178,3 +178,50 @@ describe("sessions without a file (pending keys) stay out of the sync", () => {
     expect(c.sessionMeta["h|new-other-1"]).toBeUndefined();
   });
 });
+
+describe("journal fields travel unchanged", () => {
+  it("Project.daily/notify and SessionMeta.notify stay in request and answer", () => {
+    const c: SyncConfig = {
+      sessionMeta: { "h|/a.jsonl": { name: "A", notify: "on", updatedAt: 10 } },
+      groups: [],
+      projects: [
+        {
+          id: "p1",
+          name: "P",
+          hostId: "h",
+          dir: "~/p",
+          collapsed: false,
+          daily: { pattern: "YYYY-MM-DD_Journal", switchAt: "06:00", night: "ask" },
+          notify: "off",
+          updatedAt: 10,
+        },
+      ],
+    };
+    const req = buildRequest(c, []);
+    expect(req.projects[0].daily).toEqual({ pattern: "YYYY-MM-DD_Journal", switchAt: "06:00", night: "ask" });
+    expect(req.projects[0].notify).toBe("off");
+    expect(req.sessionMeta["h|/a.jsonl"].notify).toBe("on");
+    // the newer webapp answer replaces the entries but keeps the fields it received
+    applyResponse(
+      c,
+      answer({
+        sessionMeta: { "h|/a.jsonl": { name: "A2", notify: "off", updatedAt: 20 } },
+        projects: [
+          {
+            id: "p1",
+            name: "P",
+            hostId: "h",
+            dir: "~/p",
+            collapsed: false,
+            daily: { pattern: "TT.YYYY", switchAt: "05:00", night: "keep" },
+            notify: "on",
+            updatedAt: 20,
+          },
+        ],
+      }),
+    );
+    expect(c.sessionMeta["h|/a.jsonl"]).toMatchObject({ name: "A2", notify: "off" });
+    expect(c.projects![0].daily).toEqual({ pattern: "TT.YYYY", switchAt: "05:00", night: "keep" });
+    expect(c.projects![0].notify).toBe("on");
+  });
+});
