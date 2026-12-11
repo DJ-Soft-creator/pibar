@@ -4,7 +4,7 @@ Desktop GUI for the [Pi coding agent](https://pi.dev): sessions on the left, cha
 right, plus a quick bar you open from anywhere with a double tap.
 Built with Tauri 2 (Rust core + web UI); runs on macOS, Linux and Windows.
 
-**Version 2.0.0** · [Deutsch](README.de.md) · [Contributing](CONTRIBUTING.md) · [Codemap](docs/CODEMAP.md) · MIT
+**Version 2.0.1** · [Deutsch](README.de.md) · [Contributing](CONTRIBUTING.md) · [Codemap](docs/CODEMAP.md) · MIT
 License
 
 > Status: prototype. macOS is the main target; Linux and Windows build, but double tap, area screenshots and OCR are
@@ -127,6 +127,11 @@ License
 - **Call mode**: the phone button next to the microphone starts a spoken conversation with the open session (main
   window and webapp): it listens, sends what you said, reads the answer aloud and listens again; automatic (a pause
   sends) or push-to-talk (hold the button or Space), optionally interrupt the answer by speaking
+- **Call controls**: pause and play in every phase (listening, recording, thinking, speaking); 🔒 latches
+  push-to-talk – let go of the button and the recording goes on until you unlatch; long recordings are cut at soft
+  spots and transcribed segment by segment; hang up while recording and what you said stays as a draft; after 30
+  minutes the call asks whether to continue, a recording without an answer in 5 minutes becomes a draft. While a
+  call records, a dot with the running time shows in the call bar and 🎙 sits in the menu bar
 
 ### Sessions
 
@@ -134,6 +139,11 @@ License
   you looked elsewhere is marked "Done" (or "Error") until you open it. Counters at each host and host tab, the
   number of finished sessions on the app icon, and a system notification when PiBar is in the background (can be
   turned off in the settings)
+- **Notifications per session or project**: the session menu switches notifications off or on for one session, a
+  project carries the default its sessions inherit (subprojects too); only deviations are stored. "Off" means no
+  desktop notification, no sound and no webapp push for that session
+- **Journal buttons (webapp)**: while any project has day sessions, the session list shows 📓 – it opens the day
+  session of the journal project, 📞 opens it and starts the call; the night question appears as a sheet when due
 - Left column grouped by host (local and SSH), one collapsible card per host and per project; the grip in a header
   moves a card up or down, and collapsed cards stay collapsed after a restart. Start (optionally with a name right
   away), open, load history, several sessions in parallel
@@ -248,6 +258,20 @@ License
 - Microphone and "improve" buttons (when set up in the settings)
 - Attach files: paperclip (images and text files, also by pasting)
 - Screenshot: camera icon or ⌘⇧2 = drag an area, ⇧-click = whole screen; send as **image**, **text (OCR)** or **both**
+- **Bar as a journal**: a project can switch on day sessions ("Day sessions (Journal)" in the project dialog): the
+  bar then sends to one session per day, named by a pattern (default `YYYY-MM-DD_Journal`) in the project's folder
+  and created with the first message of the day; the setting belongs to the project and syncs with the webapp. The
+  night rule (switch time, default 06:00) carries a message across midnight: before the switch the bar asks whether
+  it still belongs to yesterday ("keep" or "new")
+- **Standard and alternative target**: the bar can carry a second target; ⇄ in the footer switches between them and
+  after the switch time the alternative falls back to the standard. Modes: day session, last session, new session
+  or pick in the bar – sending stays locked until the pick
+- **Pin (📌)**: keeps the bar open when it loses focus; Esc hides it again
+- **Collect**: Enter puts the text in as one entry (⌘Enter sends the group at once), the entries of one target go
+  out together X minutes after the last entry; the store survives a restart
+- **Call**: 2× right ⌥ opens the bar and starts a call with the resolved target, again hangs up; 2× right ⌘ opens
+  only the bar (bindings changeable in the settings, conflicts rejected). The call keeps running with the bar
+  hidden, the main window stays in the background, and the app allows one call at a time
 - Movable; the position is remembered
 
 Not yet: short answers directly in the bar, J-Tracker, herdr.

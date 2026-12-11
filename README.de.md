@@ -4,7 +4,7 @@ Desktop-Oberfläche für den [Pi Coding Agent](https://pi.dev): Sessions links, 
 rechts, dazu eine Quick-Leiste, die man von überall per Doppeltipp öffnet.
 Gebaut mit Tauri 2 (Rust-Kern + Web-Oberfläche), läuft auf macOS, Linux und Windows.
 
-**Version 2.0.0** · [English](README.md) · [Mitarbeiten (englisch)](CONTRIBUTING.md) · [Codemap](docs/CODEMAP.md) ·
+**Version 2.0.1** · [English](README.md) · [Mitarbeiten (englisch)](CONTRIBUTING.md) · [Codemap](docs/CODEMAP.md) ·
 MIT-Lizenz
 
 > Stand: Prototyp. Hauptziel ist macOS; Linux und Windows bauen, Doppeltipp, Bereichs-Screenshot und OCR gibt es bisher
@@ -137,6 +137,12 @@ MIT-Lizenz
 - **Anruf-Modus**: Der Telefon-Knopf neben dem Mikrofon startet ein Gespräch mit der offenen Session (Hauptfenster und
   Webapp): zuhören, das Gesagte senden, die Antwort vorlesen und wieder zuhören; automatisch (eine Pause sendet) oder
   Push-to-Talk (Knopf oder Leertaste halten), auf Wunsch die Antwort durch Sprechen unterbrechen
+- **Anruf-Steuerung**: Pause und Play in jeder Phase (hören, aufnehmen, Denken, sprechen); 🔒 rastet
+  Push-to-Talk ein – du kannst loslassen, die Aufnahme läuft bis zum Lösen weiter; lange Aufnahmen werden an
+  weichen Stellen in Segmente geschnitten und segmentweise transkribiert; leg während einer Aufnahme auf, das
+  Gesagte bleibt als Entwurf; nach 30 Minuten fragt der Anruf, ob er weitergeht, eine Aufnahme ohne Antwort in
+  5 Minuten wird zum Entwurf. Solange ein Anruf aufnimmt, zeigt die Anrufleiste einen Punkt mit Laufzeit und 🎙
+  steht in der Menüleiste
 
 ### Sessions
 
@@ -144,6 +150,12 @@ MIT-Lizenz
   die fertig wurde, während du woanders warst, ist mit „Fertig“ (oder „Fehler“) markiert, bis du sie öffnest. Zähler an
   jedem Host und Host-Reiter, die Zahl fertiger Sessions am App-Symbol und eine Mitteilung, wenn PiBar im Hintergrund
   ist (in den Einstellungen abschaltbar)
+- **Benachrichtigung pro Session oder Projekt**: das Sessions-Menü schaltet die Benachrichtigung für eine Session
+  aus oder an, ein Projekt trägt den Standard, den seine Sessions erben (auch Unterprojekte); gespeichert wird
+  nur, was abweicht. „Aus“ heißt für diese Session keine Desktop-Mitteilung, kein Ton und kein Webapp-Push
+- **Journal-Knöpfe (Webapp)**: solange ein Projekt Tages-Sessions hat, zeigt die Sessions-Liste 📓 – sie öffnet die
+  Tages-Session des Journal-Projekts, 📞 öffnet sie und startet den Anruf; die Nacht-Frage erscheint als Blatt,
+  wenn sie fällig ist
 - Linke Spalte nach Host gruppiert (lokal und SSH), je eine zuklappbare Karte pro Host und pro Projekt; am Griff im
   Kopf lässt sich eine Karte nach oben oder unten ziehen, zugeklappte Karten bleiben nach einem Neustart zu. Starten
   (auf Wunsch gleich mit Namen), öffnen, Verlauf laden, mehrere Sessions parallel
@@ -268,6 +280,21 @@ MIT-Lizenz
 - Dateien anhängen: Büroklammer (Bilder und Textdateien, auch per Einfügen)
 - Screenshot: Kamera-Symbol oder ⌘⇧2 = Bereich ziehen, ⇧-Klick = ganzer Bildschirm; senden als **Bild**, **Text (OCR)**
   oder **beides**
+- **Leiste als Journal**: ein Projekt kann Tages-Sessions einschalten („Tages-Sessions (Journal)“ im
+  Projekt-Dialog): die Leiste sendet dann pro Tag in eine Session, benannt nach einem Muster (Standard
+  `YYYY-MM-DD_Journal`) im Ordner des Projekts und angelegt mit der ersten Nachricht des Tages; die Einstellung
+  liegt am Projekt und synchronisiert mit der Webapp. Die Nacht-Regel (Wechselzeit, Standard 06:00) trägt eine
+  Nachricht über Mitternacht hinweg: vor dem Wechsel fragt die Leiste, ob sie noch in die gestrige Session gehört
+  („behalten“ oder „neu“)
+- **Standard- und Alternativ-Ziel**: die Leiste kann ein zweites Ziel tragen; ⇄ in der Fusszeile wechselt zwischen
+  beiden, nach der Wechselzeit fällt die Alternative auf das Standard-Ziel zurück. Modi: Tages-Session, letzte
+  Session, neue Session oder Auswählen in der Leiste – bis zur Wahl bleibt Senden gesperrt
+- **Anheften (📌)**: hält die Leiste offen, wenn der Fokus verloren geht; Esc blendet sie aus
+- **Sammeln**: Enter legt den Text als einen Eintrag ab (⌘Enter sendet die Gruppe sofort), die Einträge eines
+  Ziels gehen X Minuten nach dem letzten Eintrag zusammen heraus; der Speicher übersteht einen Neustart
+- **Anruf**: 2× ⌥ rechts öffnet die Leiste und startet einen Anruf mit dem aufgelösten Ziel, erneut legt er auf;
+  2× ⌘ rechts öffnet nur die Leiste (Belegung in den Einstellungen änderbar, Konflikte werden abgelehnt). Der Anruf
+  läuft auch bei ausgeblendeter Leiste weiter, das Hauptfenster bleibt hinten, app-weit läuft immer nur ein Anruf
 - Verschiebbar; die Position wird gemerkt
 
 Noch nicht drin: Kurzantwort direkt in der Leiste, J-Tracker, herdr.
