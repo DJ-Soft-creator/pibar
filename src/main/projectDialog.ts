@@ -1,7 +1,8 @@
 // Dialog to create or edit a project or subproject (AppConfig.projects): name, host and folder (main projects only),
 // preset, view, context mode, Pi's system prompt (default, own, none), the project specification, the notification
-// for its sessions (spec 2.7) and the colour names. A subproject inherits each setting from its parent unless
-// "Inherit" is cleared (src/shared/subprojects.ts). The project list itself is drawn in projects.ts.
+// for its sessions (spec 2.7), the day sessions (Journal, spec 2.2 – main projects only) and the colour names. A
+// subproject inherits each setting from its parent unless "Inherit" is cleared (src/shared/subprojects.ts). The
+// project list itself is drawn in projects.ts.
 import { type Project } from "../shared/api";
 import { VIEWS, isChatMode } from "../shared/chatViews";
 import { isContextMode } from "../shared/contextMode";
@@ -19,6 +20,7 @@ import {
   type ProjectSetting,
 } from "../shared/subprojects";
 import { folderField } from "./folderPicker";
+import { dailyFields } from "./projectDaily";
 import { sessionColorEditor } from "./sessionColorSettings";
 import { defaultHostId, renderHosts } from "./sessions";
 import { saveConfig, state } from "./state";
@@ -58,6 +60,8 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
   const inherited = up ? resolveProject(list, up) : undefined;
   const ownNow = (s: ProjectSetting) => (existing ? ownsSetting(existing, s) : !sub);
   const start = existing?.hostId ?? hostId ?? defaultHostId() ?? hosts[0].id;
+  const row = (label: string, el: HTMLElement) => h("div", { class: "row" }, h("label", {}, label), el);
+  const hint = (text: string) => h("p", { class: "hint" }, text);
   const inName = h("input", {
     type: "text",
     value: existing?.name ?? "",
@@ -102,6 +106,9 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
     h("option", { value: "on", selected: notifyNow === "on" }, t("On")),
     h("option", { value: "off", selected: notifyNow === "off" }, t("Off")),
   ) as HTMLSelectElement;
+  // day sessions (Journal, spec 2.2): switch, pattern, switch time and night rule – main projects only
+  // (src/main/projectDaily.ts), because day sessions live in the folder of the main project
+  const daily = dailyFields(existing);
   // own colour of the project in the session list (rail and heading band)
   const selColor = h(
     "select",
@@ -227,6 +234,8 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
     const name = inName.value.trim() || (sub ? "" : baseName(dir)) || t("Project");
     const labels = owns("colors") ? colors.get() : {};
     const notifyPick = selNotify.value === "on" || selNotify.value === "off" ? selNotify.value : undefined;
+    // a subproject keeps whatever `daily` it has (the dialog does not show it); a main project follows the switch
+    const dailyPick = sub ? existing?.daily : daily.value();
     const fields: Omit<Project, "id" | "collapsed"> = {
       name,
       // a subproject lies in the folder of its main project
@@ -240,6 +249,7 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
       customPrompt: custom,
       spec: inSpec.value.trim(),
       notify: owns("notify") ? notifyPick : undefined,
+      daily: dailyPick,
       colorLabels: Object.keys(labels).length ? labels : undefined,
       color: selColor.value || undefined,
       parentId: up?.id,
@@ -270,8 +280,6 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
     i.addEventListener("keydown", (e: KeyboardEvent) => {
       if (e.key === "Enter" && !e.isComposing) done();
     });
-  const row = (label: string, el: HTMLElement) => h("div", { class: "row" }, h("label", {}, label), el);
-  const hint = (text: string) => h("p", { class: "hint" }, text);
   const title = sub
     ? existing
       ? t("Edit subproject")
@@ -313,6 +321,8 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
       inheritRow("contextMode"),
       row(t("Notifications for sessions"), selNotify),
       inheritRow("notify"),
+      sub ? null : daily.checkRow,
+      sub ? null : daily.box,
       row(t("Pi system prompt"), selSystem),
       customRow,
       inheritRow("systemPrompt"),

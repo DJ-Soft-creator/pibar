@@ -1481,6 +1481,38 @@ const de = {
   "Remember choice for this session": "Auswahl für diese Sitzung merken",
   "Opened with {name}": "Geöffnet mit {name}",
   Change: "Ändern",
+
+  // quick bar targets, collecting and day sessions (spec 2.2/2.3)
+  "Standard target": "Standard-Ziel",
+  "Alternative target": "Alternatives Ziel",
+  "Use an alternative target": "Alternatives Ziel verwenden",
+  "Send to": "Senden an",
+  "Day session (Journal)": "Tages-Session (Journal)",
+  "Last session used in the bar": "Letzte Session aus der Bar",
+  "New session for every send": "Bei jedem Senden neue Session",
+  "Choose in the bar with every send": "In der Bar bei jedem Senden wählen",
+  "The day target needs a project – pick one.": "Das Tages-Ziel braucht ein Projekt – wähle eines.",
+  "Show the main window after sending": "Hauptfenster nach dem Senden zeigen",
+  Collecting: "Sammeln",
+  "Collect notes and send them together": "Notizen sammeln und gemeinsam senden",
+  "Minutes of silence": "Minuten Ruhe",
+  "Collected entries go to the bar target as one message.":
+    "Gesammelte Einträge gehen als eine Nachricht an das Bar-Ziel.",
+  "The day target needs a project – pick one in the settings (Quick launcher).":
+    "Das Tages-Ziel braucht ein Projekt – wähle es in den Einstellungen (Quick launcher).",
+  "The project of the bar target is gone – pick another one in the settings (Quick launcher).":
+    "Das Projekt des Bar-Ziels gibt es nicht mehr – wähle in den Einstellungen ein anderes.",
+  "That session is gone – pick a target in the bar again.":
+    "Diese Session gibt es nicht mehr – wähle in der Bar ein neues Ziel.",
+  "Choose a session in the bar first.": "Wähle zuerst ein Ziel in der Bar.",
+  "Day sessions (Journal)": "Tages-Sessions (Journal)",
+  "Name pattern": "Namensmuster",
+  "Day switches at": "Tag wechselt um",
+  "At night": "Nachts",
+  "Ask once": "Einmal fragen",
+  "Keep yesterday's session": "Gestrige Session weiter nutzen",
+  "New session from midnight on": "Ab Mitternacht neue Session",
+  "Today's name: {name}": "Name für heute: {name}",
 } as const;
 
 export type Msg = keyof typeof de;

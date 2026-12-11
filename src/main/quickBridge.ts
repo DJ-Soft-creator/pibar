@@ -1,12 +1,32 @@
-// Link to the quick launcher window (src/quick/index.ts) via Tauri events.
+// Link to the quick launcher window (src/quick/index.ts) via Tauri events: a send arrives as quick-submit and is
+// resolved here to a session – the bar's targets (kind "bar", spec 2.3, planning in barTargets.ts), a session
+// without a file yet (kind "tab") or a plain target (active, session, new) – then model, thinking and the message
+// go to it. ui.bar.showMain decides whether the main window comes forward; after the send, quick-sent tells the
+// bar which session the send actually went to (its "last" target).
 import { emit } from "@tauri-apps/api/event";
-import { api, QuickSubmit } from "../shared/api";
+import { api, BarCfg, QuickSubmit } from "../shared/api";
+import { cleanBar } from "../shared/barTarget";
 import { errMsg, toast } from "../shared/dom";
 import { withFiles, withScreenText } from "../shared/format";
 import { t } from "../shared/i18n";
+import { PENDING_PREFIX } from "../shared/pendingSessions";
 import type { SessionTab } from "./sessionTab";
-import { activate, openSession } from "./sessions";
+import { activate, nameNewSession, openSession } from "./sessions";
 import { state } from "./state";
+import { barDayPlan, barNewPlan, barTabPlan, type BarFail, type BarPlan } from "./barTargets";
+
+/** The target a quick send went to, for the bar's "last" mode (spec 2.3); the key may already be the file key */
+export interface QuickSent {
+  /** Settings key "<hostId>|<path>" or "<hostId>|new-…" (session without a file yet) */
+  key: string;
+  hostId: string;
+  path?: string;
+  cwd: string;
+  /** Session name shown in the bar */
+  title: string;
+  /** true = this send created the session */
+  created: boolean;
+}
 
 /** Tell the quick bar which session is active (for the target "Current session") */
 export function broadcastActive() {
@@ -14,22 +34,119 @@ export function broadcastActive() {
   emit("main-active", tab ? { hostId: tab.hostId, path: tab.sessionPath, title: tab.title } : null).catch(() => {});
 }
 
+/** Readable text of a resolution failure (spec 2.3: a toast instead of a crash) */
+function failText(fail: BarFail): string {
+  switch (fail) {
+    case "noProject":
+      return t("The day target needs a project – pick one in the settings (Quick launcher).");
+    case "projectMissing":
+      return t("The project of the bar target is gone – pick another one in the settings (Quick launcher).");
+    case "noHost":
+      return t("No host configured");
+    case "tabUnknown":
+      return t("That session is gone – pick a target in the bar again.");
+    case "pickTarget":
+      return t("Choose a session in the bar first.");
+  }
+}
+
+/** Open a planned target: an existing session by its key (open tab, placeholder or file), else create it */
+async function openPlanned(plan: BarPlan): Promise<{ tab: SessionTab; created: boolean }> {
+  if (plan.key) {
+    const open = state.tabs.get(plan.key);
+    if (open) {
+      activate(open);
+      return { tab: open, created: false };
+    }
+    const rest = plan.key.slice(plan.hostId.length + 1);
+    const tab = rest.startsWith(PENDING_PREFIX)
+      ? await openSession(plan.hostId, null, plan.cwd, plan.name || t("Session"), undefined, plan.subproject, rest)
+      : await openSession(plan.hostId, rest, plan.cwd, plan.name || t("Session"));
+    return { tab, created: false };
+  }
+  const tab = await openSession(
+    plan.hostId,
+    null,
+    plan.cwd,
+    plan.name || t("New session"),
+    plan.preset,
+    plan.subproject,
+  );
+  if (plan.name) await nameNewSession(tab, plan.name);
+  return { tab, created: true };
+}
+
+/** Resolve the bar's target (standard or alternative, spec 2.3) and open its session */
+async function openBarTarget(q: QuickSubmit, bar: BarCfg): Promise<{ tab: SessionTab; created: boolean }> {
+  const target = (q.target.slot === "alternative" ? bar.alternative : bar.standard) ?? bar.standard;
+  const base = {
+    target,
+    projects: state.config.projects ?? [],
+    hosts: state.config.hosts,
+    presets: state.config.presets ?? [],
+    uiPreset: state.config.ui.defaultPreset,
+  };
+  if (target.mode === "day") {
+    const r = await barDayPlan({
+      ...base,
+      metas: state.config.sessionMeta ?? {},
+      loadSessions: (hostId) => api.listSessions(hostId).catch(() => []),
+      now: new Date(),
+      date: q.target.date,
+      night: q.target.night,
+    });
+    if (!r.ok) throw new Error(failText(r.fail));
+    return openPlanned(r.plan);
+  }
+  if (target.mode === "new") {
+    const r = barNewPlan({ ...base, naming: state.config.ui.sessionNaming });
+    if (!r.ok) throw new Error(failText(r.fail));
+    return openPlanned(r.plan);
+  }
+  if (target.mode === "pick") throw new Error(failText("pickTarget"));
+  // "last": the bar resolves the session it last used itself (kind "session"/"tab"); arriving here falls back
+  return openPlain({ ...q, target: { kind: "new" } });
+}
+
+/** The plain targets: the active session, a session file, or a new session in the given folder */
+async function openPlain(q: QuickSubmit): Promise<{ tab: SessionTab; created: boolean }> {
+  if (q.target.kind === "active" && state.active) {
+    const tab = state.active;
+    activate(tab);
+    return { tab, created: false };
+  }
+  if (q.target.kind === "session" && q.target.hostId && q.target.path) {
+    const open = state.tabs.get(`${q.target.hostId}|${q.target.path}`);
+    if (open) {
+      activate(open);
+      return { tab: open, created: false };
+    }
+    return {
+      tab: await openSession(q.target.hostId, q.target.path, q.target.cwd || "~", q.target.title || ""),
+      created: false,
+    };
+  }
+  const hostId = q.target.hostId ?? state.config.hosts[0]?.id;
+  if (!hostId) throw new Error(t("No host configured"));
+  const cwd = q.target.cwd || state.config.hosts.find((x) => x.id === hostId)?.defaultDir || "~";
+  return { tab: await openSession(hostId, null, cwd, t("New session")), created: true };
+}
+
 /** Message from the quick bar: open the target session, set model/thinking, send, show the main window */
 export async function handleQuick(q: QuickSubmit) {
-  await api.showMain();
+  const bar = cleanBar(state.config.ui.bar);
+  // a normal send shows the main window (ui.bar.showMain, default on); calls and collections never do (P7/P8)
+  if (bar.showMain) await api.showMain();
   let tab: SessionTab;
-  if (q.target.kind === "active" && state.active) {
-    tab = state.active;
-    activate(tab);
-  } else if (q.target.kind === "session" && q.target.hostId && q.target.path) {
-    const open = state.tabs.get(`${q.target.hostId}|${q.target.path}`);
-    if (open) activate((tab = open));
-    else tab = await openSession(q.target.hostId, q.target.path, q.target.cwd || "~", q.target.title || "");
+  let created: boolean;
+  if (q.target.kind === "bar") {
+    ({ tab, created } = await openBarTarget(q, bar));
+  } else if (q.target.kind === "tab") {
+    const r = barTabPlan(q.target.key, state.config.sessionMeta ?? {});
+    if (!r.ok) throw new Error(failText(r.fail));
+    ({ tab, created } = await openPlanned(r.plan));
   } else {
-    const hostId = q.target.hostId ?? state.config.hosts[0]?.id;
-    if (!hostId) throw new Error(t("No host configured"));
-    const cwd = q.target.cwd || state.config.hosts.find((x) => x.id === hostId)?.defaultDir || "~";
-    tab = await openSession(hostId, null, cwd, t("New session"));
+    ({ tab, created } = await openPlain(q));
   }
   if (!tab.alive) return;
   if (tab.detached) {
@@ -50,4 +167,14 @@ export async function handleQuick(q: QuickSubmit) {
   }
   tab.readNext = true; // auto read (Settings → Voice: "answers to quick bar messages")
   await tab.send(withFiles(withScreenText(q.text, q.ocr), q.files ?? []), q.images);
+  // the bar remembers this target as "last" (spec 2.3); after the send the key may have moved to the file key
+  const sent: QuickSent = {
+    key: tab.key,
+    hostId: tab.hostId,
+    path: tab.sessionPath ?? undefined,
+    cwd: tab.cwd,
+    title: tab.title,
+    created,
+  };
+  emit("quick-sent", sent).catch(() => {});
 }
