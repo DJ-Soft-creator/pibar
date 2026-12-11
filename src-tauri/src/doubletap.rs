@@ -1,6 +1,7 @@
 #![cfg_attr(not(target_os = "macos"), allow(dead_code))]
-//! Double tap on a modifier key (e.g. ⌥ ⌥) as a global hotkey.
-//! Detection is platform independent; listening to the keyboard is macOS only (CGEventTap).
+//! Double tap on a modifier key (e.g. ⌥ ⌥) as a global hotkey, in two independent bindings:
+//! the quick bar (ui.doubleTap) and the call shortcut (ui.bar.callTap). Detection is platform independent;
+//! listening to the keyboard is macOS only (CGEventTap).
 
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Mutex;
@@ -67,11 +68,33 @@ impl TapKey {
     }
 }
 
+/// Which of the two bindings was tapped
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Binding {
+    /// ui.doubleTap: show or hide the quick bar
+    Bar,
+    /// ui.bar.callTap: the call shortcut of the quick bar
+    Call,
+}
+
 static CURRENT: AtomicU8 = AtomicU8::new(0);
+static CALL: AtomicU8 = AtomicU8::new(0);
 static STATUS: Mutex<&'static str> = Mutex::new("off");
 
+/// Key of the bar binding (ui.doubleTap)
 pub fn set_key(key: TapKey) {
     CURRENT.store(key as u8, Ordering::SeqCst);
+}
+
+/// Key of the call binding (ui.bar.callTap); "off" = TapKey::Off
+pub fn set_call_key(key: TapKey) {
+    CALL.store(key as u8, Ordering::SeqCst);
+}
+
+/// The keys of both bindings, read on the keyboard thread
+#[cfg(target_os = "macos")]
+fn keys() -> (TapKey, TapKey) {
+    (TapKey::from_u8(CURRENT.load(Ordering::SeqCst)), TapKey::from_u8(CALL.load(Ordering::SeqCst)))
 }
 
 pub fn status() -> &'static str {
@@ -158,9 +181,11 @@ mod mac {
         fn CGRequestListenEventAccess() -> bool;
     }
 
-    pub fn start<F: Fn() + Send + 'static>(on_double_tap: F) {
+    pub fn start<F: Fn(Binding) + Send + 'static>(on_double_tap: F) {
         std::thread::spawn(move || {
-            let detector = Mutex::new(Detector::default());
+            // one detector per binding: both see every event and only the tapped key is their own
+            let bar = Mutex::new(Detector::default());
+            let call = Mutex::new(Detector::default());
             let mut asked = false;
             loop {
                 // without "Input Monitoring" macOS delivers no keyboard events
@@ -179,17 +204,27 @@ mod mac {
                     CGEventTapOptions::ListenOnly,
                     vec![CGEventType::FlagsChanged, CGEventType::KeyDown],
                     |_proxy, etype, event| {
-                        let key = TapKey::from_u8(CURRENT.load(Ordering::SeqCst));
-                        let mut d = detector.lock().unwrap_or_else(|e| e.into_inner());
+                        let (bar_key, call_key) = keys();
                         match etype {
                             CGEventType::FlagsChanged => {
                                 let code = event.get_integer_value_field(EventField::KEYBOARD_EVENT_KEYCODE);
                                 let flags = event.get_flags().bits();
-                                if d.on_flags(key, code, flags, Instant::now()) {
-                                    on_double_tap();
+                                let now = Instant::now();
+                                let bar_hit =
+                                    bar.lock().unwrap_or_else(|e| e.into_inner()).on_flags(bar_key, code, flags, now);
+                                let call_hit =
+                                    call.lock().unwrap_or_else(|e| e.into_inner()).on_flags(call_key, code, flags, now);
+                                if bar_hit {
+                                    on_double_tap(Binding::Bar);
+                                }
+                                if call_hit {
+                                    on_double_tap(Binding::Call);
                                 }
                             }
-                            CGEventType::KeyDown => d.on_key(),
+                            CGEventType::KeyDown => {
+                                bar.lock().unwrap_or_else(|e| e.into_inner()).on_key();
+                                call.lock().unwrap_or_else(|e| e.into_inner()).on_key();
+                            }
                             _ => {}
                         }
                         None
@@ -217,8 +252,8 @@ mod mac {
     }
 }
 
-/// Start listening (macOS only). The callback runs on the keyboard thread.
-pub fn start<F: Fn() + Send + 'static>(on_double_tap: F) {
+/// Start listening (macOS only). The callback runs on the keyboard thread and names the binding that fired.
+pub fn start<F: Fn(Binding) + Send + 'static>(on_double_tap: F) {
     #[cfg(target_os = "macos")]
     mac::start(on_double_tap);
     #[cfg(not(target_os = "macos"))]
@@ -303,5 +338,48 @@ mod tests {
         assert!(!d.on_flags(k, 61, 0, ms(t, 200)), "left + right is not a right double tap");
         d.on_flags(k, 61, MASK_OPTION, ms(t, 300));
         assert!(d.on_flags(k, 61, 0, ms(t, 350)));
+    }
+
+    /// Both bindings run side by side on the same event stream (mac thread): each detector sees every event.
+    fn feed(bar: &mut Detector, call: &mut Detector, code: i64, flags: u64, at: Duration) -> (bool, bool) {
+        let t = Instant::now();
+        let now = ms(t, at.as_millis() as u64);
+        let b = bar.on_flags(TapKey::RightCommand, code, flags, now);
+        let c = call.on_flags(TapKey::RightOption, code, flags, now);
+        (b, c)
+    }
+
+    #[test]
+    fn double_right_command_only_opens_the_bar() {
+        let (mut bar, mut call) = (Detector::default(), Detector::default());
+        assert!(!feed(&mut bar, &mut call, 54, MASK_COMMAND, Duration::from_millis(0)).1);
+        assert!(!feed(&mut bar, &mut call, 54, 0, Duration::from_millis(80)).1);
+        assert!(!feed(&mut bar, &mut call, 54, MASK_COMMAND, Duration::from_millis(200)).1);
+        let (b, c) = feed(&mut bar, &mut call, 54, 0, Duration::from_millis(280));
+        assert!(b, "2× right ⌘ opens the bar");
+        assert!(!c, "the call binding stays quiet");
+    }
+
+    #[test]
+    fn double_right_option_only_calls() {
+        let (mut bar, mut call) = (Detector::default(), Detector::default());
+        assert!(!feed(&mut bar, &mut call, 61, MASK_OPTION, Duration::from_millis(0)).0);
+        assert!(!feed(&mut bar, &mut call, 61, 0, Duration::from_millis(80)).0);
+        assert!(!feed(&mut bar, &mut call, 61, MASK_OPTION, Duration::from_millis(200)).0);
+        let (b, c) = feed(&mut bar, &mut call, 61, 0, Duration::from_millis(280));
+        assert!(!b, "the bar binding stays quiet");
+        assert!(c, "2× right ⌥ is the call");
+    }
+
+    #[test]
+    fn mixed_keys_do_not_complete_a_tap() {
+        let (mut bar, mut call) = (Detector::default(), Detector::default());
+        // ⌘ ⌥ ⌘ ⌥ in between: no binding may fire
+        for (i, (code, flags)) in
+            [(54, MASK_COMMAND), (54, 0), (61, MASK_OPTION), (61, 0), (54, MASK_COMMAND), (54, 0)].iter().enumerate()
+        {
+            let (b, c) = feed(&mut bar, &mut call, *code, *flags, Duration::from_millis(60 * i as u64));
+            assert!(!b && !c);
+        }
     }
 }

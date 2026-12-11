@@ -5,6 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api, AppConfig, SessionInfo, QuickTarget, QuickSubmit, ModelInfo, ModelPreset, Theme } from "../shared/api";
+import { cleanBar } from "../shared/barTarget";
 import { cleanTitle, shortModel, shortPath, thinkingLabel } from "../shared/format";
 import { levelsFor } from "../shared/thinkingLevels";
 import { setLang, t, translateDom } from "../shared/i18n";
@@ -32,6 +33,7 @@ const effortSel = $("q-effort") as HTMLSelectElement;
 const presetSel = $("q-preset") as HTMLSelectElement;
 const micBtn = $("q-mic") as HTMLButtonElement;
 const improveBtn = $("q-improve") as HTMLButtonElement;
+const pinBtn = $("q-pin") as HTMLButtonElement;
 const modelsByHost = new Map<string, ModelInfo[] | "loading" | "error">();
 const LAST_MODEL = "pibar.quick.model";
 const LAST_EFFORT = "pibar.quick.effort";
@@ -50,6 +52,41 @@ let files: FileAttachment[] = [];
 let picking = false; // the file dialog is open (takes the focus from the bar)
 /** The user picked a preset, model or thinking level since the bar opened or the target changed */
 let touched = false;
+/** 📌 pinned (ui.bar.pinned): the bar stays open when the window loses focus */
+let pinned = false;
+
+/**
+ * May the bar stay open although the window lost focus? Today: pinned only. P7 adds "a call or a recording is
+ * running" here (spec 2.5). Esc and the bar shortcut hide it in any case, see hideBar().
+ */
+function stayOpen(): boolean {
+  return pinned;
+}
+
+/** Hide the bar on purpose (Esc, shortcut): pinning does not keep it open */
+async function hideBar() {
+  await invoke("quick_hide");
+}
+
+function renderPin() {
+  pinBtn.classList.toggle("on", pinned);
+  pinBtn.title = pinned ? t("Unpin the bar") : t("Pin the bar: it stays open when you switch to another window");
+}
+
+/** 📌: remember the pin state in ui.bar.pinned */
+async function setPinned(on: boolean) {
+  pinned = on;
+  renderPin();
+  try {
+    const cfg = await api.getConfig();
+    const bar = cleanBar(cfg.ui.bar);
+    bar.pinned = on;
+    cfg.ui.bar = bar;
+    await api.saveConfig(cfg);
+  } catch {
+    /* the bar keeps its state in memory only */
+  }
+}
 
 const LAST_TARGET = "pibar.quick.lastTarget";
 
@@ -344,6 +381,8 @@ async function refresh() {
   // text size chosen in the main window (see src/shared/textScale.ts)
   document.documentElement.style.setProperty("--fs", String(normalizeScale(config.ui.fontScale)));
   showVoiceButtons({ mic: micBtn, improveBtn }, config.voice);
+  pinned = cleanBar(config.ui.bar).pinned;
+  renderPin();
   renderPresets();
   renderTargets();
   // Load sessions in the background (SSH may take a while)
@@ -508,7 +547,7 @@ async function submit() {
     files = [];
     renderFiles();
     clearAttachment();
-    await invoke("quick_hide");
+    await hideBar();
   } finally {
     sendBtn.disabled = false;
   }
@@ -526,7 +565,7 @@ input.addEventListener("keydown", (e) => {
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     e.preventDefault();
-    invoke("quick_hide");
+    void hideBar();
   } else if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === "2" || e.code === "Digit2")) {
     e.preventDefault();
     takeShot(false);
@@ -557,6 +596,7 @@ wireVoice({
   onError: showError,
   onText: fit,
 });
+pinBtn.addEventListener("click", () => void setPinned(!pinned));
 $("q-shot").addEventListener("click", (e) => takeShot((e as MouseEvent).shiftKey));
 const fileInput = $("q-file-input") as HTMLInputElement;
 $("q-file").addEventListener("click", () => {
@@ -596,6 +636,9 @@ listen<{ hostId: string; path: string | null; title: string } | null>("main-acti
   activeSession = e.payload;
   renderTargets();
 });
+// The call shortcut (ui.bar.callTap) showed the bar and asked for a call. P7 starts the call here (spec 2.5);
+// until then the event is only logged, so the shortcut can be checked.
+listen("quick-call", () => console.info("quick-call"));
 
 getCurrentWindow()
   .onFocusChanged(({ payload: focused }) => {
@@ -603,8 +646,9 @@ getCurrentWindow()
     // …and the microphone permission prompt or a running recording must not close the bar either
     const selectOpen = () => document.activeElement?.tagName === "SELECT";
     if (focused) picking = false; // back from the file dialog (also when it was cancelled)
-    const stay = () => busy || picking || selectOpen() || isRecording() || micBtn.classList.contains("busy");
-    if (!focused && !stay()) setTimeout(() => !stay() && !document.hasFocus() && invoke("quick_hide"), 120);
+    const stay = () =>
+      busy || picking || selectOpen() || isRecording() || micBtn.classList.contains("busy") || stayOpen();
+    if (!focused && !stay()) setTimeout(() => !stay() && !document.hasFocus() && void hideBar(), 120);
   })
   .catch(() => {});
 

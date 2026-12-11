@@ -88,10 +88,12 @@ pub fn reset_quick_pos(app: &AppHandle) {
     let _ = crate::config::save(app, &cfg);
 }
 
-pub fn toggle_quick(app: &AppHandle) {
+/// Show the bar where it belongs (remembered position or the default spot) without hiding it again.
+pub fn show_quick(app: &AppHandle) {
     let Some(w) = app.get_webview_window(QUICK) else { return };
     if w.is_visible().unwrap_or(false) {
-        hide_quick(app);
+        let _ = w.set_focus();
+        let _ = app.emit_to(QUICK, "quick-show", ());
         return;
     }
     let monitors = app.available_monitors().unwrap_or_default();
@@ -125,6 +127,22 @@ pub fn toggle_quick(app: &AppHandle) {
     let _ = w.show();
     let _ = w.set_focus();
     let _ = app.emit_to(QUICK, "quick-show", ());
+}
+
+/// Double tap for "call" (ui.bar.callTap): show the bar and ask it to start a call. The call itself lives in
+/// the window (src/shared/call.ts); hiding is never done here, so a running call is not interrupted.
+pub fn call_tap(app: &AppHandle) {
+    show_quick(app);
+    let _ = app.emit_to(QUICK, "quick-call", ());
+}
+
+pub fn toggle_quick(app: &AppHandle) {
+    let Some(w) = app.get_webview_window(QUICK) else { return };
+    if w.is_visible().unwrap_or(false) {
+        hide_quick(app);
+        return;
+    }
+    show_quick(app);
 }
 
 /// Result of the last hotkey registration: (shortcut, error). Shown in the settings, since the start-up

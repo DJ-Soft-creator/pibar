@@ -1,7 +1,7 @@
 // Settings dialog (gear icon): language, colour scheme, quick launcher, voice (double tap, shortcut, position), model presets, quick action buttons, hosts and the webapp config exchange.
 import { getVersion } from "@tauri-apps/api/app";
 import { emit } from "@tauri-apps/api/event";
-import { api, ChatMode, DoubleTapStatus, HostCfg, ModelPreset, SessionPreset, Theme } from "../shared/api";
+import { api, ChatMode, HostCfg, ModelPreset, SessionPreset, Theme } from "../shared/api";
 import { h, errMsg, openModal, toast, type KeysWith } from "../shared/dom";
 import { thinkingLabel } from "../shared/format";
 import { levelsFor } from "../shared/thinkingLevels";
@@ -26,39 +26,10 @@ import { sessionColorEditor } from "./sessionColorSettings";
 import { quickActionsEditor, renderQuickActions } from "./quickActions";
 import { applyChatColors } from "./colors";
 import { voiceEditor } from "./voiceSettings";
+import { barEditor, tapOptions, tapStatusText } from "./barSettings";
 import { diagnoseDialog } from "./diagnose";
 import { autoSyncEnabled, lastSync, onSyncResult, setAutoSyncEnabled } from "./configExchange";
 import { accountBlock, syncResultText, syncWithFeedback } from "./configExchangeTool";
-
-function tapOptions(): [string, string][] {
-  return [
-    ["off", t("Off")],
-    ["option", t("⌥ Option (left or right)")],
-    ["rightOption", t("right ⌥ Option")],
-    ["command", "⌘ Command"],
-    ["rightCommand", t("right ⌘ Command")],
-    ["control", "⌃ Control"],
-    ["shift", "⇧ Shift"],
-  ];
-}
-
-function tapStatusText(choice: string, st: DoubleTapStatus | ""): string {
-  if (choice === "off") return t("Double tap is off.");
-  switch (st) {
-    case "active":
-      return t("Active. Tap the key twice quickly.");
-    case "permission":
-      return t(
-        "macOS permission missing: System Settings → Privacy & Security → Input Monitoring → enable PiBar (in development mode: the terminal). If it is already on: remove it (−), add it again, restart PiBar.",
-      );
-    case "unsupported":
-      return t("Double tap is only available on macOS.");
-    case "error":
-      return t("Double tap could not be started.");
-    default:
-      return "";
-  }
-}
 
 /** Editor for model presets; returns the element and a getter for the cleaned list */
 function presetEditor(): { el: HTMLElement; get: () => ModelPreset[] } {
@@ -574,11 +545,14 @@ export function settingsDialog() {
   const tapStatus = h("p", { class: "hint" }, "");
   const showTapStatus = async () => {
     const st = await api.doubleTapStatus().catch(() => "" as const);
-    tapStatus.textContent = tapStatusText(tapSel.value, st);
+    tapStatus.textContent = tapStatusText("bar", tapSel.value, st);
     tapStatus.style.color = st === "permission" && tapSel.value !== "off" ? "var(--danger)" : "";
   };
   showTapStatus();
-  tapSel.addEventListener("change", showTapStatus);
+  tapSel.addEventListener("change", () => {
+    showTapStatus();
+    bar.retap(tapSel.value); // the call tap must not use the same key
+  });
   // registration at start-up may have failed (shortcut taken): show why
   api
     .hotkeyStatus()
@@ -618,6 +592,7 @@ export function settingsDialog() {
   const presets = presetEditor();
   const voice = voiceEditor();
   const qa = quickActionsEditor();
+  const bar = barEditor();
 
   // Quick start: 4 presets with a fixed folder each, clicked at the top of the new-session dialog
   const qsDraft: SessionPreset[] = JSON.parse(JSON.stringify(state.config.ui.sessionPresets ?? [])).slice(0, 4);
@@ -651,6 +626,8 @@ export function settingsDialog() {
       .filter((p) => p.name || p.dir);
     state.config.ui.doubleTap = tapSel.value;
     await api.setDoubleTap(tapSel.value).catch(() => {});
+    state.config.ui.bar = bar.get();
+    await api.setCallTap(bar.get().callTap).catch(() => {});
     const hk = hotkey.value.trim() || "Alt+Shift+Space";
     try {
       await api.setHotkey(hk);
@@ -867,6 +844,7 @@ export function settingsDialog() {
     "Quick launcher",
     h("div", { class: "row" }, h("label", {}, t("Double tap")), tapSel),
     tapStatus,
+    bar.el,
     h("div", { class: "row" }, h("label", {}, t("Keyboard shortcut")), hotkey),
     hotkeyHint,
     h(

@@ -220,6 +220,14 @@ const de = {
   // settings
   "Quick launcher": "Quick-Launcher",
   "Double tap": "Doppeltipp",
+  "Double tap for call": "Doppeltipp für Anruf",
+  "Call tap is off.": "Anruf-Doppeltipp ist aus.",
+  "Active. Tap the key twice quickly to call.": "Aktiv. Tipp zweimal schnell auf die Taste, um anzurufen.",
+  "That is the key of the bar's double tap – pick another key for the call.":
+    "Das ist die Taste des Leisten-Doppeltipps – wähle für den Anruf eine andere Taste.",
+  "Pin the bar: it stays open when you switch to another window":
+    "Leiste anheften: Sie bleibt offen, wenn du zu einem anderen Fenster wechselst",
+  "Unpin the bar": "Leiste losheften",
   "⌥ Option (left or right)": "⌥ Option (links oder rechts)",
   "right ⌥ Option": "rechte ⌥ Option",
   "right ⌘ Command": "rechte ⌘ Command",

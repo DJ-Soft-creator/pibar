@@ -678,6 +678,8 @@ export const api = {
   hotkeyStatus: () => invoke<{ accel: string; error: string | null }>("hotkey_status"),
   /** Returns the status code, see DoubleTapStatus */
   setDoubleTap: (key: string) => invoke<DoubleTapStatus>("set_double_tap", { key }),
+  /** Double tap for "call" (ui.bar.callTap, same key names); returns the listener status */
+  setCallTap: (key: string) => invoke<DoubleTapStatus>("set_call_tap", { key }),
   doubleTapStatus: () => invoke<DoubleTapStatus>("double_tap_status"),
   /** Tell the Rust core the UI language (for its messages and the tray menu) */
   setLanguage: (lang: string) => invoke<void>("set_language", { lang }),

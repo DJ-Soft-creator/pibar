@@ -804,6 +804,13 @@ fn set_double_tap(key: String) -> String {
     doubletap::status().to_string()
 }
 
+/// Double tap for "call" (ui.bar.callTap, TapKey names of doubletap.rs); "off" disables it
+#[tauri::command]
+fn set_call_tap(key: String) -> String {
+    doubletap::set_call_key(doubletap::TapKey::parse(&key));
+    doubletap::status().to_string()
+}
+
 #[tauri::command]
 fn double_tap_status() -> String {
     doubletap::status().to_string()
@@ -864,12 +871,17 @@ pub fn run() {
             if let Err(e) = quick::register_hotkey(&handle, &cfg.ui.quick_hotkey) {
                 eprintln!("{e}");
             }
-            // double tap (macOS): its own keyboard thread
+            // double tap (macOS): its own keyboard thread, one key for the bar (ui.doubleTap) and one for a call
+            // (ui.bar.callTap); the callback names the binding that fired
             doubletap::set_key(doubletap::TapKey::parse(&cfg.ui.double_tap));
+            doubletap::set_call_key(doubletap::TapKey::parse(&cfg.ui.bar.call_tap));
             let h2 = handle.clone();
-            doubletap::start(move || {
+            doubletap::start(move |binding| {
                 let h3 = h2.clone();
-                let _ = h2.run_on_main_thread(move || quick::toggle_quick(&h3));
+                let _ = h2.run_on_main_thread(move || match binding {
+                    doubletap::Binding::Bar => quick::toggle_quick(&h3),
+                    doubletap::Binding::Call => quick::call_tap(&h3),
+                });
             });
             if let Err(e) = setup_tray(&handle) {
                 eprintln!("Tray: {e}");
@@ -951,6 +963,7 @@ pub fn run() {
             show_main,
             set_hotkey,
             set_double_tap,
+            set_call_tap,
             hotkey_status,
             double_tap_status,
             capture_screen,
