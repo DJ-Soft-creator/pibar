@@ -2,6 +2,7 @@
 // and reading answers aloud (system voice or API). The settings live in AppConfig.voice.
 import { api, VoiceCfg } from "./api";
 import { t } from "./i18n";
+import { toWav } from "./wav";
 
 /** Prompt for the text improvement when none is set */
 export const DEFAULT_IMPROVE_PROMPT =
@@ -59,11 +60,13 @@ export function stopRecording(): Promise<{ data: string; mime: string } | null> 
     rec.onstop = async () => {
       const mime = rec.mimeType || "audio/mp4";
       release();
-      const blob = new Blob(chunks, { type: mime });
+      const raw = new Blob(chunks, { type: mime });
       chunks = [];
-      if (blob.size < 800) return resolve(null);
+      if (raw.size < 800) return resolve(null);
       try {
-        resolve({ data: await toBase64(blob), mime });
+        // as WAV: whisper.cpp and similar servers read nothing else
+        const blob = await toWav(raw);
+        resolve({ data: await toBase64(blob), mime: blob.type || mime });
       } catch (e) {
         reject(e);
       }

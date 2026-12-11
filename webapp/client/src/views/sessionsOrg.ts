@@ -10,6 +10,7 @@ import { toggledColors } from "@shared/listFilter";
 import { state } from "../state";
 import { button } from "../ui";
 import { data, deleteGroup, metaOf, prefs, saveGroup, setPrefs, type ListPrefs } from "./sessionsData";
+import { newFolderDialog } from "./sessionsFolders";
 import { projectDialog } from "./sessionsProjectDialog";
 import { ARCHIVE } from "./sessionsRows";
 import { archiveKeys, newGroup } from "./sessionsSheet";
@@ -195,6 +196,7 @@ export function viewSheet() {
     ["created", "Created"],
     ["name", "Name"],
     ["folder", "Folder"],
+    ["own", "Own order"],
   ];
   const sections: [ListPrefs["sections"], Msg][] = [
     ["date", "Date"],
@@ -232,7 +234,14 @@ export function viewSheet() {
   const action = (label: string, fn: () => void): SheetItem => ({ label, onSelect: fn });
   body.append(
     heading(t("Sort by")),
-    rows(sorts.map(([v, l]) => ({ label: t(l), selected: p.sort === v, onSelect: set({ sort: v }) }))),
+    rows(
+      sorts.map(([v, l]) => ({
+        label: t(l),
+        ...(v === "own" ? { desc: t("Drag a session by its grip ≡ or move it in its sheet") } : {}),
+        selected: p.sort === v,
+        onSelect: set({ sort: v }),
+      })),
+    ),
     heading(t("Sections")),
     rows(sections.map(([v, l]) => ({ label: t(l), selected: p.sections === v, onSelect: set({ sections: v }) }))),
     heading(t("Show")),
@@ -256,6 +265,7 @@ export function viewSheet() {
       action(t("Select sessions …"), () => setSelecting(true)),
       action(t("New group …"), () => void newGroup().catch((e: unknown) => toast(errMsg(e), "err"))),
       action(t("New project …"), () => projectDialog()),
+      action(t("New project folder …"), () => newFolderDialog()),
       action(t("Tidy up sessions"), () => cleanupDialog()),
     ], false),
   );

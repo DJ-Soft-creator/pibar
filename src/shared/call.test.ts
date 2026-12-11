@@ -1,0 +1,65 @@
+// Tests for the pure parts of the call mode: settings with defaults, level in dBFS, voice activity detection.
+import { describe, expect, it } from "vitest";
+import { callCfg, DEFAULT_CALL, levelDb, Vad, type VadEvent } from "./call";
+
+/** Feed `ms` of one level in 50 ms ticks; the events that came */
+function run(v: Vad, db: number, ms: number): VadEvent[] {
+  const out: VadEvent[] = [];
+  for (let t = 0; t < ms; t += 50) {
+    const e = v.feed(db, 50);
+    if (e) out.push(e);
+  }
+  return out;
+}
+
+describe("callCfg", () => {
+  it("fills defaults", () => {
+    expect(callCfg(undefined)).toEqual(DEFAULT_CALL);
+  });
+  it("keeps valid values and clamps the pause", () => {
+    expect(callCfg({ listen: "ptt", bargeIn: true, silenceMs: 800 })).toEqual({
+      listen: "ptt",
+      bargeIn: true,
+      silenceMs: 800,
+    });
+    expect(callCfg({ silenceMs: 50 }).silenceMs).toBe(DEFAULT_CALL.silenceMs);
+    expect(callCfg({ silenceMs: 99999 }).silenceMs).toBe(5000);
+  });
+});
+
+describe("levelDb", () => {
+  it("is 0 dB for full scale and -100 for silence", () => {
+    expect(levelDb(new Float32Array([1, -1, 1, -1]))).toBeCloseTo(0);
+    expect(levelDb(new Float32Array(8))).toBe(-100);
+  });
+});
+
+describe("Vad", () => {
+  it("hears speech after a quiet start and ends it after the pause", () => {
+    const v = new Vad(1000);
+    expect(run(v, -65, 1000)).toEqual([]);
+    expect(run(v, -25, 1000)).toEqual(["start"]);
+    expect(run(v, -65, 900)).toEqual([]);
+    expect(run(v, -65, 200)).toEqual(["end"]);
+  });
+  it("discards a short sound", () => {
+    const v = new Vad(500);
+    run(v, -65, 500);
+    expect(run(v, -25, 200)).toEqual(["start"]);
+    expect(run(v, -65, 600)).toEqual(["discard"]);
+  });
+  it("ignores a click shorter than 150 ms", () => {
+    const v = new Vad();
+    run(v, -65, 500);
+    expect(run(v, -25, 100)).toEqual([]);
+    expect(run(v, -65, 500)).toEqual([]);
+  });
+  it("follows a louder room and needs more in strict mode", () => {
+    const v = new Vad();
+    run(v, -45, 5000);
+    expect(run(v, -40, 500)).toEqual([]);
+    v.reset(true);
+    expect(run(v, -30, 500)).toEqual([]);
+    expect(run(v, -15, 300)).toEqual(["start"]);
+  });
+});

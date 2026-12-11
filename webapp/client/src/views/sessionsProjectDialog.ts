@@ -1,6 +1,6 @@
 // Project dialog and project sheet of the webapp's session list (like src/main/projectDialog.ts): name, host and
-// folder (main projects; folder picker over list_dirs), Pi's system prompt, the project specification and the colour
-// names; a subproject (@shared/subprojects) gets "Inherit" switches and lives in its main project's folder. The sheet
+// folder (main projects; folder picker over list_dirs), colour, preset, view, context mode, Pi's system prompt, the
+// project specification and the colour names; a subproject (@shared/subprojects) gets "Inherit" switches and lives in its main project's folder. The sheet
 // offers a new session or subproject, editing and deleting.
 import { type Project } from "@shared/api";
 import { h, toast, openModal } from "@shared/dom";
@@ -16,10 +16,25 @@ import { data, prefs, projects, saveProject } from "./sessionsData";
 import { pickFolder } from "./sessionsOrg";
 import { deleteProjectTree } from "./sessionsProjects";
 import { hostName } from "./sessionsRows";
-import { actionSheet, run } from "./sessionsUi";
+import { actionSheet, run, swatches } from "./sessionsUi";
+import { stepProjectBy } from "./sessionsArrange";
+import { folderItems } from "./sessionsFolders";
+import { loadSharedConfig, sharedConfig } from "../sharedConfig";
+import { isChatMode, VIEWS } from "@shared/chatViews";
+import { isContextMode } from "@shared/contextMode";
 
-/** The settings this dialog edits; the others (preset, view, context mode) keep what the desktop set */
-const EDITED: ProjectSetting[] = ["systemPrompt", "spec", "colors"];
+/** The settings this dialog edits (all of them, like the desktop's dialog) */
+const EDITED: ProjectSetting[] = ["preset", "view", "contextMode", "systemPrompt", "spec", "colors"];
+
+/** A select with "Default of the settings" first */
+function choice(options: [string, string][], value: string | undefined): HTMLSelectElement {
+  return h(
+    "select",
+    {},
+    h("option", { value: "", selected: !value }, t("Default of the settings")),
+    ...options.map(([v, label]) => h("option", { value: v, selected: v === value }, label)),
+  );
+}
 
 const field = (label: string, el: HTMLElement) => h("label", { class: "field" }, h("span", { class: "field-label" }, label), el);
 
@@ -65,6 +80,36 @@ export function projectDialog(existing?: Project, hostId?: string, dir?: string,
       }
     }),
   );
+  // own colour of the project in the list; preset, view and context mode its sessions start with
+  const selColor = h(
+    "select",
+    {},
+    h("option", { value: "", selected: !existing?.color }, t("No colour")),
+    ...COLORS.map((c) => h("option", { value: c, selected: c === existing?.color }, t(COLOR_NAMES[c] ?? "No colour"))),
+  );
+  const presetNow = from("preset")?.preset;
+  const selPreset = choice(
+    (sharedConfig()?.presets ?? []).map((x) => [x.id, x.name]),
+    presetNow,
+  );
+  // the shared settings may still be loading: their presets come in afterwards
+  if (!sharedConfig())
+    void loadSharedConfig().then((c) => {
+      for (const x of c?.presets ?? []) selPreset.append(h("option", { value: x.id, selected: x.id === presetNow }, x.name));
+    });
+  const viewNow = from("view")?.view;
+  const selView = choice(
+    VIEWS.map(([v, label]) => [v, t(label)]),
+    isChatMode(viewNow) ? viewNow : "",
+  );
+  const modeNow = from("contextMode")?.contextMode;
+  const selMode = choice(
+    [
+      ["private", t("Private – full context")],
+      ["public", t("Public – reduced context")],
+    ],
+    isContextMode(modeNow) ? modeNow : "",
+  );
   // Pi's system prompt and the specification (@shared/projectPrompt)
   const promptFrom = from("systemPrompt");
   const current = promptFrom?.systemPrompt && isSystemPromptChoice(promptFrom.systemPrompt) ? promptFrom.systemPrompt : "";
@@ -105,6 +150,18 @@ export function projectDialog(existing?: Project, hostId?: string, dir?: string,
   // a subproject: "Inherit" switches; an inherited field shows the parent's value and is locked
   const inherit = new Map<ProjectSetting, HTMLInputElement>();
   const lock: Partial<Record<ProjectSetting, (off: boolean) => void>> = {
+    preset: (off) => {
+      selPreset.disabled = off;
+      if (off) selPreset.value = inherited?.preset ?? "";
+    },
+    view: (off) => {
+      selView.disabled = off;
+      if (off) selView.value = inherited?.view ?? "";
+    },
+    contextMode: (off) => {
+      selMode.disabled = off;
+      if (off) selMode.value = inherited?.contextMode ?? "";
+    },
     systemPrompt: (off) => {
       sel.disabled = off;
       custom.disabled = off;
@@ -158,6 +215,10 @@ export function projectDialog(existing?: Project, hostId?: string, dir?: string,
       customPrompt,
       spec: spec.value.trim(),
       colorLabels: Object.keys(labels).length ? labels : undefined,
+      color: selColor.value || undefined,
+      preset: owns("preset") ? selPreset.value : undefined,
+      view: owns("view") ? selView.value : undefined,
+      contextMode: owns("contextMode") && isContextMode(selMode.value) ? selMode.value : undefined,
       parentId: up?.id,
       own: sub ? [...kept, ...EDITED.filter(owns)] : undefined,
     };
@@ -193,6 +254,13 @@ export function projectDialog(existing?: Project, hostId?: string, dir?: string,
         : null,
       sub ? null : field(t("Host"), selHost),
       sub ? null : h("div", { class: "field" }, h("span", { class: "field-label" }, t("Folder")), h("div", { class: "sl-folder-row" }, inDir, browse)),
+      field(t("Colour"), selColor),
+      field(t("Inference preset"), selPreset),
+      inheritSwitch("preset"),
+      field(t("View"), selView),
+      inheritSwitch("view"),
+      field(t("Context mode"), selMode),
+      inheritSwitch("contextMode"),
       field(t("Pi system prompt"), sel),
       customField,
       inheritSwitch("systemPrompt"),
@@ -232,6 +300,16 @@ export function projectSheet(p: Project) {
   const list = projects();
   const sub = !!p.parentId;
   const name = pathName(list, p);
+  const pickColor = (close: () => void) =>
+    h(
+      "div",
+      { class: "sl-sheet-top" },
+      h("p", { class: "sl-sheet-where" }, t("Colour of the project")),
+      swatches(p.color ?? "", (c) => {
+        close();
+        run(() => saveProject({ ...p, color: c || undefined }));
+      }),
+    );
   actionSheet(name, [
     { label: t("New session in {project}", { project: name }), onSelect: () => newSessionInProject(p) },
     {
@@ -244,6 +322,9 @@ export function projectSheet(p: Project) {
       desc: `${hostName(p.hostId)} · ${shortPath(p.dir)}`,
       onSelect: () => projectDialog(p),
     },
+    { label: t("Move up"), onSelect: () => stepProjectBy(p, -1) },
+    { label: t("Move down"), onSelect: () => stepProjectBy(p, 1) },
+    ...(sub ? [] : folderItems(p)),
     {
       label: sub ? t("Delete subproject") : t("Delete project"),
       desc: sub
@@ -254,5 +335,5 @@ export function projectSheet(p: Project) {
       danger: true,
       onSelect: () => deleteProjectTree(p),
     },
-  ]);
+  ], pickColor);
 }

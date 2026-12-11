@@ -152,7 +152,7 @@ export class ChatSession {
 
   /** Read metadata and shared settings, then start or join Pi (or follow a run in the background) */
   async open(): Promise<Attached> {
-    const [view, shared] = await Promise.all([loadMeta().catch((): MetaView => ({ sessionMeta: {}, projects: [] })), sharedConfig()]);
+    const [view, shared] = await Promise.all([loadMeta().catch((): MetaView => ({ sessionMeta: {}, projects: [], groups: [] })), sharedConfig()]);
     this.shared = shared;
     this.meta = (this.key ? view.sessionMeta[this.key] : undefined) ?? { ...(this.start.meta ?? {}) };
     this.project = this.findProject(view);

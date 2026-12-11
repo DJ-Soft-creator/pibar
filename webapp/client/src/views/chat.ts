@@ -17,6 +17,7 @@ import { listen } from "../bridge";
 import { onSocketMessage, onSocketOpen, socketSend } from "../socketBus";
 import { go, openChat, rememberChat, state, type ChatTarget } from "../state";
 import { button } from "../ui";
+import { ChatCall } from "./chatCall";
 import { Composer } from "./chatComposer";
 import { diagnoseDialog, questionDialog, uiRequest } from "./chatDialogs";
 import { refreshBranches, subagentDialog, userAction } from "./chatExtras";
@@ -31,6 +32,7 @@ export class ChatView {
   readonly list: MessageList;
   readonly session: ChatSession;
   readonly composer: Composer;
+  private readonly call: ChatCall;
   private readonly titleEl: HTMLElement;
   private readonly subEl: HTMLElement;
   private readonly modelChip: HTMLButtonElement;
@@ -88,6 +90,12 @@ export class ChatView {
       commands: () => this.session.commands,
       unqueue: () => void this.unqueue(),
       quick: (a) => void this.quick(a),
+      call: () => this.call.toggle(),
+    });
+    this.call = new ChatCall({
+      send: (text) => this.send(text, [], "followUp"),
+      anchor: () => this.composer.el,
+      setActive: (on) => this.composer.setCallActive(on),
     });
     this.statusLine = h("button", { class: "status-line", type: "button", "aria-label": t("Session statistics"), onclick: () => void statsSheet(this.session) });
     this.el = h("div", { class: "chat" }, head, this.scroller, this.activity, this.undoBar, this.questionBar, this.composer.el, this.statusLine);
@@ -239,6 +247,7 @@ export class ChatView {
 
   dispose() {
     this.disposed = true;
+    this.call.end();
     for (const u of this.unlisten) u();
     this.unlisten = [];
     if (this.session.handle) socketSend({ type: "unsubscribe", handle: this.session.handle });
@@ -274,6 +283,7 @@ export class ChatView {
       case "agent_settled":
         this.list.endTurn();
         this.questions = findQuestions(this.list.lastText);
+        this.call.answered(this.list.lastText);
         if (this.target.path) void refreshBranches(this);
         break;
       case "tool_execution_start":

@@ -103,7 +103,7 @@ export function displayTitle(key: string, fallback: string): string {
 
 // ---------- Dialogs ----------
 
-function textDialog(title: string, label: string, value: string, ok: (v: string) => void, hint = "") {
+export function textDialog(title: string, label: string, value: string, ok: (v: string) => void, hint = "") {
   const input = h("input", { type: "text", value }) as HTMLInputElement;
   const done = () => {
     close();

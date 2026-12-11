@@ -9,7 +9,7 @@ import { h, openModal, toast } from "../shared/dom";
 import { baseName, shortPath } from "../shared/format";
 import { t } from "../shared/i18n";
 import { isSystemPromptChoice, SYSTEM_PROMPTS, systemPromptLabel } from "../shared/projectPrompt";
-import { cleanColorLabels } from "../shared/sessionColors";
+import { cleanColorLabels, COLOR_NAMES, COLORS } from "../shared/sessionColors";
 import {
   descendants,
   mainOf,
@@ -93,6 +93,13 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
     ],
     isContextMode(mode) ? mode : "",
   );
+  // own colour of the project in the session list (rail and heading band)
+  const selColor = h(
+    "select",
+    {},
+    h("option", { value: "", selected: !existing?.color }, t("No colour")),
+    ...COLORS.map((c) => h("option", { value: c, selected: c === existing?.color }, t(COLOR_NAMES[c] ?? "No colour"))),
+  ) as HTMLSelectElement;
   // Pi's own system prompt: kept (the specification is appended), replaced by the project's own one, or none
   const promptFrom = from("systemPrompt");
   const current: string =
@@ -219,6 +226,7 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
       customPrompt: custom,
       spec: inSpec.value.trim(),
       colorLabels: Object.keys(labels).length ? labels : undefined,
+      color: selColor.value || undefined,
       parentId: up?.id,
       own: sub ? PROJECT_SETTINGS.filter(owns) : undefined,
       updatedAt: Date.now(),
@@ -280,6 +288,7 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
               () => (follow = false),
             ),
           ),
+      row(t("Colour"), selColor),
       row(t("Inference preset"), selPreset),
       inheritRow("preset"),
       row(t("View"), selView),

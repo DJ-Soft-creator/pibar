@@ -5,6 +5,7 @@
 import { api, type Project, type SessionGroup, type SessionInfo, type SessionMeta } from "@shared/api";
 import { errMsg } from "@shared/dom";
 import { COLORS } from "@shared/sessionColors";
+import { sortProjects } from "@shared/projects";
 import type { SessionGroupBy, SessionSort } from "@shared/sessionOrder";
 import { invoke } from "../bridge";
 import { onSocketMessage, onSocketOpen } from "../socketBus";
@@ -21,7 +22,7 @@ export type FilterMode = "all" | "active";
 
 /** The user's own settings of the list (Settings.sessionList) */
 export interface ListPrefs {
-  sort: Exclude<SessionSort, "own">;
+  sort: SessionSort;
   sections: SessionGroupBy;
   /** Host filter: "" = all hosts */
   host: string;
@@ -34,7 +35,7 @@ export interface ListPrefs {
   groups: Record<string, boolean>;
 }
 
-const SORTS = ["activity", "created", "name", "folder"];
+const SORTS = ["activity", "created", "name", "folder", "own"];
 const SECTIONS = ["none", "date", "folder"];
 
 export function prefs(): ListPrefs {
@@ -115,8 +116,9 @@ export function groups(): SessionGroup[] {
   return data.meta.groups;
 }
 
+/** Projects in the saved order (@shared/projects sortProjects) */
 export function projects(): Project[] {
-  return data.meta.projects;
+  return sortProjects(data.meta.projects);
 }
 
 /** Title shown in the list: own name, otherwise Pi's name or the first message */
@@ -286,6 +288,32 @@ export async function deleteGroup(id: string) {
 export async function saveProject(p: Project) {
   await invoke("meta_save_project", { project: p });
   await loadMeta();
+}
+
+/** Save several changed projects (a move renumbers them), then load once */
+export async function saveProjects(list: Project[]) {
+  if (!list.length) return;
+  for (const p of list) await invoke("meta_save_project", { project: p });
+  await loadMeta();
+}
+
+/**
+ * Save the order the user arranged ("Own order"): every given session gets its place in steps of 10 (like the
+ * desktop's applyOrder); the `moved` one also takes `patch` (group and pin of the row it was dropped on)
+ */
+export async function setOrders(keys: string[], moved = "", patch: MetaPatch = {}) {
+  const fresh = await invoke<MetaView>("meta_get");
+  for (const [i, key] of keys.entries()) {
+    const cur = (fresh.sessionMeta[key] ?? {}) as Record<string, unknown>;
+    const want: Record<string, unknown> = { order: (i + 1) * 10, ...(key === moved ? patch : {}) };
+    if (Object.entries(want).every(([k, v]) => cur[k] === v || (!v && !cur[k]))) continue;
+    const next = applyPatch(cur, want);
+    await invoke("meta_set_session", { key, meta: next });
+    if (next) fresh.sessionMeta[key] = next as MetaView["sessionMeta"][string];
+    else delete fresh.sessionMeta[key];
+  }
+  data.meta = fresh;
+  rerender();
 }
 
 export async function deleteProject(id: string) {

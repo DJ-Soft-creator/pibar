@@ -3,7 +3,7 @@
 // (app_config_get: presets, quick actions) and the chat settings of the user (default view, answer style, auto
 // scroll, background), saved with the user's own settings on the server.
 import type { SessionNaming } from "@shared/sessionNames";
-import type { ChatMode, ModelPreset, Project, QuickAction, SessionMeta } from "@shared/api";
+import type { ChatMode, ModelPreset, Project, QuickAction, SessionGroup, SessionMeta } from "@shared/api";
 import { cleanQuickActions } from "@shared/quickActions";
 import { invoke } from "../bridge";
 import { loadSharedConfig, sharedConfig as loadedConfig } from "../sharedConfig";
@@ -12,11 +12,12 @@ import { saveSettings, settings } from "../state";
 export interface MetaView {
   sessionMeta: Record<string, SessionMeta>;
   projects: Project[];
+  groups: SessionGroup[];
 }
 
 export async function loadMeta(): Promise<MetaView> {
   const v = await invoke<Partial<MetaView>>("meta_get");
-  return { sessionMeta: v.sessionMeta ?? {}, projects: v.projects ?? [] };
+  return { sessionMeta: v.sessionMeta ?? {}, projects: v.projects ?? [], groups: v.groups ?? [] };
 }
 
 /**

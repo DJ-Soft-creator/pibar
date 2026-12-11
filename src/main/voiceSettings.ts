@@ -1,8 +1,10 @@
-// Settings → "Voice": dictation (speech to text), read aloud (text to speech) and text improvement by a second LLM.
+// Settings → "Voice": dictation (speech to text), read aloud (text to speech), text improvement by a second LLM and
+// the call mode (spoken conversation, src/shared/call.ts).
 // Returns the editor element and a getter for the edited copy of AppConfig.voice.
 import type { VoiceCfg } from "../shared/api";
 import { h, errMsg, type KeysWith } from "../shared/dom";
 import { getLang, Msg, t } from "../shared/i18n";
+import { callCfg } from "../shared/call";
 import { DEFAULT_IMPROVE_PROMPT, improve, speak } from "../shared/voice";
 import { saveConfig, state } from "./state";
 
@@ -14,6 +16,7 @@ function defaults(): VoiceCfg {
     stt: { provider: "off", baseUrl: "", apiKey: "", model: "whisper-1", language: "", command: "" },
     tts: { provider: "system", baseUrl: "", apiKey: "", model: "gpt-4o-mini-tts", voice: "", autoRead: "off" },
     improve: { enabled: false, afterDictation: false, baseUrl: "", apiKey: "", model: "gpt-4o-mini", prompt: "" },
+    call: callCfg(undefined),
   };
 }
 
@@ -24,6 +27,7 @@ export function voiceEditor(): { el: HTMLElement; get: () => VoiceCfg } {
     stt: { ...base.stt, ...cur?.stt },
     tts: { ...base.tts, ...cur?.tts },
     improve: { ...base.improve, ...cur?.improve },
+    call: callCfg(cur?.call),
   };
   const root = h("div", { class: "voice-set" });
 
@@ -84,6 +88,9 @@ export function voiceEditor(): { el: HTMLElement; get: () => VoiceCfg } {
     const s = draft.stt;
     const tt = draft.tts;
     const im = draft.improve;
+    const call = (draft.call ??= callCfg(undefined));
+    const pause = h("input", { type: "number", min: 300, max: 5000, step: 100, value: String(call.silenceMs) });
+    pause.addEventListener("input", () => (call.silenceMs = callCfg({ silenceMs: Number(pause.value) }).silenceMs));
     const prompt = h("textarea", { rows: 5, placeholder: DEFAULT_IMPROVE_PROMPT }) as HTMLTextAreaElement;
     prompt.value = im.prompt;
     prompt.addEventListener("input", () => (im.prompt = prompt.value));
@@ -164,6 +171,22 @@ export function voiceEditor(): { el: HTMLElement; get: () => VoiceCfg } {
             ),
           ]
         : []),
+
+      h("div", { class: "sub-head" }, t("Call mode")),
+      hint(t("Talk with the open session: the phone button next to the microphone starts it. Needs dictation.")),
+      row(
+        t("Listening"),
+        select(call, "listen", [
+          ["auto", "Automatic (a pause sends)"],
+          ["ptt", "Push-to-talk (hold the button or Space)"],
+        ]),
+      ),
+      row(t("Pause that sends (ms)"), pause),
+      h(
+        "div",
+        { class: "checks" },
+        check(call, "bargeIn", t("Interrupt the answer by speaking (best with headphones)")),
+      ),
     );
   }
   render();

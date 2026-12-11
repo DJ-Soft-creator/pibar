@@ -92,10 +92,13 @@ test("transcribe over the API: multipart with the recording's type, key as Beare
   assert.match(body, /fake audio/);
 });
 
+const WAV = `RIFF${"x".repeat(80)}`;
+
 test("improve and speak: JSON bodies, no key header without a key, API errors as text", async (t) => {
   const api = await fakeApi(t, (req) => {
     if (req.url === "/v1/chat/completions") return [200, '{"choices":[{"message":{"content":"<think>x</think>Besser."}}]}'];
-    if (req.url?.endsWith("audio/speech")) return [200, "MP3DATA", "audio/mpeg"];
+    // mlx-audio answers WAV whatever was asked for: the type comes from the bytes
+    if (req.url?.endsWith("audio/speech")) return [200, WAV, "audio/mpeg"];
     return [404, '{"error":{"message":"nope"}}'];
   });
   const im = { enabled: true, afterDictation: false, baseUrl: api.base, apiKey: "", model: "m", prompt: "" };
@@ -105,11 +108,11 @@ test("improve and speak: JSON bodies, no key header without a key, API errors as
   assert.equal(sent.model, "m");
   assert.deepEqual(sent.messages.map((m) => m.role), ["system", "user"]);
   const audio = await speak({ provider: "api", baseUrl: api.base, apiKey: "k", model: "", voice: "", }, "Hallo");
-  assert.deepEqual(audio, { data: Buffer.from("MP3DATA").toString("base64"), mimeType: "audio/mpeg" });
+  assert.deepEqual(audio, { data: Buffer.from(WAV).toString("base64"), mimeType: "audio/wav" });
   const sp = JSON.parse(api.seen[1]?.body.toString() ?? "{}") as Record<string, string>;
   assert.equal(sp.voice, "alloy");
   assert.equal(sp.model, "gpt-4o-mini-tts");
-  assert.equal(sp.response_format, "mp3");
+  assert.equal(sp.response_format, "wav");
   await assert.rejects(improve({ ...im, baseUrl: `${api.base}x/` }, "p", "t"), /nope/);
   await assert.rejects(speak({ provider: "api", baseUrl: "http://127.0.0.1:1/v1", apiKey: "", model: "", voice: "" }, "x"), /not reachable/);
 });

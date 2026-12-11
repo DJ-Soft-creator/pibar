@@ -6,7 +6,8 @@ import { t } from "../shared/i18n";
 
 const MIME = "application/x-pibar-block";
 
-type Kind = "host" | "project" | "subproject";
+export type BlockKind = "host" | "project" | "subproject" | "folder";
+type Kind = BlockKind;
 
 /** Block being dragged right now; same-window drags only, so no data round trip is needed on drop */
 let dragging: { kind: Kind; id: string } | null = null;
@@ -53,9 +54,15 @@ export function blockGrip(kind: Kind, id: string, label: string): HTMLElement {
  * Make a block a drop target: dropping a block of the same kind moves it before or after this one.
  * `onMove` receives the dragged block id and whether it belongs after this block.
  */
-export function blockDrop(el: HTMLElement, kind: Kind, id: string, onMove: (fromId: string, after: boolean) => void) {
+export function blockDrop(
+  el: HTMLElement,
+  kind: Kind | Kind[],
+  id: string,
+  onMove: (fromId: string, after: boolean, fromKind: Kind) => void,
+) {
   wire();
-  const accepts = (e: DragEvent) => !!dragging && dragging.kind === kind && !!e.dataTransfer;
+  const kinds = Array.isArray(kind) ? kind : [kind];
+  const accepts = (e: DragEvent) => !!dragging && kinds.includes(dragging.kind) && !!e.dataTransfer;
   el.addEventListener("dragover", (e: DragEvent) => {
     if (!accepts(e)) return;
     e.preventDefault();
@@ -76,7 +83,8 @@ export function blockDrop(el: HTMLElement, kind: Kind, id: string, onMove: (from
     e.stopPropagation();
     const after = el.classList.contains("drop-after");
     const from = dragging?.id ?? "";
+    const fromKind = dragging?.kind ?? kinds[0]!;
     clear();
-    if (from && from !== id) onMove(from, after);
+    if (from && (from !== id || fromKind !== kinds[0])) onMove(from, after, fromKind);
   });
 }

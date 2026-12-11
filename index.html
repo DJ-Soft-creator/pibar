@@ -270,37 +270,49 @@
             ></textarea>
           </div>
           <input type="file" id="file-input" multiple hidden />
-          <div class="composer-actions">
-            <!-- Context mode of the session (Pi extension mode-guard): also as a ring around the send button (chatView.ts) -->
-            <button
-              type="button"
-              id="btn-context"
-              class="ctx-pill"
-              hidden
-              data-i18n-title="Context: {mode} – click for private/public and sections"
-            ></button>
-            <!-- Background mode of the session on screen: every message then runs on when PiBar quits (chatView.ts) -->
-            <button
-              type="button"
-              id="btn-bg"
-              class="bg-pill"
-              hidden
-              data-i18n-title="In the background: every message of this session runs on without PiBar – click to switch off"
-            >
-              <svg
-                width="13"
-                height="13"
-                viewBox="0 0 16 16"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.5"
-                stroke-linecap="round"
+          <!-- Layout (styles.css .composer): input and send button in the first row, the status line with the
+               context/background pills below, then the tool buttons and the quick actions -->
+          <button type="submit" id="btn-send" class="send-btn" disabled data-i18n-title="Send (Enter)"></button>
+          <div class="composer-meta">
+            <div class="status-line" id="usage-wrap">
+              <span class="usage" id="usage"></span>
+              <span class="usage-model" id="usage-model"></span>
+              <div class="usage-pop" id="usage-pop"></div>
+            </div>
+            <div class="composer-side">
+              <!-- Context mode of the session (Pi extension mode-guard): also as a ring around the send button (chatView.ts) -->
+              <button
+                type="button"
+                id="btn-context"
+                class="ctx-pill"
+                hidden
+                data-i18n-title="Context: {mode} – click for private/public and sections"
+              ></button>
+              <!-- Background mode of the session on screen: every message then runs on when PiBar quits (chatView.ts) -->
+              <button
+                type="button"
+                id="btn-bg"
+                class="bg-pill"
+                hidden
+                data-i18n-title="In the background: every message of this session runs on without PiBar – click to switch off"
               >
-                <circle cx="8" cy="8" r="6" />
-                <path d="M8 4.5V8l2.5 1.7" />
-              </svg>
-              <span data-i18n="In the background">In the background</span>
-            </button>
+                <svg
+                  width="13"
+                  height="13"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                >
+                  <circle cx="8" cy="8" r="6" />
+                  <path d="M8 4.5V8l2.5 1.7" />
+                </svg>
+                <span data-i18n="In the background">In the background</span>
+              </button>
+            </div>
+          </div>
+          <div class="composer-tools">
             <!-- Journal mode of the session: large editor, Enter = new line, ⌘Enter sends (journalMode.ts) -->
             <button
               type="button"
@@ -347,16 +359,24 @@
                 <path d="M3 7.5a5 5 0 0 0 10 0M8 12.5v2" />
               </svg>
             </button>
-            <button type="submit" id="btn-send" class="send-btn" disabled data-i18n-title="Send (Enter)"></button>
+            <!-- Call mode: spoken conversation with this session (callMode.ts) -->
+            <button
+              type="button"
+              id="btn-call"
+              class="icon-btn voice-btn call-btn"
+              data-i18n-title="Call mode: talk with this session"
+              hidden
+            >
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
+                <path
+                  d="M3.2 1.8h2.3l1.1 3-1.5 1a8 8 0 0 0 3.9 3.9l1-1.5 3 1.1v2.3a1.4 1.4 0 0 1-1.5 1.4A11.7 11.7 0 0 1 1.8 3.3a1.4 1.4 0 0 1 1.4-1.5z"
+                />
+              </svg>
+            </button>
+            <!-- Quick action buttons from the settings (src/main/quickActions.ts) -->
+            <div class="quick-actions" id="quick-actions" hidden></div>
           </div>
         </form>
-        <div class="status-line" id="usage-wrap">
-          <span class="usage" id="usage"></span>
-          <span class="usage-model" id="usage-model"></span>
-          <!-- Quick action buttons from the settings (src/main/quickActions.ts) -->
-          <div class="quick-actions" id="quick-actions" hidden></div>
-          <div class="usage-pop" id="usage-pop"></div>
-        </div>
         <div class="hsplit term-split" id="rs-term" hidden data-i18n-title="Drag to resize"></div>
         <section id="term-dock" class="term-dock" hidden>
           <div class="term-head">

@@ -21,6 +21,7 @@ import {
   splitKey,
   titleOf,
 } from "./sessionsData";
+import { arranging, stepSession } from "./sessionsArrange";
 import { copySessionDialog } from "./sessionsCopy";
 import { exportDialog } from "./sessionsExport";
 import { projectDialog } from "./sessionsProjectDialog";
@@ -237,6 +238,12 @@ export function sessionSheet(r: ListRow) {
         toast(t("Copied"));
       },
     });
+  // "Own order": the same as dragging the grip, one step at a time
+  if (arranging())
+    items.push(
+      { label: t("Move up"), onSelect: () => stepSession(r.key, -1) },
+      { label: t("Move down"), onSelect: () => stepSession(r.key, 1) },
+    );
   items.push({ label: t("Delete …"), danger: true, onSelect: () => deleteDialog([r.key]) });
   actionSheet(title, items, (close) =>
     h(

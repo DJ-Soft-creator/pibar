@@ -134,6 +134,9 @@ MIT-Lizenz
   Knopf oder automatisch nach dem Diktat
 - **Vorlesen**: Lautsprecher-Knopf an jeder Antwort, Systemstimme oder API; auf Wunsch automatisch für alle Antworten
   oder nur für Antworten auf Nachrichten aus der Quick-Leiste
+- **Anruf-Modus**: Der Telefon-Knopf neben dem Mikrofon startet ein Gespräch mit der offenen Session (Hauptfenster und
+  Webapp): zuhören, das Gesagte senden, die Antwort vorlesen und wieder zuhören; automatisch (eine Pause sendet) oder
+  Push-to-Talk (Knopf oder Leertaste halten), auf Wunsch die Antwort durch Sprechen unterbrechen
 
 ### Sessions
 
@@ -308,6 +311,7 @@ Zahnrad → **Sprache & Audio**. Jeder Teil ist optional.
 | Diktieren | Aus · OpenAI-kompatible API (Basis-URL, Schlüssel, Modell z. B. `whisper-1`, Sprache) · lokaler Befehl mit `{file}` |
 | Vorlesen | Systemstimme (optional Stimmenname) · OpenAI-kompatible API (Modell z. B. `gpt-4o-mini-tts`, Stimme) |
 | Textverbesserung | Basis-URL, Schlüssel, Modell und Prompt (leer = eingebauter Prompt); „automatisch nach dem Diktat verbessern“ |
+| Anruf-Modus | Zuhören automatisch oder Push-to-Talk · Pause bis zum Senden (ms) · Antwort durch Sprechen unterbrechen |
 
 API-Schlüssel liegen nur in der lokalen Einstellungsdatei der App, nie im Repository. Anfragen laufen über `curl`; der
 Schlüssel wird über stdin übergeben, nicht auf der Kommandozeile.

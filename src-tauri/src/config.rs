@@ -344,6 +344,9 @@ pub struct QuickActionCfg {
     pub kind: String,
     /// The slash command/message or the script text
     pub text: String,
+    /// Optional icon instead of the label (keys of QA_ICONS in src/shared/quickActions.ts)
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub icon: String,
 }
 
 /// Name, pin, colour and group of a session (managed by the UI, src/main/sessionGroups.ts)
@@ -563,12 +566,31 @@ impl Default for ImproveCfg {
     }
 }
 
+/// Call mode: spoken conversation with the open session (src/shared/call.ts)
+#[derive(Clone, Serialize, Deserialize, Debug)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CallCfg {
+    /// "auto" (a pause ends what was said) or "ptt" (push-to-talk)
+    pub listen: String,
+    /// Speaking while an answer is read aloud interrupts it
+    pub barge_in: bool,
+    /// Pause in ms that ends what was said
+    pub silence_ms: u32,
+}
+
+impl Default for CallCfg {
+    fn default() -> Self {
+        CallCfg { listen: "auto".into(), barge_in: false, silence_ms: 1200 }
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize, Debug, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct VoiceCfg {
     pub stt: SttCfg,
     pub tts: TtsCfg,
     pub improve: ImproveCfg,
+    pub call: CallCfg,
 }
 
 /// Background and text colour of one part of the chat (empty = theme default)

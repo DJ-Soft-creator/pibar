@@ -5,6 +5,7 @@
 import { api } from "@shared/api";
 import { errMsg, h } from "@shared/dom";
 import { t } from "@shared/i18n";
+import { callCfg, type CallCfg } from "@shared/call";
 import { DEFAULT_IMPROVE_PROMPT } from "@shared/voice";
 import { loadSharedConfig } from "../sharedConfig";
 import { button, field } from "../ui";
@@ -16,6 +17,7 @@ interface Draft {
   stt: SecretField & { provider: string; baseUrl: string; model: string; language: string; command: string };
   tts: SecretField & { provider: string; baseUrl: string; model: string; voice: string };
   improve: SecretField & { enabled: boolean; afterDictation: boolean; baseUrl: string; model: string; prompt: string };
+  call: CallCfg;
   [k: string]: unknown;
 }
 
@@ -27,6 +29,7 @@ function draftOf(v: AdminSettings["voice"]): Draft {
     stt: { provider: "off", baseUrl: "", model: "", language: "", command: "", ...v?.stt },
     tts: { provider: "off", baseUrl: "", model: "", voice: "", ...v?.tts },
     improve: { enabled: false, afterDictation: false, baseUrl: "", model: "", prompt: "", ...v?.improve },
+    call: callCfg(v?.call),
   };
 }
 
@@ -64,6 +67,7 @@ export function renderVoice(root: HTMLElement, settings: AdminSettings, save: Sa
   const stt = h("section", { class: "card" });
   const tts = h("section", { class: "card" });
   const imp = h("section", { class: "card" });
+  const call = h("section", { class: "card" });
 
   function renderStt() {
     const s = draft.stt;
@@ -159,14 +163,40 @@ export function renderVoice(root: HTMLElement, settings: AdminSettings, save: Sa
     );
   }
 
+  function renderCall() {
+    const s = draft.call;
+    call.replaceChildren(
+      h("h2", {}, t("Call mode")),
+      hint(t("Talk with the open session: the phone button next to the microphone starts it. Needs dictation.")),
+      field(
+        t("Listening"),
+        selectInput(
+          s.listen,
+          [
+            ["auto", t("Automatic (a pause sends)")],
+            ["ptt", t("Push-to-talk (hold the button or Space)")],
+          ],
+          (v) => (s.listen = v === "ptt" ? "ptt" : "auto"),
+        ),
+      ),
+      field(
+        t("Pause that sends (ms)"),
+        textInput(String(s.silenceMs), (v) => (s.silenceMs = callCfg({ silenceMs: Number(v) }).silenceMs), { type: "number", inputmode: "numeric", min: "300", max: "5000", step: "100" }),
+      ),
+      checkInput(s.bargeIn, t("Interrupt the answer by speaking (best with headphones)"), (v) => (s.bargeIn = v)),
+    );
+  }
+
   renderStt();
   renderTts();
   renderImprove();
+  renderCall();
   root.replaceChildren(
     hint(t("The services are called by the server; API keys stay there and are never shown again.")),
     stt,
     tts,
     imp,
+    call,
     saveBar(async () => {
       const stored = await store();
       // fresh key fields ("stored") after a new key was saved

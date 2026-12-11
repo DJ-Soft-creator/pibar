@@ -1,12 +1,14 @@
 // The input area of the chat: quick action bar (shared settings, kind "command"), attachments as chips (photos and
 // camera as prompt images, text files inlined with withFiles – like src/main/composerTools.ts), the "/" menu of Pi's
-// commands and skills (src/main/slashMenu.ts), the growing text field, dictation (voiceInput.ts), send/stop, and the
-// queue of messages waiting while Pi works with the choice "after the answer" or "right away" (steer).
+// commands and skills (src/main/slashMenu.ts), the growing text field, dictation and the call button (voiceInput.ts),
+// send/stop, and the queue of messages waiting while Pi works with the choice "after the answer" or "right away"
+// (steer).
 import type { PiCommand, QuickAction } from "@shared/api";
 import { readAttachment, type FileAttachment } from "@shared/attach";
 import { errMsg, h, toast } from "@shared/dom";
 import { t } from "@shared/i18n";
-import { createDictationButton, createImproveButton } from "../voiceInput";
+import { quickActionIconSvg } from "@shared/quickActions";
+import { createCallButton, createDictationButton, createImproveButton } from "../voiceInput";
 import type { QueueWhen } from "./chatSession";
 
 export interface ComposerCallbacks {
@@ -18,6 +20,8 @@ export interface ComposerCallbacks {
   unqueue(): void;
   /** A quick action was tapped (sent like a message) */
   quick(a: QuickAction): void;
+  /** Phone button: start or end the call mode */
+  call(): void;
 }
 
 /** Text to type for a command; Pi calls skills as /skill:name (slashMenu.ts commandText) */
@@ -37,6 +41,7 @@ export class Composer {
   private readonly queueBox: HTMLElement;
   private readonly slash: HTMLElement;
   private readonly bgChip: HTMLElement;
+  private readonly callBtn: HTMLElement | null;
   private attachments: FileAttachment[] = [];
   private streaming = false;
   private when: QueueWhen = "followUp";
@@ -96,6 +101,7 @@ export class Composer {
     this.bgChip = h("div", { class: "bg-chip", hidden: true }, `☁ ${t("In the background")}`);
     const mic = createDictationButton((text) => this.insert(text));
     const improve = createImproveButton(this.input);
+    this.callBtn = createCallButton(() => this.cb.call());
     this.el = h(
       "div",
       { class: "composer-wrap" },
@@ -103,8 +109,14 @@ export class Composer {
       this.queueBox,
       this.quickBar,
       this.chips,
-      h("div", { class: "composer" }, plus, attachMenu, files, photos, camera, this.input, improve, mic, this.bgChip, this.stopBtn, this.sendBtn),
+      h("div", { class: "composer" }, plus, attachMenu, files, photos, camera, this.input, improve, mic, this.callBtn, this.bgChip, this.stopBtn, this.sendBtn),
     );
+  }
+
+  /** The phone button shows a call that runs */
+  setCallActive(on: boolean) {
+    this.callBtn?.classList.toggle("on", on);
+    this.callBtn?.setAttribute("aria-pressed", String(on));
   }
 
   private pick(input: HTMLInputElement) {
@@ -153,7 +165,14 @@ export class Composer {
 
   setQuickActions(list: QuickAction[]) {
     this.quickBar.hidden = !list.length;
-    this.quickBar.replaceChildren(...list.map((a) => h("button", { type: "button", class: "quick-btn", title: a.text, onclick: () => this.cb.quick(a) }, a.name)));
+    this.quickBar.replaceChildren(
+      ...list.map((a) => {
+        const btn = h("button", { type: "button", class: "quick-btn", title: a.text, "aria-label": a.name, onclick: () => this.cb.quick(a) }, a.name);
+        const svg = quickActionIconSvg(a.icon, 18);
+        if (svg) btn.innerHTML = svg; // icon instead of the name (desktop settings)
+        return btn;
+      }),
+    );
   }
 
   /** `waiting`: the message waits for a free slot of its provider – only Stop is offered (it takes the message back) */

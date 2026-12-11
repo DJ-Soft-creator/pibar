@@ -141,6 +141,72 @@ export function openModal(
   return close;
 }
 
+let imageZoomWired = false;
+
+/**
+ * Chat images (own attachments, tool screenshots, Markdown images) open in an in-app viewer.
+ * `window.open` on a data: URL is swallowed by the WKWebView and blocked by browsers, so the
+ * old click did nothing. Delegated: works for images rendered later too. Click on the image
+ * toggles fit / original size, click beside it or Escape closes. Idempotent; call once.
+ */
+export function wireImageZoom() {
+  if (imageZoomWired) return;
+  imageZoomWired = true;
+  document.addEventListener("click", (e) => {
+    const img = (e.target as Element | null)?.closest?.("img.msg-img, .md img") as HTMLImageElement | null;
+    if (!img || img.closest("a") || !img.src) return;
+    e.preventDefault();
+    openImageViewer(img.src, img.alt);
+  });
+}
+
+/** Full-window image viewer above everything; returns a function that closes it */
+export function openImageViewer(src: string, alt = ""): () => void {
+  const pic = h("img", { src, alt });
+  Object.assign(pic.style, {
+    maxWidth: "95vw",
+    maxHeight: "95vh",
+    objectFit: "contain",
+    borderRadius: "6px",
+    boxShadow: "0 10px 40px rgba(0,0,0,0.5)",
+    cursor: "zoom-in",
+    margin: "auto",
+  });
+  const overlay = h("div", { class: "image-viewer", role: "dialog" }, pic);
+  Object.assign(overlay.style, {
+    position: "fixed",
+    inset: "0",
+    zIndex: "1000",
+    background: "rgba(0,0,0,0.8)",
+    display: "flex",
+    overflow: "auto",
+    padding: "2.5vh 2.5vw",
+    boxSizing: "border-box",
+    cursor: "zoom-out",
+  });
+  let full = false;
+  pic.addEventListener("click", (e) => {
+    e.stopPropagation();
+    full = !full;
+    pic.style.maxWidth = full ? "none" : "95vw";
+    pic.style.maxHeight = full ? "none" : "95vh";
+    pic.style.cursor = full ? "zoom-out" : "zoom-in";
+  });
+  const close = () => {
+    overlay.remove();
+    document.removeEventListener("keydown", onKey, true);
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key !== "Escape") return;
+    e.stopPropagation();
+    close();
+  };
+  overlay.addEventListener("click", close);
+  document.addEventListener("keydown", onKey, true);
+  document.body.append(overlay);
+  return close;
+}
+
 let cardToggleWired = false;
 
 /**

@@ -124,6 +124,9 @@ License
   or automatically after dictation
 - **Read aloud**: speaker button on every answer, system voice or API; optionally automatic for all answers or only
   for answers to quick bar messages
+- **Call mode**: the phone button next to the microphone starts a spoken conversation with the open session (main
+  window and webapp): it listens, sends what you said, reads the answer aloud and listens again; automatic (a pause
+  sends) or push-to-talk (hold the button or Space), optionally interrupt the answer by speaking
 
 ### Sessions
 
@@ -287,6 +290,7 @@ Gear icon → **Voice**. Every part is optional.
 | Dictation | Off · OpenAI-compatible API (base URL, key, model e.g. `whisper-1`, language) · local command with `{file}` |
 | Read aloud | System voice (optional voice name) · OpenAI-compatible API (model e.g. `gpt-4o-mini-tts`, voice) |
 | Text improvement | Base URL, key, model and prompt (empty = built-in prompt); "improve automatically after dictation" |
+| Call mode | Listening automatic or push-to-talk · pause that sends (ms) · interrupt the answer by speaking |
 
 API keys are stored only in the local settings file of the app, never in the repository. Requests go through `curl`;
 the key is passed on stdin, not on the command line.

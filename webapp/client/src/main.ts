@@ -2,7 +2,7 @@
 // bottom (Sessions · Chat · Files · More) – and the WebSocket. Routes live in the URL hash (state.ts).
 import "./style.css";
 import { initViewport } from "./viewport";
-import { h, wireCardToggle } from "@shared/dom";
+import { h, wireCardToggle, wireImageZoom } from "@shared/dom";
 import { t } from "@shared/i18n";
 import { account, hosts, onUnauthorized } from "./rest";
 import { connectSocket, type SocketHandle } from "./socket";
@@ -107,6 +107,7 @@ function renderPage() {
 
 function shell() {
   wireCardToggle();
+  wireImageZoom();
   page = h("div", { class: "page" });
   tabs = h("nav", { class: "tabbar", "aria-label": "Navigation" });
   offline = h("div", { class: "offline", hidden: true }, t("Connection lost – reconnecting …"));

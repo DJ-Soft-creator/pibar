@@ -1,5 +1,5 @@
-// Voice in the chat (tasks J1/J2): a dictation button for the input, an "improve text" button, and reading an answer
-// aloud. They use the voice services of the shared settings on the server (transcribe_audio, improve_text,
+// Voice in the chat (tasks J1/J2): a dictation button for the input, an "improve text" button, the phone button of the
+// call mode, and reading an answer aloud. They use the voice services of the shared settings on the server (transcribe_audio, improve_text,
 // speak_text – keys stay there); app_config_get tells which parts are set up (provider, apiKeySet). Not set up →
 // createDictationButton/createImproveButton return null and canSpeak false, so the chat hides its buttons.
 //
@@ -187,6 +187,20 @@ export function createDictationButton(onText: (text: string) => void): HTMLEleme
     else starting ??= begin().finally(() => (starting = null));
   });
   btn.addEventListener("contextmenu", (e) => e.preventDefault());
+  return gate(dictationReady, btn);
+}
+
+// ---------------------------------------------------------------- call mode
+
+/** Phone button that starts or ends a call with the session (call.ts); null = dictation not configured */
+export function createCallButton(onClick: () => void): HTMLElement | null {
+  const btn = h(
+    "button",
+    { type: "button", class: "icon-btn vi-call", title: t("Call mode: talk with this session"), "aria-label": t("Call mode") },
+    "📞",
+  );
+  btn.addEventListener("mousedown", (e) => e.preventDefault());
+  btn.addEventListener("click", onClick);
   return gate(dictationReady, btn);
 }
 

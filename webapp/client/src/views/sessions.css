@@ -881,3 +881,144 @@
   align-items: center;
   gap: 6px;
 }
+
+/* ---------------------------------------------------------------- projects: colour, indent, folders, arranging */
+
+/* the sessions of a project hang indented under it on a rail, so project and sessions read apart while scrolling */
+.sl-proj > .sl-block-body {
+  position: relative;
+  padding-left: 18px;
+}
+.sl-proj > .sl-block-body::before {
+  content: "";
+  position: absolute;
+  left: 9px;
+  top: 0;
+  bottom: 8px;
+  width: 2px;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--pc, var(--accent)) 35%, var(--border));
+  pointer-events: none;
+}
+.sl-proj > .sl-block-row {
+  background: color-mix(in srgb, var(--text) 4%, var(--surface));
+}
+.sl-proj > .sl-block-row .sl-block-name {
+  font-weight: 750;
+}
+.pc-red { --pc: var(--c-red); }
+.pc-orange { --pc: var(--c-orange); }
+.pc-yellow { --pc: var(--c-yellow); }
+.pc-green { --pc: var(--c-green); }
+.pc-teal { --pc: var(--c-teal); }
+.pc-blue { --pc: var(--c-blue); }
+.pc-purple { --pc: var(--c-purple); }
+.pc-pink { --pc: var(--c-pink); }
+.sl-block.sl-pc {
+  border-left: 5px solid var(--pc);
+}
+.sl-pc > .sl-block-row {
+  background: color-mix(in srgb, var(--pc) 15%, var(--surface));
+}
+.sl-pc > .sl-block-row .sl-block-name {
+  color: color-mix(in srgb, var(--pc) 70%, var(--text));
+}
+
+/* project folders (sessionsFolders.ts): a plain container around project blocks */
+.sl-folder {
+  margin: 0 0 12px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+}
+.sl-folder-row {
+  display: flex;
+  align-items: center;
+}
+.sl-folder-head {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 6px 4px 6px 8px;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.sl-folder-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 750;
+  font-size: 0.82rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.sl-folder.collapsed .sl-chev {
+  transform: rotate(-90deg);
+}
+.sl-folder-body {
+  padding: 0 8px 0 14px;
+}
+.sl-new-proj-row {
+  display: flex;
+  gap: 8px;
+}
+.sl-new-proj-row .sl-new-proj {
+  flex: 1;
+}
+.sl-folder-pick {
+  display: grid;
+  gap: 6px;
+  max-height: 40vh;
+  overflow: auto;
+}
+
+/* arranging by hand (sessionsArrange.ts, sessionsDrag.ts): grip, the dragged item and the insertion line */
+.sl-grip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  min-height: 40px;
+  color: var(--muted);
+  font-size: 1.1rem;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.sl-row > .sl-grip {
+  margin-left: -10px;
+}
+.dragging {
+  opacity: 0.45;
+}
+.drop-before,
+.drop-after {
+  position: relative;
+}
+.drop-before::after,
+.drop-after::after {
+  content: "";
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
+  z-index: 2;
+}
+.drop-before::after {
+  top: 0;
+}
+.drop-after::after {
+  bottom: 0;
+}

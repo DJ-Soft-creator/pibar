@@ -279,6 +279,8 @@ export class SessionTab {
   activity = "";
   /** Read the next answer aloud (message came from the quick bar) */
   readNext = false;
+  /** A running call (callMode.ts): hears the answer instead of the read-aloud setting, ends when the tab closes */
+  call: { answered(answer: string, failed: boolean): void; closed(): void } | null = null;
   /** Name given in "New session", saved as own name once the session has a file */
   pendingName = "";
   /** Message being written for this session (kept when switching to another session and back) */
@@ -629,6 +631,7 @@ export class SessionTab {
 
   /** Stop the Pi process. The session file stays and can be reopened. */
   close() {
+    this.call?.closed();
     if (this.tempTimer !== undefined) window.clearTimeout(this.tempTimer);
     if (this.followTimer !== undefined) window.clearTimeout(this.followTimer);
     this.readOnly = null;
@@ -1365,7 +1368,10 @@ export class SessionTab {
         this.streaming = false;
         this.activity = "";
         this.questions = findQuestions(this.lastText);
-        this.autoRead();
+        if (this.call) {
+          this.readNext = false;
+          this.call.answered(this.lastText, this.failed);
+        } else this.autoRead();
         this.flush();
         this.cb.onSettled(this);
         break;
@@ -1525,7 +1531,7 @@ export class SessionTab {
       for (const c of content) {
         if (c.type === "image" && c.data) {
           const src = `data:${c.mimeType || "image/png"};base64,${c.data}`;
-          imgs.push(h("img", { class: "msg-img", src, onclick: () => window.open(src) }));
+          imgs.push(h("img", { class: "msg-img", src }));
         }
       }
     }
@@ -2004,7 +2010,7 @@ export class SessionTab {
           .filter((c): c is ImagePart => c.type === "image" && !!c.data)
           .map((c) => {
             const src = `data:${c.mimeType || "image/png"};base64,${c.data}`;
-            return h("img", { class: "msg-img", src, onclick: () => window.open(src) });
+            return h("img", { class: "msg-img", src });
           })
       : [];
     card.result.replaceChildren(

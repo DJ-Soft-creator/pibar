@@ -1,4 +1,5 @@
 // Interface to the Rust core: types and all invoke() calls (counterpart: src-tauri/src/lib.rs)
+import type { CallCfg } from "./call";
 import { invoke } from "@tauri-apps/api/core";
 import type { PiResult } from "./piProtocol";
 import type { SessionOutline } from "./branches";
@@ -162,6 +163,8 @@ export interface QuickAction {
   /** "command": message/slash command to Pi · "shell": script in a new terminal tab */
   kind: "command" | "shell";
   text: string;
+  /** Optional icon instead of the label (keys of QA_ICONS in shared/quickActions.ts); the name becomes the tooltip */
+  icon?: string;
 }
 
 export type Theme = "auto" | "light" | "dark";
@@ -200,6 +203,8 @@ export interface VoiceCfg {
     /** empty = default prompt */
     prompt: string;
   };
+  /** Call mode (src/shared/call.ts); missing in older settings */
+  call?: CallCfg;
 }
 
 /** Name, pin, colour and group of a session */
@@ -336,6 +341,12 @@ export interface Project {
    * without one keeps the name of the settings (ui.sessionColorLabels)
    */
   colorLabels?: Record<string, string>;
+  /** Colour of the project in the session list (a name of COLORS in src/shared/sessionColors.ts); unset = none */
+  color?: string;
+  /** Project folder a main project is filed in (src/shared/projects.ts projectUnits); unset = loose. Subprojects follow their main project */
+  folder?: string;
+  /** Position in the list (synced with the webapp; src/shared/projects.ts sortProjects); unset = after the arranged ones */
+  order?: number;
   /** Last change (ms), for the webapp sync (src/shared/metaSync.ts) */
   updatedAt?: number;
 }
@@ -798,7 +809,7 @@ export const api = {
   transcribe: (data: string, mime: string) => invoke<string>("transcribe_audio", { data, mime }),
   /** Text → improved text by the second LLM */
   improveText: (text: string, prompt: string) => invoke<string>("improve_text", { text, prompt }),
-  /** Text → speech (mp3, base64) through the API */
+  /** Text → speech (WAV or what the server sends, base64) through the API */
   speakText: (text: string) => invoke<{ data: string; mimeType: string }>("speak_text", { text }),
   /** POST to a desktop endpoint of the PiBar webapp through the Rust core (src-tauri/src/webapp.rs): status + body */
   webappRequest: (base: string, path: string, token: string, body?: string) =>

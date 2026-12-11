@@ -1,0 +1,104 @@
+/* Bar of a running call (callBar.ts), shared by the desktop window and the webapp. Uses the colour variables both
+   define (--text, --muted, --border, --accent, --danger, --ok); background: --bg-elev (desktop) or --surface (webapp). */
+.call-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-elev, var(--surface, transparent));
+  color: var(--text);
+  font-size: 0.9em;
+}
+.call-bar[hidden] {
+  display: none;
+}
+.call-bar .cb-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--ok);
+  flex: none;
+}
+.call-bar[data-phase="recording"] .cb-dot {
+  background: var(--danger);
+  animation: cb-pulse 1s ease-in-out infinite;
+}
+.call-bar[data-phase="transcribing"] .cb-dot,
+.call-bar[data-phase="waiting"] .cb-dot,
+.call-bar[data-phase="starting"] .cb-dot {
+  background: var(--accent);
+  animation: cb-pulse 1.4s ease-in-out infinite;
+}
+.call-bar[data-phase="speaking"] .cb-dot {
+  background: var(--accent);
+}
+.call-bar.muted .cb-dot {
+  background: var(--muted);
+  animation: none;
+}
+.call-bar .cb-status {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.call-bar .cb-meter {
+  width: 60px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--border);
+  overflow: hidden;
+  flex: none;
+}
+.call-bar .cb-meter i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--ok);
+  transition: width 60ms linear;
+}
+.call-bar .cb-heard {
+  flex: 1 1 120px;
+  min-width: 0;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.call-bar .cb-acts {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+.call-bar .cb-btn {
+  font: inherit;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: none;
+}
+.call-bar .cb-btn:hover {
+  border-color: var(--accent);
+}
+.call-bar .cb-talk.on {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}
+.call-bar .cb-hang {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}
+@keyframes cb-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
