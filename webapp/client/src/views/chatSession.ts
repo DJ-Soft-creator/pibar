@@ -3,6 +3,7 @@
 // metadata and applied again when the session opens), plan mode, context mode, temperature, chat view, queue,
 // statistics, branches and sending (answer style, plan hint, file states before a message).
 // Behaviour follows SessionTab in src/main/sessionTab.ts (applyChoice, adoptChoice, sendToBackground …).
+import { SpeedMeter } from "@shared/speed";
 import {
   api,
   type ChatMode,
@@ -110,6 +111,8 @@ export class ChatSession {
   presetId = "";
   piStats: PiSessionStats | null = null;
   live: LiveStats = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, lastContext: 0, responses: 0 };
+  /** Generation and prefill speed, measured live in this chat */
+  readonly speed = new SpeedMeter();
   queue: { steering: string[]; followUp: string[] } = { steering: [], followUp: [] };
   /** The last message waits for a free slot of its provider (LLM limits of the server); null = it does not */
   slotWait: { provider: string; position: number } | null = null;
@@ -627,6 +630,15 @@ export class ChatSession {
     switch (ev.type) {
       case "agent_start":
         this.streaming = true;
+        this.speed.begin();
+        return false;
+      case "turn_start":
+      case "tool_execution_end":
+        // the next model call starts now
+        this.speed.begin();
+        return false;
+      case "message_update":
+        if (/_(delta|start)$/.test(ev.assistantMessageEvent?.type ?? "")) this.speed.token();
         return false;
       case "agent_settled":
         this.streaming = false;
@@ -641,7 +653,10 @@ export class ChatSession {
         void this.refreshStats();
         return false;
       case "message_end":
-        if (ev.message?.role === "assistant" && ev.message.usage) this.addUsage(ev.message.usage);
+        if (ev.message?.role === "assistant" && ev.message.usage) {
+          this.addUsage(ev.message.usage);
+          this.speed.end(ev.message.usage);
+        }
         if (ev.message?.role === "assistant") void this.refreshStats();
         return false;
       case "queue_update":

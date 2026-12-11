@@ -2,14 +2,14 @@
 // hover panel with counters, speed and context use. Numbers come from Pi's get_session_stats (whole session);
 // SessionTab.stats (measured live) fills in speed and serves as fallback.
 import { copyText, h, toast } from "../shared/dom";
-import { footerParts, tokensPerSecond, type FooterPart, type FooterStats } from "../shared/format";
+import { footerParts, type FooterPart, type FooterStats } from "../shared/format";
 import { t, type Msg } from "../shared/i18n";
+import { speedRows } from "../shared/speed";
 import type { PiSessionStats } from "../shared/piProtocol";
 import type { SessionTab } from "./sessionTab";
 import { state } from "./state";
 
 const num = (n: number) => n.toLocaleString();
-const tps = (v: number | null) => (v === null ? "–" : t("{n} tok/s", { n: v }));
 
 /** Numbers for the status line: Pi's session stats, otherwise the live counters */
 function footerStats(tab: SessionTab): FooterStats {
@@ -90,7 +90,6 @@ function render(pop: HTMLElement, tab: SessionTab, pi: PiSessionStats | null) {
   const cacheWrite = tok.cacheWrite ?? s.cacheWrite;
   const total = tok.total ?? s.total;
   const cost = typeof pi?.cost === "number" ? pi.cost : s.cost;
-  const avg = tokensPerSecond(s.genTokens, s.genMs);
   // context: Pi's own numbers if it sends them, otherwise the last answer measured here
   const win = pi?.contextUsage?.contextWindow ?? tab.model?.contextWindow ?? 0;
   const used: number = pi?.contextUsage?.tokens ?? s.lastContext;
@@ -107,9 +106,7 @@ function render(pop: HTMLElement, tab: SessionTab, pi: PiSessionStats | null) {
     row(t("Total"), num(total), "strong"),
     row(t("Cost"), `$${cost.toFixed(4)}`),
     h("div", { class: "us-sub" }, t("Speed")),
-    row(t("Last answer"), tps(s.lastTps)),
-    row(t("Average"), tps(avg)),
-    row(t("Time to first token"), s.lastTtft === null ? "–" : `${(s.lastTtft / 1000).toFixed(1)} s`),
+    ...speedRows(s).map(([label, value]) => row(label, value)),
     row(t("Last answer tokens"), s.lastOutput ? num(s.lastOutput) : "–"),
     h("div", { class: "us-sub" }, t("Context")),
     row(t("Used"), used ? (win ? `${num(used)} / ${num(win)}` : num(used)) : "–"),
@@ -124,7 +121,11 @@ function render(pop: HTMLElement, tab: SessionTab, pi: PiSessionStats | null) {
     row(t("Answers"), num(pi?.assistantMessages ?? s.responses)),
     pi ? row(t("Your messages"), num(pi.userMessages ?? 0)) : null,
     pi ? row(t("Tool calls"), num(pi.toolCalls ?? 0)) : null,
-    h("div", { class: "us-foot" }, t("Speed is measured live in this window (output tokens per second).")),
+    h(
+      "div",
+      { class: "us-foot" },
+      t("Speed is measured live in this window. Prefill: prompt tokens up to the first token (incl. network)."),
+    ),
   ];
   pop.replaceChildren(...rows.filter((r): r is HTMLElement => r !== null));
 }

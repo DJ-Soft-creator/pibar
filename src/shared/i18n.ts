@@ -473,8 +473,12 @@ const de = {
   "Your messages": "Deine Nachrichten",
   "Tool calls": "Toolaufrufe",
   "{n} tok/s": "{n} Tok./s",
-  "Speed is measured live in this window (output tokens per second).":
-    "Geschwindigkeit wird live in diesem Fenster gemessen (Ausgabe-Tokens pro Sekunde).",
+  "Generation, last answer": "Generierung, letzte Antwort",
+  "Generation, average": "Generierung, Durchschnitt",
+  "Prefill, last answer": "Prefill, letzte Antwort",
+  "Prefill, average": "Prefill, Durchschnitt",
+  "Speed is measured live in this window. Prefill: prompt tokens up to the first token (incl. network).":
+    "Die Geschwindigkeit wird live in diesem Fenster gemessen. Prefill: Prompt-Tokens bis zum ersten Token (inkl. Netzwerk).",
   "This folder does not exist on {host}.": "Dieser Ordner existiert auf {host} nicht.",
   "Create folder": "Ordner anlegen",
   "Remove from session": "Aus Session entfernen",

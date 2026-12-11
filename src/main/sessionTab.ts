@@ -1,4 +1,5 @@
 // One open session: a Pi process (via the Rust core) plus the chat rendering of its events
+import { addSpeedSample, emptySpeed, promptTokens, type SpeedStats } from "../shared/speed";
 import { rememberLevels } from "../shared/thinkingLevels";
 import { api, ChatMode, PiCommand, PiModel, type PromptFiles } from "../shared/api";
 import { isChatMode } from "../shared/chatViews";
@@ -38,7 +39,6 @@ import {
   shortModel,
   splitScreenText,
   stripAnswerStyle,
-  tokensPerSecond,
   withAnswerStyle,
 } from "../shared/format";
 import { getLang, t } from "../shared/i18n";
@@ -129,7 +129,7 @@ export interface TabCallbacks {
 const MAX_RESULT = 20000;
 
 /** Token counters of a session (shown in the header, see usageStats.ts) */
-export interface TabStats {
+export interface TabStats extends SpeedStats {
   responses: number;
   input: number;
   output: number;
@@ -141,13 +141,6 @@ export interface TabStats {
   lastContext: number;
   /** Output tokens of the last answer */
   lastOutput: number;
-  /** Output tokens per second of the last live answer */
-  lastTps: number | null;
-  /** Time to first token of the last live answer (ms) */
-  lastTtft: number | null;
-  /** Sum of live generation time (ms) and its output tokens, for the average speed */
-  genMs: number;
-  genTokens: number;
 }
 
 function emptyStats(): TabStats {
@@ -161,10 +154,7 @@ function emptyStats(): TabStats {
     cost: 0,
     lastContext: 0,
     lastOutput: 0,
-    lastTps: null,
-    lastTtft: null,
-    genMs: 0,
-    genTokens: 0,
+    ...emptySpeed(),
   };
 }
 
@@ -2044,17 +2034,12 @@ export class SessionTab {
     this.cb.onStateChange(this);
   }
 
-  /** Speed of a live answer: output tokens from the first token to message_end */
+  /** Speed of a live answer: generation from the first token to message_end, prefill up to the first token */
   measure(msg?: AssistantMessage) {
     const output = msg?.usage?.output ?? 0;
     if (!this.firstToken || !output) return;
     const now = performance.now();
-    const ms = now - this.firstToken;
-    const s = this.stats;
-    s.lastTps = tokensPerSecond(output, ms);
-    s.lastTtft = this.reqStart ? this.firstToken - this.reqStart : null;
-    s.genMs += ms;
-    s.genTokens += output;
+    addSpeedSample(this.stats, this.reqStart, this.firstToken, now, promptTokens(msg?.usage), output);
     this.firstToken = 0;
     this.reqStart = now;
   }

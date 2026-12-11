@@ -906,6 +906,33 @@ code {
   display: none;
 }
 
+/* send/stop with the context mode under it (chatComposer.ts) */
+.send-col {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.ctx-hint {
+  font-size: 0.62rem;
+  line-height: 1;
+  color: var(--muted);
+  opacity: 0.8;
+  white-space: nowrap;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.ctx-hint.public {
+  color: var(--accent);
+}
+
+.ctx-hint[hidden] {
+  display: none;
+}
+
 /* highlight.js (code blocks in answers) – a calm palette for both schemes */
 .hljs-keyword,
 .hljs-built_in,

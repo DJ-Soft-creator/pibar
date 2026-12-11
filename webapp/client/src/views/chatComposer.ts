@@ -1,9 +1,10 @@
 // The input area of the chat: quick action bar (shared settings, kind "command"), attachments as chips (photos and
 // camera as prompt images, text files inlined with withFiles – like src/main/composerTools.ts), the "/" menu of Pi's
 // commands and skills (src/main/slashMenu.ts), the growing text field, dictation and the call button (voiceInput.ts),
-// send/stop, and the queue of messages waiting while Pi works with the choice "after the answer" or "right away"
-// (steer).
+// send/stop with the context mode (private/public) shown under it, and the queue of messages waiting while Pi works
+// with the choice "after the answer" or "right away" (steer).
 import type { PiCommand, QuickAction } from "@shared/api";
+import type { ContextMode } from "@shared/contextMode";
 import { readAttachment, type FileAttachment } from "@shared/attach";
 import { errMsg, h, toast } from "@shared/dom";
 import { t } from "@shared/i18n";
@@ -42,6 +43,8 @@ export class Composer {
   private readonly slash: HTMLElement;
   private readonly bgChip: HTMLElement;
   private readonly callBtn: HTMLElement | null;
+  /** Context mode under the send button (only shown, changed in the options sheet) */
+  private readonly ctxHint: HTMLElement;
   private attachments: FileAttachment[] = [];
   private streaming = false;
   private when: QueueWhen = "followUp";
@@ -102,6 +105,7 @@ export class Composer {
     const mic = createDictationButton((text) => this.insert(text));
     const improve = createImproveButton(this.input);
     this.callBtn = createCallButton(() => this.cb.call());
+    this.ctxHint = h("span", { class: "ctx-hint", hidden: true });
     this.el = h(
       "div",
       { class: "composer-wrap" },
@@ -109,8 +113,15 @@ export class Composer {
       this.queueBox,
       this.quickBar,
       this.chips,
-      h("div", { class: "composer" }, plus, attachMenu, files, photos, camera, this.input, improve, mic, this.callBtn, this.bgChip, this.stopBtn, this.sendBtn),
+      h("div", { class: "composer" }, plus, attachMenu, files, photos, camera, this.input, improve, mic, this.callBtn, this.bgChip, h("div", { class: "send-col" }, this.stopBtn, this.sendBtn, this.ctxHint)),
     );
+  }
+
+  /** Show the context mode of the session under the send button; "" (extension not loaded) hides it */
+  setContextMode(mode: ContextMode) {
+    this.ctxHint.hidden = !mode;
+    this.ctxHint.textContent = mode === "public" ? t("Public") : mode === "private" ? t("Private") : "";
+    this.ctxHint.classList.toggle("public", mode === "public");
   }
 
   /** The phone button shows a call that runs */

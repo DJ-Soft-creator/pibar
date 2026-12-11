@@ -347,6 +347,7 @@ export class ChatView {
     else if (!s.streaming) this.activity.textContent = "";
     else if (!this.activity.textContent) this.activity.textContent = s.detached ? t("Runs in the background …") : t("Pi is working …");
     this.composer.setState(s.streaming, s.detached, s.background, !!s.slotWait);
+    this.composer.setContextMode(s.contextMode);
     this.composer.setQueue(s.queue.steering, s.queue.followUp);
     renderStatusLine(this.statusLine, s);
     this.questionBar.hidden = !this.questions.length || s.streaming;
