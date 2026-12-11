@@ -17,6 +17,7 @@
         "width": 1320,
         "height": 840,
         "minWidth": 620,
+        "backgroundThrottling": "disabled",
         "dragDropEnabled": false,
         "minHeight": 600
       },

@@ -2,7 +2,10 @@
 // pause detection or push-to-talk), transcribes, sends the text as a message, reads the answer aloud and listens
 // again; speaking while the answer is read can interrupt it (barge-in, setting). The app supplies sending,
 // transcription and speech (CallHost), so the desktop window and the webapp share this module.
+/// <reference types="vite/client" />
 import { toWav } from "./wav";
+// a file of its own: the app's CSP allows scripts only from itself, not inlined as data: URL
+import levelWorkletUrl from "./callLevel.worklet.js?url&no-inline";
 
 /** Settings → Voice → "Call mode" (Rust: CallCfg in config.rs) */
 export interface CallCfg {
@@ -162,6 +165,7 @@ export class CallController {
   private analyser: AnalyserNode | null = null;
   private buf: Float32Array<ArrayBuffer> = new Float32Array(1024);
   private timer = 0;
+  private worklet: AudioWorkletNode | null = null;
   private rec: MediaRecorder | null = null;
   private chunks: Blob[] = [];
   private recAt = 0;
@@ -198,12 +202,36 @@ export class CallController {
       throw e;
     }
     if (this.phase === "ended") return this.release();
-    this.analyser = this.ctx.createAnalyser();
-    this.analyser.fftSize = 1024;
-    this.buf = new Float32Array(this.analyser.fftSize);
-    this.ctx.createMediaStreamSource(this.stream).connect(this.analyser);
-    this.timer = window.setInterval(() => this.tick(), TICK_MS);
+    const source = this.ctx.createMediaStreamSource(this.stream);
+    if (!(await this.startWorklet(this.ctx, source))) {
+      // fallback: a timer reads the level (throttled while the window is in the background)
+      this.analyser = this.ctx.createAnalyser();
+      this.analyser.fftSize = 1024;
+      this.buf = new Float32Array(this.analyser.fftSize);
+      source.connect(this.analyser);
+      this.timer = window.setInterval(() => this.tick(), TICK_MS);
+    }
+    if ((this.phase as CallPhase) === "ended") return this.release();
     this.listen();
+  }
+
+  /** Level from the audio thread (callLevel.worklet.js), so a window in the background keeps hearing */
+  private async startWorklet(ctx: AudioContext, source: MediaStreamAudioSourceNode): Promise<boolean> {
+    try {
+      if (!ctx.audioWorklet) return false;
+      await ctx.audioWorklet.addModule(levelWorkletUrl);
+      const node = new AudioWorkletNode(ctx, "pibar-call-level");
+      node.port.onmessage = (e: MessageEvent<number>) => this.onLevel(e.data, TICK_MS);
+      // a node is only run when its output leads to the speakers: through a muted gain
+      const mute = ctx.createGain();
+      mute.gain.value = 0;
+      source.connect(node);
+      node.connect(mute).connect(ctx.destination);
+      this.worklet = node;
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   hangUp() {
@@ -289,14 +317,18 @@ export class CallController {
   private tick() {
     if (!this.analyser) return;
     this.analyser.getFloatTimeDomainData(this.buf);
-    const db = levelDb(this.buf);
+    this.onLevel(levelDb(this.buf), TICK_MS);
+  }
+
+  private onLevel(db: number, dtMs: number) {
+    if (this.phase === "ended") return;
     const lvl = this.muted ? 0 : Math.max(0, Math.min(1, (db + 60) / 50));
     const moved = Math.abs(lvl - this.level) > 0.04;
     this.level = lvl;
     if (this.mode === "auto" && !this.muted) {
       const auto =
         this.phase === "listening" || this.phase === "recording" || (this.phase === "speaking" && this.cfg.bargeIn);
-      if (auto) this.onVad(this.vad.feed(db, TICK_MS));
+      if (auto) this.onVad(this.vad.feed(db, dtMs));
     }
     if (moved) this.host.onChange();
   }
@@ -382,6 +414,9 @@ export class CallController {
 
   private release() {
     clearInterval(this.timer);
+    if (this.worklet) this.worklet.port.onmessage = null;
+    this.worklet?.disconnect();
+    this.worklet = null;
     this.dropRec();
     this.stream?.getTracks().forEach((tr) => tr.stop());
     this.stream = null;
