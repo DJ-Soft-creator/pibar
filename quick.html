@@ -54,6 +54,11 @@
           </svg>
         </button>
       </div>
+      <div class="qnight" id="q-night" hidden>
+        <span class="qnight-text" id="q-night-text"></span>
+        <button id="q-night-keep" class="qmini qnight-btn" data-i18n-title="Use yesterday's day session"></button>
+        <button id="q-night-new" class="qmini qnight-btn" data-i18n-title="Start a new day session for today"></button>
+      </div>
       <div class="qfiles" id="q-files" hidden></div>
       <div class="qattach" id="q-attach" hidden>
         <img id="q-thumb" alt="Screenshot" />
@@ -78,6 +83,9 @@
       </div>
       <div class="qfoot" data-tauri-drag-region data-i18n-title="Drag at π or the edge to move">
         <select id="q-target" class="qtarget" data-i18n-title="Where does the message go?"></select>
+        <span class="qslot-wrap" id="q-slot-wrap" hidden>
+          <button id="q-slot" class="qmini qslot"></button>
+        </span>
         <span
           class="qhint"
           data-tauri-drag-region

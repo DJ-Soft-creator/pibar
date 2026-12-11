@@ -1522,6 +1522,15 @@ const de = {
   "New day session ({name})": "Neue Tages-Session ({name})",
   "Continue {name}": "Weiter mit {name}",
   "Start call": "Anruf starten",
+  // quick bar: target preselection, ⇄ switch and night question (spec 2.2/2.3)
+  "Choose a session …": "Session wählen …",
+  Standard: "Standard",
+  "Switch to the alternative target": "Zum alternativen Ziel wechseln",
+  "Switch to the standard target": "Zum Standard-Ziel wechseln",
+  "Use yesterday's session ({name}) or a new one for today ({today})?":
+    "Gestrige Session ({name}) weiter nutzen oder neue für heute ({today})?",
+  "Use yesterday's day session": "Die gestrige Tages-Session weiter nutzen",
+  "Start a new day session for today": "Neue Tages-Session für heute starten",
 } as const;
 
 export type Msg = keyof typeof de;

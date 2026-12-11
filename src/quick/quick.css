@@ -327,3 +327,40 @@ textarea {
 .qhint.err {
   color: #d9443a;
 }
+
+/* ⇄ switch between the standard and the alternative target (spec 2.3), only shown when an alternative is set */
+.qslot-wrap {
+  flex: none;
+  display: inline-flex;
+}
+.qslot {
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border: 1px solid var(--q-border);
+}
+.qslot.set {
+  color: var(--q-accent);
+  border-color: var(--q-accent);
+}
+
+/* night question of the journal day (spec 2.2), asked when the bar opens */
+.qnight {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 0 44px;
+  padding: 4px 6px;
+  border: 1px solid var(--q-border);
+  border-radius: 8px;
+  background: var(--q-seg);
+  font-size: calc(12px * var(--fs));
+}
+.qnight-text {
+  flex: 1;
+  min-width: 0;
+}
+.qnight-btn {
+  border: 1px solid var(--q-border);
+}
