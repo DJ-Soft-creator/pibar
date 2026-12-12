@@ -88,10 +88,28 @@ pub fn reset_quick_pos(app: &AppHandle) {
     let _ = crate::config::save(app, &cfg);
 }
 
+/// Hotkey, double tap or tray item: show the bar, or hide it when it is open (also when it is pinned)
 pub fn toggle_quick(app: &AppHandle) {
     let Some(w) = app.get_webview_window(QUICK) else { return };
     if w.is_visible().unwrap_or(false) {
         hide_quick(app);
+        return;
+    }
+    show_quick(app);
+}
+
+/// Double tap for the call: show the bar without toggling it, then tell it to start (or end) the call with the
+/// event `quick-call`; the bar knows whether a call is running
+pub fn call_quick(app: &AppHandle) {
+    show_quick(app);
+    let _ = app.emit_to(QUICK, "quick-call", ());
+}
+
+/// Show the bar at its remembered or default spot and focus it. An open bar stays where it is.
+pub fn show_quick(app: &AppHandle) {
+    let Some(w) = app.get_webview_window(QUICK) else { return };
+    if w.is_visible().unwrap_or(false) {
+        let _ = w.set_focus();
         return;
     }
     let monitors = app.available_monitors().unwrap_or_default();

@@ -48,6 +48,7 @@ let ocrRunning: Promise<string | null> | null = null;
 let busy = false; // do not close on focus loss while a screenshot is taken
 let files: FileAttachment[] = [];
 let picking = false; // the file dialog is open (takes the focus from the bar)
+let pinned = false; // ui.bar.pinned: the bar stays open when it loses focus
 /** The user picked a preset, model or thinking level since the bar opened or the target changed */
 let touched = false;
 
@@ -340,6 +341,7 @@ function resolveTarget(): QuickTarget {
 
 async function refresh() {
   config = await api.getConfig();
+  showPinned(config.ui.bar?.pinned === true);
   applyTheme(config.ui.theme);
   // text size chosen in the main window (see src/shared/textScale.ts)
   document.documentElement.style.setProperty("--fs", String(normalizeScale(config.ui.fontScale)));
@@ -584,6 +586,33 @@ document
   .querySelectorAll<HTMLButtonElement>("#q-mode button")
   .forEach((b) => b.addEventListener("click", () => setMode(b.dataset.mode as typeof mode)));
 
+// ---------- Pin ----------
+
+const pinBtn = $("q-pin") as HTMLButtonElement;
+
+function showPinned(on: boolean) {
+  pinned = on;
+  pinBtn.classList.toggle("pinned", on);
+  pinBtn.setAttribute("aria-pressed", String(on));
+  pinBtn.title = on
+    ? t("Unpin the bar")
+    : t("Pin the bar: it stays open when you click elsewhere (Esc or the shortcut still close it)");
+}
+
+pinBtn.addEventListener("click", () => {
+  showPinned(!pinned);
+  api.setBarPinned(pinned).catch((e) => showError(e instanceof Error ? e.message : String(e)));
+  input.focus();
+});
+
+/** Must the bar stay open although it lost the focus? Pinned; P7 adds "a call or a recording is running". */
+function stayOpen(): boolean {
+  return pinned;
+}
+
+// The call shortcut (double tap, src-tauri/src/doubletap.rs) shows the bar and sends this; the call itself follows
+listen("quick-call", () => console.info("[bar] quick-call"));
+
 listen("quick-show", () => {
   touched = false;
   for (const [k, v] of modelsByHost) if (v === "error") modelsByHost.delete(k);
@@ -603,7 +632,8 @@ getCurrentWindow()
     // …and the microphone permission prompt or a running recording must not close the bar either
     const selectOpen = () => document.activeElement?.tagName === "SELECT";
     if (focused) picking = false; // back from the file dialog (also when it was cancelled)
-    const stay = () => busy || picking || selectOpen() || isRecording() || micBtn.classList.contains("busy");
+    const stay = () =>
+      busy || picking || selectOpen() || isRecording() || micBtn.classList.contains("busy") || stayOpen();
     if (!focused && !stay()) setTimeout(() => !stay() && !document.hasFocus() && invoke("quick_hide"), 120);
   })
   .catch(() => {});

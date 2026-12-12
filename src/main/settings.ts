@@ -29,6 +29,7 @@ import { voiceEditor } from "./voiceSettings";
 import { diagnoseDialog } from "./diagnose";
 import { autoSyncEnabled, lastSync, onSyncResult, setAutoSyncEnabled } from "./configExchange";
 import { accountBlock, syncResultText, syncWithFeedback } from "./configExchangeTool";
+import { barSettings } from "./barSettings";
 
 function tapOptions(): [string, string][] {
   return [
@@ -579,6 +580,7 @@ export function settingsDialog() {
   };
   showTapStatus();
   tapSel.addEventListener("change", showTapStatus);
+  const bar = barSettings(state.config.ui.bar, tapSel, tapOptions(), tapStatusText);
   // registration at start-up may have failed (shortcut taken): show why
   api
     .hotkeyStatus()
@@ -637,6 +639,8 @@ export function settingsDialog() {
   qsRender();
 
   const save = async () => {
+    // the same key for the bar and the call is refused before anything is changed
+    if (!bar.check()) return;
     state.config.hosts = draft;
     state.config.colorProfiles = colors.get();
     const colorLabels = sessColors.get();
@@ -651,6 +655,8 @@ export function settingsDialog() {
       .filter((p) => p.name || p.dir);
     state.config.ui.doubleTap = tapSel.value;
     await api.setDoubleTap(tapSel.value).catch(() => {});
+    state.config.ui.bar = bar.get(state.config.ui.bar);
+    await bar.apply();
     const hk = hotkey.value.trim() || "Alt+Shift+Space";
     try {
       await api.setHotkey(hk);
@@ -867,6 +873,7 @@ export function settingsDialog() {
     "Quick launcher",
     h("div", { class: "row" }, h("label", {}, t("Double tap")), tapSel),
     tapStatus,
+    ...bar.rows,
     h("div", { class: "row" }, h("label", {}, t("Keyboard shortcut")), hotkey),
     hotkeyHint,
     h(

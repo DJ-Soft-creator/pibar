@@ -118,7 +118,8 @@ textarea {
   background: var(--q-hover);
   color: var(--q-text);
 }
-.qicon.on {
+.qicon.on,
+.qicon.pinned {
   color: var(--q-accent);
 }
 /* target session: first item in the footer, so the input row keeps its width */

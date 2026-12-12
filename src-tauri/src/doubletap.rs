@@ -1,6 +1,7 @@
 #![cfg_attr(not(target_os = "macos"), allow(dead_code))]
-//! Double tap on a modifier key (e.g. ⌥ ⌥) as a global hotkey.
-//! Detection is platform independent; listening to the keyboard is macOS only (CGEventTap).
+//! Double tap on a modifier key (e.g. ⌥ ⌥) as a global hotkey. There are two bindings with their own key: the bar
+//! (`Slot::Bar`) and the call (`Slot::Call`). Detection is platform independent and free of Tauri types; listening to
+//! the keyboard is macOS only (CGEventTap).
 
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Mutex;
@@ -67,11 +68,30 @@ impl TapKey {
     }
 }
 
-static CURRENT: AtomicU8 = AtomicU8::new(0);
+/// What a double tap does: open or close the bar, or start or end a call
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Slot {
+    Bar,
+    Call,
+}
+
+static BAR_KEY: AtomicU8 = AtomicU8::new(0);
+static CALL_KEY: AtomicU8 = AtomicU8::new(0);
 static STATUS: Mutex<&'static str> = Mutex::new("off");
 
-pub fn set_key(key: TapKey) {
-    CURRENT.store(key as u8, Ordering::SeqCst);
+/// Choose the key of one binding (`TapKey::Off` = binding off)
+pub fn set_key(slot: Slot, key: TapKey) {
+    let cell = match slot {
+        Slot::Bar => &BAR_KEY,
+        Slot::Call => &CALL_KEY,
+    };
+    cell.store(key as u8, Ordering::SeqCst);
+}
+
+/// Keys of both bindings as currently chosen: (bar, call)
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn keys() -> (TapKey, TapKey) {
+    (TapKey::from_u8(BAR_KEY.load(Ordering::SeqCst)), TapKey::from_u8(CALL_KEY.load(Ordering::SeqCst)))
 }
 
 pub fn status() -> &'static str {
@@ -144,6 +164,41 @@ impl Detector {
     }
 }
 
+/// The detectors of both bindings. Every keyboard event goes to both, so each one notices keys that cancel its
+/// sequence (e.g. a tap of the other binding's key in between).
+#[derive(Default)]
+pub struct Detectors {
+    bar: Detector,
+    call: Detector,
+}
+
+impl Detectors {
+    /// A modifier changed. Returns the binding whose double tap was detected, if any. When both fire at once (the
+    /// two keys overlap, e.g. "option" and "rightOption"; the settings refuse that) the bar wins.
+    pub fn on_flags(
+        &mut self,
+        bar_key: TapKey,
+        call_key: TapKey,
+        keycode: i64,
+        flags: u64,
+        now: Instant,
+    ) -> Option<Slot> {
+        let bar = self.bar.on_flags(bar_key, keycode, flags, now);
+        let call = self.call.on_flags(call_key, keycode, flags, now);
+        match (bar, call) {
+            (true, _) => Some(Slot::Bar),
+            (false, true) => Some(Slot::Call),
+            _ => None,
+        }
+    }
+
+    /// A normal key was pressed: no double tap
+    pub fn on_key(&mut self) {
+        self.bar.on_key();
+        self.call.on_key();
+    }
+}
+
 #[cfg(target_os = "macos")]
 mod mac {
     use super::*;
@@ -158,9 +213,9 @@ mod mac {
         fn CGRequestListenEventAccess() -> bool;
     }
 
-    pub fn start<F: Fn() + Send + 'static>(on_double_tap: F) {
+    pub fn start<F: Fn(Slot) + Send + 'static>(on_double_tap: F) {
         std::thread::spawn(move || {
-            let detector = Mutex::new(Detector::default());
+            let detector = Mutex::new(Detectors::default());
             let mut asked = false;
             loop {
                 // without "Input Monitoring" macOS delivers no keyboard events
@@ -179,14 +234,14 @@ mod mac {
                     CGEventTapOptions::ListenOnly,
                     vec![CGEventType::FlagsChanged, CGEventType::KeyDown],
                     |_proxy, etype, event| {
-                        let key = TapKey::from_u8(CURRENT.load(Ordering::SeqCst));
+                        let (bar_key, call_key) = keys();
                         let mut d = detector.lock().unwrap_or_else(|e| e.into_inner());
                         match etype {
                             CGEventType::FlagsChanged => {
                                 let code = event.get_integer_value_field(EventField::KEYBOARD_EVENT_KEYCODE);
                                 let flags = event.get_flags().bits();
-                                if d.on_flags(key, code, flags, Instant::now()) {
-                                    on_double_tap();
+                                if let Some(slot) = d.on_flags(bar_key, call_key, code, flags, Instant::now()) {
+                                    on_double_tap(slot);
                                 }
                             }
                             CGEventType::KeyDown => d.on_key(),
@@ -217,8 +272,8 @@ mod mac {
     }
 }
 
-/// Start listening (macOS only). The callback runs on the keyboard thread.
-pub fn start<F: Fn() + Send + 'static>(on_double_tap: F) {
+/// Start listening (macOS only). The callback gets the binding that was double tapped and runs on the keyboard thread.
+pub fn start<F: Fn(Slot) + Send + 'static>(on_double_tap: F) {
     #[cfg(target_os = "macos")]
     mac::start(on_double_tap);
     #[cfg(not(target_os = "macos"))]
@@ -290,6 +345,100 @@ mod tests {
         d.on_flags(k, 58, 0, ms(t, 80));
         d.on_flags(k, 58, MASK_OPTION | MASK_COMMAND, ms(t, 200));
         assert!(!d.on_flags(k, 58, MASK_COMMAND, ms(t, 260)));
+    }
+
+    /// Taps a key twice quickly starting at `at` (ms); returns what the second release reported
+    fn double_tap(
+        d: &mut Detectors,
+        keys: (TapKey, TapKey),
+        code: i64,
+        mask: u64,
+        base: Instant,
+        at: u64,
+    ) -> Option<Slot> {
+        let (bar, call) = keys;
+        assert_eq!(d.on_flags(bar, call, code, mask, ms(base, at)), None);
+        assert_eq!(d.on_flags(bar, call, code, 0, ms(base, at + 60)), None);
+        assert_eq!(d.on_flags(bar, call, code, mask, ms(base, at + 150)), None);
+        d.on_flags(bar, call, code, 0, ms(base, at + 210))
+    }
+
+    #[test]
+    fn both_bindings_fire_only_their_own_key() {
+        // bar: right ⌘, call: right ⌥ (the settings of the user)
+        let keys = (TapKey::RightCommand, TapKey::RightOption);
+        let t = Instant::now();
+        let mut d = Detectors::default();
+        assert_eq!(double_tap(&mut d, keys, 54, MASK_COMMAND, t, 0), Some(Slot::Bar));
+        assert_eq!(double_tap(&mut d, keys, 61, MASK_OPTION, t, 2000), Some(Slot::Call));
+        // and again in the other order, with a fresh detector
+        let mut d = Detectors::default();
+        assert_eq!(double_tap(&mut d, keys, 61, MASK_OPTION, t, 0), Some(Slot::Call));
+        assert_eq!(double_tap(&mut d, keys, 54, MASK_COMMAND, t, 2000), Some(Slot::Bar));
+    }
+
+    #[test]
+    fn other_side_and_other_keys_fire_nothing() {
+        let keys = (TapKey::RightCommand, TapKey::RightOption);
+        let t = Instant::now();
+        let mut d = Detectors::default();
+        assert_eq!(double_tap(&mut d, keys, 55, MASK_COMMAND, t, 0), None, "left ⌘ is not the bar's key");
+        assert_eq!(double_tap(&mut d, keys, 58, MASK_OPTION, t, 2000), None, "left ⌥ is not the call's key");
+        assert_eq!(double_tap(&mut d, keys, 59, MASK_CONTROL, t, 4000), None);
+    }
+
+    #[test]
+    fn one_tap_of_each_key_is_no_double_tap() {
+        let (bar, call) = (TapKey::RightCommand, TapKey::RightOption);
+        let t = Instant::now();
+        let mut d = Detectors::default();
+        for (code, mask, at) in
+            [(54, MASK_COMMAND, 0), (61, MASK_OPTION, 100), (54, MASK_COMMAND, 200), (61, MASK_OPTION, 300)]
+        {
+            assert_eq!(d.on_flags(bar, call, code, mask, ms(t, at)), None);
+            assert_eq!(d.on_flags(bar, call, code, 0, ms(t, at + 40)), None);
+        }
+    }
+
+    #[test]
+    fn a_normal_key_cancels_both() {
+        let keys = (TapKey::RightCommand, TapKey::RightOption);
+        let (bar, call) = keys;
+        let t = Instant::now();
+        let mut d = Detectors::default();
+        d.on_flags(bar, call, 54, MASK_COMMAND, ms(t, 0));
+        d.on_flags(bar, call, 54, 0, ms(t, 60));
+        d.on_key();
+        assert_eq!(d.on_flags(bar, call, 54, MASK_COMMAND, ms(t, 150)), None);
+        assert_eq!(d.on_flags(bar, call, 54, 0, ms(t, 210)), None);
+    }
+
+    #[test]
+    fn a_binding_that_is_off_never_fires() {
+        let t = Instant::now();
+        let mut d = Detectors::default();
+        assert_eq!(double_tap(&mut d, (TapKey::RightCommand, TapKey::Off), 61, MASK_OPTION, t, 0), None);
+        assert_eq!(double_tap(&mut d, (TapKey::RightCommand, TapKey::Off), 54, MASK_COMMAND, t, 2000), Some(Slot::Bar));
+        assert_eq!(double_tap(&mut d, (TapKey::Off, TapKey::RightOption), 61, MASK_OPTION, t, 4000), Some(Slot::Call));
+    }
+
+    #[test]
+    fn overlapping_keys_fire_the_bar_only() {
+        // "option" (both sides) for the bar and "rightOption" for the call: the settings refuse this
+        let keys = (TapKey::Option, TapKey::RightOption);
+        let t = Instant::now();
+        let mut d = Detectors::default();
+        assert_eq!(double_tap(&mut d, keys, 61, MASK_OPTION, t, 0), Some(Slot::Bar));
+    }
+
+    #[test]
+    fn keys_are_set_per_binding() {
+        set_key(Slot::Bar, TapKey::RightCommand);
+        set_key(Slot::Call, TapKey::RightOption);
+        assert_eq!(keys(), (TapKey::RightCommand, TapKey::RightOption));
+        set_key(Slot::Call, TapKey::Off);
+        assert_eq!(keys(), (TapKey::RightCommand, TapKey::Off));
+        set_key(Slot::Bar, TapKey::Off);
     }
 
     #[test]

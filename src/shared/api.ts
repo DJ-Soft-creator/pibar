@@ -689,6 +689,10 @@ export const api = {
   /** Returns the status code, see DoubleTapStatus */
   setDoubleTap: (key: string) => invoke<DoubleTapStatus>("set_double_tap", { key }),
   doubleTapStatus: () => invoke<DoubleTapStatus>("double_tap_status"),
+  /** Double tap that starts or ends a call (ui.bar.callTap); returns the status code like setDoubleTap */
+  setCallTap: (key: string) => invoke<DoubleTapStatus>("set_call_tap", { key }),
+  /** The bar's pin button: Rust stores ui.bar.pinned (saveConfig keeps the stored value) */
+  setBarPinned: (pinned: boolean) => invoke<void>("set_bar_pinned", { pinned }),
   /** Tell the Rust core the UI language (for its messages and the tray menu) */
   setLanguage: (lang: string) => invoke<void>("set_language", { lang }),
   quickResetPos: () => invoke<void>("quick_reset_pos"),

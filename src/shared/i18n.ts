@@ -223,6 +223,13 @@ const de = {
   "right ⌥ Option": "rechte ⌥ Option",
   "right ⌘ Command": "rechte ⌘ Command",
   "Double tap is off.": "Doppeltipp ist aus.",
+  "Double tap for call": "Doppeltipp für Anruf",
+  "No double tap for calls.": "Kein Doppeltipp für Anrufe.",
+  "This key already opens the bar (double tap above). Pick another key for calls.":
+    "Diese Taste öffnet schon die Bar (Doppeltipp oben). Wähle für Anrufe eine andere Taste.",
+  "Pin the bar: it stays open when you click elsewhere (Esc or the shortcut still close it)":
+    "Bar anheften: sie bleibt offen, wenn du woanders klickst (Esc oder das Tastenkürzel schließen sie trotzdem)",
+  "Unpin the bar": "Bar lösen",
   "Active. Tap the key twice quickly.": "Aktiv. Tipp zweimal schnell auf die Taste.",
   "macOS permission missing: System Settings → Privacy & Security → Input Monitoring → enable PiBar (in development mode: the terminal). If it is already on: remove it (−), add it again, restart PiBar.":
     "macOS-Recht fehlt: Systemeinstellungen → Datenschutz & Sicherheit → Eingabeüberwachung → PiBar einschalten (im Entwicklungsmodus: das Terminal). Ist es schon an: entfernen (−), wieder hinzufügen, PiBar neu starten.",

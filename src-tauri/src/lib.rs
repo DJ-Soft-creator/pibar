@@ -39,8 +39,10 @@ fn get_config(app: AppHandle) -> AppConfig {
 
 #[tauri::command]
 fn save_config(app: AppHandle, mut cfg: AppConfig) -> Result<(), String> {
-    // only the Rust core manages the quick bar position
-    cfg.ui.quick_pos = config::load(&app).ui.quick_pos;
+    // only the Rust core manages the quick bar position and whether the bar is pinned (set from the bar itself)
+    let saved = config::load(&app).ui;
+    cfg.ui.quick_pos = saved.quick_pos;
+    cfg.ui.bar.pinned = saved.bar.pinned;
     config::save(&app, &cfg)
 }
 
@@ -730,8 +732,26 @@ fn hotkey_status() -> serde_json::Value {
 
 #[tauri::command]
 fn set_double_tap(key: String) -> String {
-    doubletap::set_key(doubletap::TapKey::parse(&key));
+    doubletap::set_key(doubletap::Slot::Bar, doubletap::TapKey::parse(&key));
     doubletap::status().to_string()
+}
+
+/// Double tap that starts or ends a call (ui.bar.callTap); returns the status of the listener like `set_double_tap`
+#[tauri::command]
+fn set_call_tap(key: String) -> String {
+    doubletap::set_key(doubletap::Slot::Call, doubletap::TapKey::parse(&key));
+    doubletap::status().to_string()
+}
+
+/// The bar's pin button: store ui.bar.pinned (the Rust core owns it, see `save_config`)
+#[tauri::command]
+fn set_bar_pinned(app: AppHandle, pinned: bool) -> Result<(), String> {
+    let mut cfg = config::load(&app);
+    if cfg.ui.bar.pinned == pinned {
+        return Ok(());
+    }
+    cfg.ui.bar.pinned = pinned;
+    config::save(&app, &cfg)
 }
 
 #[tauri::command]
@@ -795,11 +815,15 @@ pub fn run() {
                 eprintln!("{e}");
             }
             // double tap (macOS): its own keyboard thread
-            doubletap::set_key(doubletap::TapKey::parse(&cfg.ui.double_tap));
+            doubletap::set_key(doubletap::Slot::Bar, doubletap::TapKey::parse(&cfg.ui.double_tap));
+            doubletap::set_key(doubletap::Slot::Call, doubletap::TapKey::parse(&cfg.ui.bar.call_tap));
             let h2 = handle.clone();
-            doubletap::start(move || {
+            doubletap::start(move |slot| {
                 let h3 = h2.clone();
-                let _ = h2.run_on_main_thread(move || quick::toggle_quick(&h3));
+                let _ = h2.run_on_main_thread(move || match slot {
+                    doubletap::Slot::Bar => quick::toggle_quick(&h3),
+                    doubletap::Slot::Call => quick::call_quick(&h3),
+                });
             });
             if let Err(e) = setup_tray(&handle) {
                 eprintln!("Tray: {e}");
@@ -881,6 +905,8 @@ pub fn run() {
             show_main,
             set_hotkey,
             set_double_tap,
+            set_call_tap,
+            set_bar_pinned,
             hotkey_status,
             double_tap_status,
             capture_screen,
