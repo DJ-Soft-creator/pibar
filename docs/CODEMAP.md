@@ -238,6 +238,7 @@ flowchart LR
 | [`dev/fake-pi.mjs`](../dev/fake-pi.mjs) | Fake Pi: simulates streaming, thinking, a tool call, `--list-models`, the `/temperature` command with its status line |
 | [`scripts/check-codemap.mjs`](../scripts/check-codemap.mjs) | Checks all code references in the docs |
 | [`scripts/check-version.mjs`](../scripts/check-version.mjs) | Same version in package files, Tauri, Cargo and both READMEs |
+| `scripts/rust-manual-check.sh` | Run once on the Mac: `cargo fmt --check`, `cargo clippy`, `cargo test` in `src-tauri/` with OK/ERROR per step (the Rust parts of the journal bar were not compiled where they were written); see `docs/JOURNAL_BAR_TESTPROTOKOLL.md` |
 | [`scripts/install-mac.sh`](../scripts/install-mac.sh) | `npm run app:install`: build the release app and install it to `/Applications` |
 
 ### Webapp (`webapp/`)
@@ -406,6 +407,8 @@ foreground only.
 open the session.
 
 ### Quick bar
+
+Decision for the journal bar (targets, day session by name, settings at the project): [ADR 0008](adr/0008-bar-as-journal.md).
 
 1. Hotkey: [`register_hotkey`](../src-tauri/src/quick.rs) (key combination) or [`Detector::on_flags`](../src-tauri/src/doubletap.rs)
    (double tap) → [`toggle_quick`](../src-tauri/src/quick.rs) positions and shows the window

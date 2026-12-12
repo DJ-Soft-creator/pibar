@@ -4,7 +4,7 @@ Desktop-Oberfläche für den [Pi Coding Agent](https://pi.dev): Sessions links, 
 rechts, dazu eine Quick-Leiste, die man von überall per Doppeltipp öffnet.
 Gebaut mit Tauri 2 (Rust-Kern + Web-Oberfläche), läuft auf macOS, Linux und Windows.
 
-**Version 2.0.0** · [English](README.md) · [Mitarbeiten (englisch)](CONTRIBUTING.md) · [Codemap](docs/CODEMAP.md) ·
+**Version 2.0.1** · [English](README.md) · [Mitarbeiten (englisch)](CONTRIBUTING.md) · [Codemap](docs/CODEMAP.md) ·
 MIT-Lizenz
 
 > Stand: Prototyp. Hauptziel ist macOS; Linux und Windows bauen, Doppeltipp, Bereichs-Screenshot und OCR gibt es bisher
@@ -136,10 +136,16 @@ MIT-Lizenz
   oder nur für Antworten auf Nachrichten aus der Quick-Leiste
 - **Anruf-Modus**: Der Telefon-Knopf neben dem Mikrofon startet ein Gespräch mit der offenen Session (Hauptfenster und
   Webapp): zuhören, das Gesagte senden, die Antwort vorlesen und wieder zuhören; automatisch (eine Pause sendet) oder
-  Push-to-Talk (Knopf oder Leertaste halten), auf Wunsch die Antwort durch Sprechen unterbrechen
+  Push-to-Talk (Knopf oder Leertaste halten), auf Wunsch die Antwort durch Sprechen unterbrechen; Pause/Play in jeder
+  Phase, Push-to-Talk einrasten (🔒), mit ✕ auflegen (das bisher Gesagte wird zum Entwurf); lange Aufnahmen werden in
+  Abschnitten transkribiert, nach 30 Minuten eingerastet fragt PiBar nach
 
 ### Sessions
 
+- **Benachrichtigung pro Session und Projekt**: Projektdialog und Session-Menü: Standard / An / Aus; „An“ sendet auch
+  Push aufs Handy, „Aus“ ist still. Der Neue-Session-Dialog speichert nur eine Abweichung vom Standard
+- **Journal-Knopf in der Webapp**: Hat ein Projekt eine Tages-Session, zeigt der Kopf der Sessions-Ansicht `📓 Journal`
+  und `📞` – öffnet (oder legt an) die heutige Tages-Session, auf Wunsch mit gleich gestartetem Anruf
 - **Aktivität auf einen Blick**: Eine Session, in der Pi arbeitet, zeigt einen Kreisel und „arbeitet · Werkzeug“; eine,
   die fertig wurde, während du woanders warst, ist mit „Fertig“ (oder „Fehler“) markiert, bis du sie öffnest. Zähler an
   jedem Host und Host-Reiter, die Zahl fertiger Sessions am App-Symbol und eine Mitteilung, wenn PiBar im Hintergrund
@@ -269,6 +275,15 @@ MIT-Lizenz
 - Screenshot: Kamera-Symbol oder ⌘⇧2 = Bereich ziehen, ⇧-Klick = ganzer Bildschirm; senden als **Bild**, **Text (OCR)**
   oder **beides**
 - Verschiebbar; die Position wird gemerkt
+- **Ziele** (Einstellungen → PiBar): Standardziel und optional eine Alternative (`⇄` in der Leiste): die **Tages-Session**
+  eines Projekts (z. B. `2026-12-11_Journal`, pro Projekt: Namensmuster, Wechselzeit, Verhalten nach Mitternacht), die
+  letzte Session, immer eine neue Session oder jedes Mal wählen. Ohne Einstellung erscheint in der Leiste nichts Neues
+- **Anruf aus der Leiste**: Knopf 📞 oder ein zweiter Doppeltipp (z. B. ⌥⌥ rechts) startet einen Anruf zum gewählten
+  Ziel; derselbe Doppeltipp legt auf. Erst die erste Äußerung löst das Ziel im Hauptfenster auf, das im Hintergrund
+  bleibt; die Aufnahme zeigt einen roten Punkt und `🎙` in der Menüleiste
+- **Anheften** (📌): Die Leiste bleibt bei Fokusverlust offen; Esc und der Shortcut blenden sie weiterhin aus
+- **Notizen sammeln** (optional): Enter legt eine Notiz ab, die Leiste sendet sie X Minuten nach der letzten gesammelt
+  (⌘Enter sendet sofort); die Notizen überstehen einen Neustart
 
 Noch nicht drin: Kurzantwort direkt in der Leiste, J-Tracker, herdr.
 

@@ -4,7 +4,7 @@ Desktop GUI for the [Pi coding agent](https://pi.dev): sessions on the left, cha
 right, plus a quick bar you open from anywhere with a double tap.
 Built with Tauri 2 (Rust core + web UI); runs on macOS, Linux and Windows.
 
-**Version 2.0.0** · [Deutsch](README.de.md) · [Contributing](CONTRIBUTING.md) · [Codemap](docs/CODEMAP.md) · MIT
+**Version 2.0.1** · [Deutsch](README.de.md) · [Contributing](CONTRIBUTING.md) · [Codemap](docs/CODEMAP.md) · MIT
 License
 
 > Status: prototype. macOS is the main target; Linux and Windows build, but double tap, area screenshots and OCR are
@@ -126,10 +126,16 @@ License
   for answers to quick bar messages
 - **Call mode**: the phone button next to the microphone starts a spoken conversation with the open session (main
   window and webapp): it listens, sends what you said, reads the answer aloud and listens again; automatic (a pause
-  sends) or push-to-talk (hold the button or Space), optionally interrupt the answer by speaking
+  sends) or push-to-talk (hold the button or Space), optionally interrupt the answer by speaking; pause/play at any
+  stage, lock the push-to-talk button (🔒), hang up with ✕ (what was said so far becomes a draft); long recordings are
+  transcribed in segments, after 30 minutes locked PiBar asks whether you are still there
 
 ### Sessions
 
+- **Notifications per session and project**: Settings, project dialog and session menu: default / on / off; "on" also
+  pushes on the phone, "off" is silent. The new-session dialog stores only a deviation from the default
+- **Journal button in the webapp**: with a project that has a day session, the sessions header shows `📓 Journal` and
+  `📞` – opens (or creates) today's day session, optionally starts the call
 - **Activity at a glance**: a session where Pi is working shows a spinner and "working · tool"; one that finished while
   you looked elsewhere is marked "Done" (or "Error") until you open it. Counters at each host and host tab, the
   number of finished sessions on the app icon, and a system notification when PiBar is in the background (can be
@@ -249,6 +255,15 @@ License
 - Attach files: paperclip (images and text files, also by pasting)
 - Screenshot: camera icon or ⌘⇧2 = drag an area, ⇧-click = whole screen; send as **image**, **text (OCR)** or **both**
 - Movable; the position is remembered
+- **Targets** (Settings → PiBar): standard target and an optional alternative (`⇄` in the bar): today's **day session**
+  of a project (e.g. `2026-12-11_Journal`, per project: name pattern, switch time, what to do after midnight), the last
+  session, always a new session, or pick each time. Nothing new appears in the bar until you set it
+- **Phone call from the bar**: 📞 button or a second double tap (e.g. ⌥⌥ right) starts a call to the selected target;
+  the same double tap hangs up. Only the first utterance resolves the target in the main window, which stays in the
+  background; recording shows a red dot and `🎙` in the menu bar
+- **Pin** (📌): the bar stays open when it loses focus; Esc and the shortcut still hide it
+- **Collect notes** (optional): Enter stores a note, the bar sends them together X minutes after the last one (⌘Enter
+  sends now); the notes survive a restart
 
 Not yet: short answers directly in the bar, J-Tracker, herdr.
 
