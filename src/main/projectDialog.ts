@@ -1,7 +1,7 @@
 // Dialog to create or edit a project or subproject (AppConfig.projects): name, host and folder (main projects only),
-// preset, view, context mode, notification, Pi's system prompt (default, own, none), the project specification and the colour
-// names. A subproject inherits each setting from its parent unless "Inherit" is cleared (src/shared/subprojects.ts).
-// The project list itself is drawn in projects.ts.
+// preset, view, context mode, notification, day sessions (main projects only), Pi's system prompt (default, own, none),
+// the project specification and the colour names. A subproject inherits each setting from its parent unless "Inherit"
+// is cleared (src/shared/subprojects.ts). The project list itself is drawn in projects.ts.
 import { type Project } from "../shared/api";
 import { VIEWS, isChatMode } from "../shared/chatViews";
 import { isContextMode } from "../shared/contextMode";
@@ -18,6 +18,7 @@ import {
   resolveProject,
   type ProjectSetting,
 } from "../shared/subprojects";
+import { dailyEditor } from "./dailyEditor";
 import { folderField } from "./folderPicker";
 import { sessionColorEditor } from "./sessionColorSettings";
 import { defaultHostId, renderHosts } from "./sessions";
@@ -109,6 +110,8 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
     ],
     notifyNow === "on" || notifyNow === "off" ? notifyNow : "",
   );
+  // day sessions ("journal"): only a main project has them, a subproject never inherits them
+  const daily = dailyEditor(existing?.daily);
   // Pi's own system prompt: kept (the specification is appended), replaced by the project's own one, or none
   const promptFrom = from("systemPrompt");
   const current: string =
@@ -224,6 +227,10 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
       inCustom.focus();
       return toast(t("Enter the own system prompt or choose another option."), "err");
     }
+    if (!sub) {
+      const problem = daily.problem();
+      if (problem) return toast(problem, "err");
+    }
     const name = inName.value.trim() || (sub ? "" : baseName(dir)) || t("Project");
     const labels = owns("colors") ? colors.get() : {};
     const fields: Omit<Project, "id" | "collapsed"> = {
@@ -238,6 +245,8 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
       // the own prompt is kept while another option is chosen, so switching back does not lose it
       customPrompt: custom,
       notify: owns("notify") && (selNotify.value === "on" || selNotify.value === "off") ? selNotify.value : undefined,
+      // a subproject keeps whatever it has (normally nothing): its dialog has no day sessions
+      ...(sub ? {} : { daily: daily.get() }),
       spec: inSpec.value.trim(),
       colorLabels: Object.keys(labels).length ? labels : undefined,
       color: selColor.value || undefined,
@@ -311,6 +320,7 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
       inheritRow("contextMode"),
       row(t("Notification for sessions"), selNotify),
       inheritRow("notify"),
+      ...(sub ? [] : daily.rows),
       row(t("Pi system prompt"), selSystem),
       customRow,
       inheritRow("systemPrompt"),

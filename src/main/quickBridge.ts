@@ -1,9 +1,11 @@
 // Link to the quick launcher window (src/quick/index.ts) via Tauri events.
 import { emit } from "@tauri-apps/api/event";
-import { api, QuickSubmit } from "../shared/api";
+import { api, QuickSubmit, QuickTarget } from "../shared/api";
+import { cleanBar } from "../shared/barTarget";
 import { errMsg, toast } from "../shared/dom";
 import { withFiles, withScreenText } from "../shared/format";
 import { t } from "../shared/i18n";
+import { resolveBarTarget } from "./barTargets";
 import type { SessionTab } from "./sessionTab";
 import { activate, openSession } from "./sessions";
 import { state } from "./state";
@@ -14,24 +16,57 @@ export function broadcastActive() {
   emit("main-active", tab ? { hostId: tab.hostId, path: tab.sessionPath, title: tab.title } : null).catch(() => {});
 }
 
-/** Message from the quick bar: open the target session, set model/thinking, send, show the main window */
-export async function handleQuick(q: QuickSubmit) {
-  await api.showMain();
-  let tab: SessionTab;
-  if (q.target.kind === "active" && state.active) {
-    tab = state.active;
-    activate(tab);
-  } else if (q.target.kind === "session" && q.target.hostId && q.target.path) {
-    const open = state.tabs.get(`${q.target.hostId}|${q.target.path}`);
-    if (open) activate((tab = open));
-    else tab = await openSession(q.target.hostId, q.target.path, q.target.cwd || "~", q.target.title || "");
-  } else {
-    const hostId = q.target.hostId ?? state.config.hosts[0]?.id;
-    if (!hostId) throw new Error(t("No host configured"));
-    const cwd = q.target.cwd || state.config.hosts.find((x) => x.id === hostId)?.defaultDir || "~";
-    tab = await openSession(hostId, null, cwd, t("New session"));
+/**
+ * The open session a target of the bar stands for: opens it, or creates a new one. "bar" and "tab" targets are
+ * resolved by barTargets.ts (day session, new session, last session); the older kinds work as before.
+ */
+export async function resolveQuickTarget(target: QuickTarget): Promise<SessionTab> {
+  if (target.kind === "bar" || target.kind === "tab") return resolveBarTarget(target);
+  if (target.kind === "active" && state.active) {
+    activate(state.active);
+    return state.active;
   }
-  if (!tab.alive) return;
+  if (target.kind === "session" && target.hostId && target.path) {
+    const open = state.tabs.get(`${target.hostId}|${target.path}`);
+    if (open) {
+      activate(open);
+      return open;
+    }
+    return openSession(target.hostId, target.path, target.cwd || "~", target.title || "");
+  }
+  const hostId = target.hostId ?? state.config.hosts[0]?.id;
+  if (!hostId) throw new Error(t("No host configured"));
+  const cwd = target.cwd || state.config.hosts.find((x) => x.id === hostId)?.defaultDir || "~";
+  return openSession(hostId, null, cwd, t("New session"));
+}
+
+/** The target a session is reachable by from now on: tells the bar where its message really went (mode "last") */
+function sentTarget(tab: SessionTab): QuickTarget {
+  const base = { hostId: tab.hostId, cwd: tab.cwd, title: tab.title };
+  return tab.sessionPath ? { kind: "session", path: tab.sessionPath, ...base } : { kind: "tab", key: tab.key, ...base };
+}
+
+/**
+ * Message from the quick bar: open the target session, set model/thinking, send, show the main window. The window is
+ * shown first unless "Show the main window after sending" is off (ui.bar.showMain) or the caller says otherwise
+ * (`opts.showMain`, for sends that must stay in the background); a failure shows it anyway, so the message about
+ * it is seen. Afterwards the event "quick-sent" carries the target the message really went to.
+ */
+export async function handleQuick(q: QuickSubmit, opts: { showMain?: boolean } = {}) {
+  const show = opts.showMain ?? cleanBar(state.config.ui.bar).showMain;
+  if (show) await api.showMain();
+  try {
+    await deliver(q);
+  } catch (e) {
+    if (!show) await api.showMain().catch(() => {});
+    throw e;
+  }
+}
+
+async function deliver(q: QuickSubmit) {
+  const tab = await resolveQuickTarget(q.target);
+  // a session whose Pi has ended cannot take the message; say so instead of dropping it silently
+  if (!tab.alive) throw new Error(t("This session is not running."));
   if (tab.detached) {
     // no live process to ask: model and thinking level go with the run in the background (and stay for the session)
     if (q.model) tab.model = { provider: q.model.provider, id: q.model.id, name: q.model.id };
@@ -50,4 +85,6 @@ export async function handleQuick(q: QuickSubmit) {
   }
   tab.readNext = true; // auto read (Settings → Voice: "answers to quick bar messages")
   await tab.send(withFiles(withScreenText(q.text, q.ocr), q.files ?? []), q.images);
+  // the bar's mode "last" goes to the session this message really went to (also a new one, maybe without a file yet)
+  if (!tab.readOnly) emit("quick-sent", sentTarget(tab)).catch(() => {});
 }

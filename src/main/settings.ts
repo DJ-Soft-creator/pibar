@@ -580,7 +580,14 @@ export function settingsDialog() {
   };
   showTapStatus();
   tapSel.addEventListener("change", showTapStatus);
-  const bar = barSettings(state.config.ui.bar, tapSel, tapOptions(), tapStatusText);
+  const bar = barSettings(
+    state.config.ui.bar,
+    tapSel,
+    tapOptions(),
+    tapStatusText,
+    (state.config.projects ??= []),
+    state.config.presets ?? [],
+  );
   // registration at start-up may have failed (shortcut taken): show why
   api
     .hotkeyStatus()
@@ -893,6 +900,7 @@ export function settingsDialog() {
     ),
   );
 
+  section("PiBar", ...bar.targetRows);
   section("Voice", voice.el);
   section("Chat colours", colors.el);
   section("Session colours", sessColors.el);

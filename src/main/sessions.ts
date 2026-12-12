@@ -1182,7 +1182,7 @@ async function onUserAction(tab: SessionTab, index: number, action: UserAction, 
 }
 
 /** Name for a session that has no file yet: Pi stores it (set_session_name), PiBar keeps it as own name right away */
-async function nameNewSession(tab: SessionTab, name: string) {
+export async function nameNewSession(tab: SessionTab, name: string) {
   tab.title = name;
   tab.pendingName = name;
   // the name belongs to the session from the start, so a placeholder row keeps it over a restart

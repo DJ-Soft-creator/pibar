@@ -230,6 +230,60 @@ const de = {
   "Pin the bar: it stays open when you click elsewhere (Esc or the shortcut still close it)":
     "Bar anheften: sie bleibt offen, wenn du woanders klickst (Esc oder das Tastenkürzel schließen sie trotzdem)",
   "Unpin the bar": "Bar lösen",
+
+  // settings: PiBar targets, day sessions
+  PiBar: "PiBar",
+  "Standard target": "Standard-Ziel",
+  "Alternative target": "Alternatives Ziel",
+  "Sends to": "Sendet an",
+  "Day session (journal)": "Tages-Session (Journal)",
+  "Last used session": "Zuletzt genutzte Session",
+  "New session every time": "Jedes Mal neue Session",
+  "Choose every time": "Jedes Mal wählen",
+  "One session per day in the project; the first message of the day creates it.":
+    "Eine Session pro Tag im Projekt; die erste Nachricht des Tages legt sie an.",
+  "The session you wrote to last from the bar.": "Die Session, in die du zuletzt aus der Bar geschrieben hast.",
+  "Every message starts a new session in the folder of the project.":
+    "Jede Nachricht startet eine neue Session im Ordner des Projekts.",
+  "The bar sends only after you have chosen a session.": "Die Bar sendet erst, wenn du eine Session gewählt hast.",
+  "Choose a project …": "Projekt wählen …",
+  "Default folder of the first host": "Standardordner des ersten Hosts",
+  "Today's session: {name}": "Heutige Session: {name}",
+  "Choose the project of the day sessions.": "Wähle das Projekt der Tages-Sessions.",
+  "Offer an alternative target (switch ⇄ in the bar)": "Alternatives Ziel anbieten (Umschalter ⇄ in der Bar)",
+  "Collect notes before sending": "Notizen sammeln, bevor sie gesendet werden",
+  "Minutes of quiet": "Minuten Ruhe",
+  "Notes wait in the bar and go out as one message after this many minutes without a new note.":
+    "Notizen warten in der Bar und gehen nach so vielen Minuten ohne neue Notiz als eine Nachricht raus.",
+  "Show the main window after sending": "Hauptfenster nach dem Senden zeigen",
+  "Day sessions": "Tages-Sessions",
+  "One session per day (journal)": "Eine Session pro Tag (Journal)",
+  "Name pattern": "Namensmuster",
+  "Day changes at": "Der Tag wechselt um",
+  "Night rule": "Nacht-Regel",
+  "Ask once": "Einmal fragen",
+  "Continue yesterday's session": "Gestrige Session weiter nutzen",
+  "New session at midnight": "Neue Session ab Mitternacht",
+  "The pattern needs YYYY, MM and DD, e.g. YYYY-MM-DD_Journal.":
+    "Das Muster braucht YYYY, MM und DD, z. B. YYYY-MM-DD_Journal.",
+  "Night: from midnight until the day changes. Ask once: the bar asks when you open it and remembers the answer until the day changes.":
+    "Nacht: von Mitternacht bis zum Tageswechsel. Einmal fragen: die Bar fragt beim Öffnen und merkt sich die Antwort bis zum Tageswechsel.",
+
+  // bar targets: why a target does not work
+  "The host of the bar target no longer exists. Choose another project in Settings → PiBar.":
+    "Der Host des Bar-Ziels existiert nicht mehr. Wähle in den Einstellungen unter PiBar ein anderes Projekt.",
+  "The project of the bar target no longer exists. Choose another one in Settings → PiBar.":
+    "Das Projekt des Bar-Ziels existiert nicht mehr. Wähle in den Einstellungen unter PiBar ein anderes.",
+  "The bar target needs a project for the day session. Choose one in Settings → PiBar.":
+    "Das Bar-Ziel braucht ein Projekt für die Tages-Session. Wähle in den Einstellungen unter PiBar eines.",
+  "Choose a session in the bar first.": "Wähle zuerst in der Bar eine Session.",
+  "The alternative target is switched off in Settings → PiBar.":
+    "Das alternative Ziel ist in den Einstellungen unter PiBar ausgeschaltet.",
+  "The bar sent a target that cannot be used.": "Die Bar hat ein Ziel geschickt, das nicht verwendet werden kann.",
+  "The session of the bar target is not open any more.": "Die Session des Bar-Ziels ist nicht mehr geöffnet.",
+  "The last session of the bar was not found – started a new one.":
+    "Die letzte Session der Bar wurde nicht gefunden – eine neue wurde gestartet.",
+  "Could not load the sessions of {host}: {error}": "Sessions von {host} konnten nicht geladen werden: {error}",
   "Active. Tap the key twice quickly.": "Aktiv. Tipp zweimal schnell auf die Taste.",
   "macOS permission missing: System Settings → Privacy & Security → Input Monitoring → enable PiBar (in development mode: the terminal). If it is already on: remove it (−), add it again, restart PiBar.":
     "macOS-Recht fehlt: Systemeinstellungen → Datenschutz & Sicherheit → Eingabeüberwachung → PiBar einschalten (im Entwicklungsmodus: das Terminal). Ist es schon an: entfernen (−), wieder hinzufügen, PiBar neu starten.",
