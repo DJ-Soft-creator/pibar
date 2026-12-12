@@ -1,6 +1,6 @@
 // Quick launcher: floating input bar (window "quick", opened by hotkey from src-tauri/src/quick.rs). This file wires the
 // modules: targets.ts (where the message goes), models.ts (preset, model, thinking), attach.ts (screenshot, OCR, files),
-// night.ts (night question), submit.ts (send, give back on failure), window.ts (size, hint line).
+// night.ts (night question), submit.ts (send, give back on failure), call.ts (phone), window.ts (size, hint line).
 import "./quick.css";
 import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
@@ -11,6 +11,7 @@ import { applyTheme } from "../shared/theme";
 import { normalizeScale } from "../shared/textScale";
 import { isRecording, showVoiceButtons, wireVoice } from "../shared/voice";
 import { takeShot, wireAttach } from "./attach";
+import { callActive, cancelCallPrompt, hangUpCall, onCallShortcut, showCallButton, wireCall } from "./call";
 import { forgetModelErrors, loadModels, renderPresets } from "./models";
 import { $, bar, improveBtn, input, micBtn, sendBtn } from "./state";
 import { submit, wireSubmit } from "./submit";
@@ -32,6 +33,7 @@ async function refresh() {
   // text size chosen in the main window (see src/shared/textScale.ts)
   document.documentElement.style.setProperty("--fs", String(normalizeScale(config.ui.fontScale)));
   showVoiceButtons({ mic: micBtn, improveBtn }, config.voice);
+  showCallButton(config.voice);
   renderTargets();
   // Load sessions in the background (SSH may take a while)
   for (const h of config.hosts) loadSessions(h.id).catch(() => {});
@@ -69,6 +71,7 @@ wireVoice({
 wireAttach();
 wireTargets();
 wireSubmit();
+wireCall();
 
 // ---------- Pin ----------
 
@@ -89,15 +92,20 @@ pinBtn.addEventListener("click", () => {
   input.focus();
 });
 
-/** Must the bar stay open although it lost the focus? Pinned; P7 adds "a call or a recording is running". */
+/** Must the bar stay open although it lost the focus? Pinned, or a call is starting or running (a recording and the
+ *  microphone prompt are checked where it is used). Hiding it by hand (Esc, the shortcut) does not end a call. */
 function stayOpen(): boolean {
-  return bar.pinned;
+  return bar.pinned || callActive();
 }
 
-// The call shortcut (double tap, src-tauri/src/doubletap.rs) shows the bar and sends this; the call itself follows
-listen("quick-call", () => console.info("[bar] quick-call"));
+/** The bar is being opened: settings and lists are loaded again; the call shortcut waits for that */
+let opening: Promise<void> = Promise.resolve();
+
+// The call shortcut (double tap, src-tauri/src/doubletap.rs) shows the bar and sends this: hang up or start a call
+listen("quick-call", () => void opening.then(onCallShortcut));
 
 listen("quick-show", () => {
+  cancelCallPrompt();
   bar.touched = false;
   targetsOpened();
   forgetModelErrors();
@@ -105,7 +113,7 @@ listen("quick-show", () => {
   // a text that a failed send gave back stays as it is; anything else is selected, so typing replaces it
   if (bar.restored) bar.restored = false;
   else input.select();
-  refresh().catch(() => {});
+  opening = refresh().catch(() => {});
   fit();
 });
 listen<{ hostId: string; path: string | null; title: string } | null>("main-active", (e) =>
@@ -128,7 +136,10 @@ getCurrentWindow()
 listen<Theme>("theme-changed", (e) => applyTheme(e.payload));
 
 // Re-render in the new language when it is changed in the main window
-listen("language-changed", () => window.location.reload());
+listen("language-changed", () => {
+  hangUpCall();
+  window.location.reload();
+});
 
 // The day or the switch time passes while the bar stays open (pinned): redraw what depends on it
 setInterval(tick, 30_000);

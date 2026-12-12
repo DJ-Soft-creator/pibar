@@ -6,11 +6,10 @@ import { emit, listen } from "@tauri-apps/api/event";
 import type { QuickSubmit } from "../shared/api";
 import type { SendBlock } from "../shared/barView";
 import { t } from "../shared/i18n";
-import { splitModelKey } from "../shared/presets";
 import { attachments, clearAttachments, hasAttachments, restoreAttachments, runOcr, type Attachments } from "./attach";
-import { currentPreset, selectedModel } from "./models";
+import { currentPreset, modelFields, selectedModel } from "./models";
 import { focusNight } from "./night";
-import { bar, effortSel, input, sendBtn, store } from "./state";
+import { bar, input, sendBtn, store } from "./state";
 import { noteSend, prepareSend } from "./targets";
 import { fit, showError } from "./window";
 
@@ -24,8 +23,8 @@ interface Draft {
 }
 const drafts = new Map<string, Draft>();
 
-/** Say what a send waits for */
-function explain(block: SendBlock) {
+/** Say what a send (or the start of a call) waits for */
+export function explain(block: SendBlock) {
   if (block === "night") {
     showError(t("Answer the question above first."));
     focusNight();
@@ -59,9 +58,7 @@ export async function submit() {
     const payload: QuickSubmit = {
       id,
       target: prep.target,
-      model: preset ? splitModelKey(preset.model) : m ? { provider: m.provider, id: m.id } : null,
-      thinking: (preset ? preset.thinking : effortSel.value) || null,
-      preset: preset?.id ?? null,
+      ...modelFields(),
       text: text || (capture ? t("Have a look at the screenshot.") : t("Have a look at the attached files.")),
       images,
       files: texts,

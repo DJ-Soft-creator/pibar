@@ -46,20 +46,35 @@ function sentTarget(tab: SessionTab): QuickTarget {
   return tab.sessionPath ? { kind: "session", path: tab.sessionPath, ...base } : { kind: "tab", key: tab.key, ...base };
 }
 
+/** How a message from the bar is carried out (see `handleQuick`) */
+export interface QuickOpts {
+  /** Show the main window first; default `ui.bar.showMain` */
+  showMain?: boolean;
+  /** A failure shows the main window although it was not shown first (default true; calls stay in the background) */
+  raiseOnFail?: boolean;
+  /** Send to this session instead of resolving the target (a call keeps the session its first message found) */
+  tab?: SessionTab;
+  /** Called with the session before the message goes to it (a call hooks into it so it hears the answer) */
+  onTab?: (tab: SessionTab) => void;
+  /** Read the answer aloud here, as "Answers to quick bar messages" says (default true; a call reads it in the bar) */
+  readAloud?: boolean;
+}
+
 /**
  * Message from the quick bar: open the target session, set model/thinking, send, show the main window. The window is
  * shown first unless "Show the main window after sending" is off (ui.bar.showMain) or the caller says otherwise
  * (`opts.showMain`, for sends that must stay in the background); a failure shows it anyway, so the message about
- * it is seen. Afterwards the event "quick-sent" carries the target the message really went to.
+ * it is seen (`opts.raiseOnFail: false` for a call, which reports the failure to the bar instead). Afterwards the
+ * event "quick-sent" carries the target the message really went to.
  * (A failure is reported by `reportQuickFailure`, which gives the text back to the bar.)
  */
-export async function handleQuick(q: QuickSubmit, opts: { showMain?: boolean } = {}) {
+export async function handleQuick(q: QuickSubmit, opts: QuickOpts = {}) {
   const show = opts.showMain ?? cleanBar(state.config.ui.bar).showMain;
   if (show) await api.showMain();
   try {
-    await deliver(q);
+    await deliver(q, opts);
   } catch (e) {
-    if (!show) await api.showMain().catch(() => {});
+    if (!show && opts.raiseOnFail !== false) await api.showMain().catch(() => {});
     throw e;
   }
 }
@@ -73,8 +88,9 @@ export function reportQuickFailure(q: QuickSubmit, err: unknown) {
   if (q.id) emit("quick-failed", { id: q.id }).catch(() => {});
 }
 
-async function deliver(q: QuickSubmit) {
-  const tab = await resolveQuickTarget(q.target);
+async function deliver(q: QuickSubmit, opts: QuickOpts) {
+  const tab = opts.tab ?? (await resolveQuickTarget(q.target));
+  opts.onTab?.(tab);
   // a session whose Pi has ended cannot take the message; say so instead of dropping it silently
   if (!tab.alive) throw new Error(t("This session is not running."));
   if (tab.detached) {
@@ -93,7 +109,7 @@ async function deliver(q: QuickSubmit) {
       await tab.setModel(q.model.provider, q.model.id).catch((e) => toast(`${t("Model")}: ${errMsg(e)}`, "err"));
     if (q.thinking) await tab.setThinking(q.thinking).catch((e) => toast(`${t("Thinking")}: ${errMsg(e)}`, "err"));
   }
-  tab.readNext = true; // auto read (Settings → Voice: "answers to quick bar messages")
+  tab.readNext = opts.readAloud !== false; // auto read (Settings → Voice: "answers to quick bar messages")
   await tab.send(withFiles(withScreenText(q.text, q.ocr), q.files ?? []), q.images);
   // the bar's mode "last" goes to the session this message really went to (also a new one, maybe without a file yet)
   if (!tab.readOnly) emit("quick-sent", sentTarget(tab)).catch(() => {});

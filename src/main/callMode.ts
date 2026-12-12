@@ -1,8 +1,9 @@
 // Call mode in the main window: the phone button next to the microphone starts a spoken conversation with the session
 // on screen (src/shared/call.ts) and shows its bar above the input (src/shared/callBar.ts). The call stays with that
 // session until it is hung up or the session is closed; the answer is read aloud instead of "Read answers aloud".
-// While a call runs the menu bar shows "🎙"; what was said when the call is hung up while recording (or a recording
-// is stopped for lack of an answer) lands in the input field of the session as a draft.
+// While a call runs the menu bar shows "🎙" (callSlot.ts: one call at a time, a call of the quick bar ends when this one
+// starts and the other way round); what was said when the call is hung up while recording (or a recording is stopped
+// for lack of an answer) lands in the input field of the session as a draft.
 import { api } from "../shared/api";
 import { CallController } from "../shared/call";
 import { CallBar } from "../shared/callBar";
@@ -10,17 +11,13 @@ import { joinDraft } from "../shared/callSegments";
 import { errMsg, toast } from "../shared/dom";
 import { getLang, t } from "../shared/i18n";
 import { pauseSpeaking, resumeSpeaking, speak, stopSpeaking } from "../shared/voice";
+import { claimCall, registerCaller, releaseCall } from "./callSlot";
 import type { SessionTab } from "./sessionTab";
 import { state } from "./state";
 
 let current: { tab: SessionTab; ctrl: CallController; bar: CallBar } | null = null;
 let button: HTMLButtonElement | null = null;
 let input: HTMLTextAreaElement | null = null;
-
-/** The menu bar's "🎙" follows whether a call runs */
-function indicator(on: boolean) {
-  void api.indicatorSet("call", on).catch(() => {});
-}
 
 /** Add text to the input of a session: the field on screen if it is the active one, else the session's parked draft */
 function appendDraft(tab: SessionTab, text: string) {
@@ -52,12 +49,14 @@ export function hangUp() {
   c.tab.call = null;
   c.ctrl.hangUp();
   c.bar.dispose();
-  indicator(false);
+  releaseCall("main");
   render();
 }
+registerCaller("main", hangUp);
 
 async function startCall(tab: SessionTab, composer: HTMLElement) {
   if (!tab.alive) return toast(t("Pi has stopped."), "err");
+  claimCall("main"); // one call at a time: a call of the quick bar ends
   const voice = state.config.voice;
   const ctrl: CallController = new CallController(voice?.call, {
     send: async (text) => {
@@ -87,7 +86,6 @@ async function startCall(tab: SessionTab, composer: HTMLElement) {
     closed: hangUp,
   };
   composer.before(bar.el);
-  indicator(true);
   render();
   try {
     await ctrl.start();

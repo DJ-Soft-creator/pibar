@@ -1,5 +1,5 @@
 // Size and hint line of the quick bar: grows the text field with its content and resizes the window only when the
-// height really changes; short errors in the hint line.
+// height really changes; short errors and notes in the hint line.
 import { invoke } from "@tauri-apps/api/core";
 import { translateDom } from "../shared/i18n";
 import { $, input } from "./state";
@@ -31,13 +31,13 @@ export function fit() {
   });
 }
 
-/** Short error in the hint line of the bar */
+/** Short message in the hint line of the bar (red for an error); it goes back to the usual hint after a while */
 let hintTimer = 0;
-export function showError(msg: string) {
+function showHint(msg: string, err: boolean) {
   const hint = document.querySelector<HTMLElement>(".qhint")!;
   hint.textContent = msg;
   hint.title = msg;
-  hint.classList.add("err");
+  hint.classList.toggle("err", err);
   clearTimeout(hintTimer);
   hintTimer = window.setTimeout(() => {
     hint.classList.remove("err");
@@ -45,3 +45,6 @@ export function showError(msg: string) {
     translateDom(hint.parentElement!);
   }, 8000);
 }
+
+export const showError = (msg: string) => showHint(msg, true);
+export const showNote = (msg: string) => showHint(msg, false);

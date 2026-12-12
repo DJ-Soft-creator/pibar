@@ -40,6 +40,7 @@ let manual: string | null = null;
 let awaitingSent = false;
 let shown = "";
 let onChange: () => void = () => {};
+let afterNight: () => void = () => {};
 
 const cfgOf = () => cleanBar(bar.config?.ui.bar);
 const projectsOf = () => bar.config?.projects ?? [];
@@ -47,6 +48,11 @@ const projectsOf = () => bar.config?.projects ?? [];
 /** What follows a change of the selected entry (preset and models of the new target) */
 export function onTargetChange(fn: () => void) {
   onChange = fn;
+}
+
+/** What follows the answer to the night question (a call waited for it before it starts) */
+export function onNightAnswered(fn: () => void) {
+  afterNight = fn;
 }
 
 /** The bar was opened: forget the manual choice and the session lists of the last time as proof */
@@ -277,6 +283,7 @@ function answerNight(a: NightAnswer) {
   store(nightKey(new Date()), a);
   renderTargets();
   input.focus();
+  afterNight();
 }
 
 /** The target a message goes to, or what has to happen first (choose a session, answer the night question) */

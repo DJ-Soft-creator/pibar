@@ -14,6 +14,7 @@ import { wireFiles } from "./files";
 import { wireLayout } from "./layout";
 import { wireTerminal } from "./terminal";
 import { wireSessionSelect } from "./sessionSelect";
+import { wireQuickCall } from "./quickCall";
 import { broadcastActive, handleQuick, reportQuickFailure } from "./quickBridge";
 import { startReminderClock } from "./reminders";
 import { wireSearch } from "./search";
@@ -64,6 +65,7 @@ async function init() {
     handleQuick(e.payload).catch((err) => reportQuickFailure(e.payload, err)),
   );
   await listen("quick-request-active", () => broadcastActive());
+  await wireQuickCall();
 
   startReminderClock();
   wireActivity();

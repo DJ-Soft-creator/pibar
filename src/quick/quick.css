@@ -361,3 +361,36 @@ textarea {
   color: var(--q-accent);
   outline: none;
 }
+
+/* call in the bar: the bar of the running call (src/shared/callBar.ts, which uses the colour names of the main window) */
+.qcall {
+  --text: var(--q-text);
+  --muted: var(--q-muted);
+  --border: var(--q-border);
+  --accent: var(--q-accent);
+  --danger: #d9443a;
+  --ok: #3aa675;
+  --bg-elev: var(--q-seg);
+  margin: 6px 0 0 40px;
+}
+.qcall .call-bar {
+  margin: 0;
+}
+/* the big button that starts a call when the audio needs a click (a double tap is none) */
+.qcall-go {
+  display: block;
+  width: calc(100% - 40px);
+  margin: 8px 0 0 40px;
+  padding: 12px;
+  border: none;
+  border-radius: 12px;
+  background: var(--q-accent);
+  color: #fff;
+  font-size: calc(17px * var(--fs));
+  font-weight: 600;
+  cursor: pointer;
+}
+.qcall-go:focus {
+  outline: 2px solid var(--q-text);
+  outline-offset: 2px;
+}

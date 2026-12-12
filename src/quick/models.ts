@@ -1,9 +1,10 @@
 // Preset, model and thinking-level choice of the quick bar: the preset dropdown (a chosen preset hides the model and
 // thinking dropdowns), the models of the target's host and the levels of the chosen model. An existing session keeps its
 // own model unless something is picked in the bar right now.
-import { api, ModelInfo, ModelPreset } from "../shared/api";
+import { api, ModelInfo, ModelPreset, type QuickSubmit } from "../shared/api";
 import { shortModel, thinkingLabel } from "../shared/format";
 import { t } from "../shared/i18n";
+import { splitModelKey } from "../shared/presets";
 import { levelsFor } from "../shared/thinkingLevels";
 import { bar, effortSel, input, modelSel, presetSel, store } from "./state";
 import { existingTarget, targetHostId, targetPreset } from "./targets";
@@ -135,6 +136,17 @@ export function selectedModel(): ModelInfo | null {
   const entry = modelsByHost.get(targetHostId() ?? "");
   if (!v || !Array.isArray(entry)) return null;
   return entry.find((m) => `${m.provider}/${m.id}` === v) ?? null;
+}
+
+/** What a send says about model and thinking: the preset's, or what is picked; null = the session keeps its own */
+export function modelFields(): Pick<QuickSubmit, "model" | "thinking" | "preset"> {
+  const preset = currentPreset();
+  const m = preset ? null : selectedModel();
+  return {
+    model: preset ? splitModelKey(preset.model) : m ? { provider: m.provider, id: m.id } : null,
+    thinking: (preset ? preset.thinking : effortSel.value) || null,
+    preset: preset?.id ?? null,
+  };
 }
 
 function renderEffort() {

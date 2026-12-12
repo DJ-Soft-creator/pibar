@@ -1566,6 +1566,18 @@ const de = {
   "Ask me": "Nachfragen",
   "Continue yesterday's": "Gestrige weiterführen",
   "Start a new one at midnight": "Um Mitternacht neu beginnen",
+
+  // call in the quick bar (src/quick/call.ts, src/main/quickCall.ts)
+  "Start a call with the chosen session": "Anruf mit der gewählten Session starten",
+  "Calls need dictation: set it up in Settings → Voice.":
+    "Anrufe brauchen Diktieren: richte es unter Einstellungen → Sprache & Audio ein.",
+  "Finish the dictation first.": "Beende zuerst das Diktat.",
+  "The shortcut cannot start the audio – click to start the call.":
+    "Das Tastenkürzel kann den Ton nicht starten – zum Starten des Anrufs klicken.",
+  "Other call ended": "Anderer Anruf beendet",
+  "The session was closed – call ended.": "Die Session wurde geschlossen – Anruf beendet.",
+  "This call has ended.": "Dieser Anruf ist beendet.",
+  "The main window did not answer.": "Das Hauptfenster hat nicht geantwortet.",
 } as const;
 
 export type Msg = keyof typeof de;
