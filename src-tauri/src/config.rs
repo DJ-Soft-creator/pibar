@@ -221,6 +221,72 @@ pub struct UiPrefs {
     /// Text size of the whole window as a factor (1 = 100 %, see `FONT_SCALES` in src/main/layout.ts)
     #[serde(default = "one")]
     pub font_scale: f64,
+    /// The quick window (bar): targets, collecting, pinning, call shortcut (src/shared/barTarget.ts cleanBar)
+    #[serde(default)]
+    pub bar: BarCfg,
+}
+
+/// Where the bar sends (BarTarget in src/shared/api.ts)
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BarTarget {
+    /// "day" (day session), "last" (session last used from the bar), "new" (always a new one) or "pick" (choose each time)
+    pub mode: String,
+    /// Project (also a subproject); empty = none. "day" needs one
+    pub project_id: String,
+    /// Model preset for new sessions of this target (id from AppConfig.presets); empty = project, then settings
+    pub preset: String,
+}
+
+impl Default for BarTarget {
+    fn default() -> Self {
+        BarTarget { mode: "last".into(), project_id: String::new(), preset: String::new() }
+    }
+}
+
+/// Collecting notes in the bar (CollectCfg in src/shared/api.ts): sent as one message after `minutes` without a new note
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CollectCfg {
+    pub enabled: bool,
+    /// 1 … 120
+    pub minutes: u32,
+}
+
+impl Default for CollectCfg {
+    fn default() -> Self {
+        CollectCfg { enabled: false, minutes: 10 }
+    }
+}
+
+/// ui.bar (BarCfg in src/shared/api.ts). Every field has a default, so older config files keep loading and a save
+/// writes the whole block back.
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BarCfg {
+    pub standard: BarTarget,
+    /// None = off (no switch in the bar)
+    pub alternative: Option<BarTarget>,
+    pub collect: CollectCfg,
+    /// A normal send shows the main window
+    pub show_main: bool,
+    /// The bar stays open when it loses focus
+    pub pinned: bool,
+    /// Double tap that starts a call: a key name like `double_tap`, "off" = none
+    pub call_tap: String,
+}
+
+impl Default for BarCfg {
+    fn default() -> Self {
+        BarCfg {
+            standard: BarTarget::default(),
+            alternative: None,
+            collect: CollectCfg::default(),
+            show_main: true,
+            pinned: false,
+            call_tap: "off".into(),
+        }
+    }
 }
 
 pub fn default_auto_scroll() -> String {
@@ -328,6 +394,7 @@ impl Default for UiPrefs {
             session_presets: vec![],
             session_naming: String::new(),
             font_scale: 1.0,
+            bar: BarCfg::default(),
         }
     }
 }
@@ -816,6 +883,75 @@ mod tests {
         assert_eq!(cfg.voice.tts.provider, "system");
         assert!(!cfg.voice.improve.enabled);
         assert!(cfg.session_meta.is_empty() && cfg.groups.is_empty());
+    }
+
+    #[test]
+    fn old_config_without_bar_gets_the_defaults() {
+        let cfg: AppConfig = serde_json::from_str(r#"{"hosts":[],"ui":{"showTools":false}}"#).unwrap();
+        let bar = &cfg.ui.bar;
+        assert_eq!(bar.standard.mode, "last");
+        assert!(bar.standard.project_id.is_empty() && bar.standard.preset.is_empty());
+        assert!(bar.alternative.is_none());
+        assert!(!bar.collect.enabled);
+        assert_eq!(bar.collect.minutes, 10);
+        assert!(bar.show_main && !bar.pinned);
+        assert_eq!(bar.call_tap, "off");
+        assert_eq!(cfg.ui.bar, BarCfg::default());
+    }
+
+    #[test]
+    fn bar_settings_survive_a_save() {
+        let json = r#"{"hosts":[],"ui":{"showTools":false,"bar":{
+            "standard":{"mode":"day","projectId":"p1","preset":"fast"},
+            "alternative":{"mode":"new","projectId":"p2"},
+            "collect":{"enabled":true,"minutes":25},
+            "showMain":false,"pinned":true,"callTap":"rightOption"}}}"#;
+        let cfg: AppConfig = serde_json::from_str(json).unwrap();
+        assert_eq!(cfg.ui.bar.standard.mode, "day");
+        assert_eq!(cfg.ui.bar.alternative.as_ref().unwrap().project_id, "p2");
+        let back: serde_json::Value = serde_json::to_value(&cfg).unwrap();
+        let bar = &back["ui"]["bar"];
+        assert_eq!(bar["standard"]["mode"], "day");
+        assert_eq!(bar["standard"]["projectId"], "p1");
+        assert_eq!(bar["standard"]["preset"], "fast");
+        assert_eq!(bar["alternative"]["mode"], "new");
+        assert_eq!(bar["alternative"]["projectId"], "p2");
+        assert_eq!(bar["collect"]["enabled"], true);
+        assert_eq!(bar["collect"]["minutes"], 25);
+        assert_eq!(bar["showMain"], false);
+        assert_eq!(bar["pinned"], true);
+        assert_eq!(bar["callTap"], "rightOption");
+        // a second round trip changes nothing
+        let again: AppConfig = serde_json::from_value(back.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&again).unwrap(), back);
+    }
+
+    #[test]
+    fn partial_bar_block_fills_in_the_rest() {
+        let cfg: AppConfig =
+            serde_json::from_str(r#"{"hosts":[],"ui":{"bar":{"pinned":true,"collect":{"minutes":30}}}}"#).unwrap();
+        assert!(cfg.ui.bar.pinned);
+        assert_eq!(cfg.ui.bar.collect.minutes, 30);
+        assert!(!cfg.ui.bar.collect.enabled);
+        assert!(cfg.ui.bar.show_main);
+        assert_eq!(cfg.ui.bar.standard.mode, "last");
+        let back: serde_json::Value = serde_json::to_value(&cfg).unwrap();
+        assert!(back["ui"]["bar"]["alternative"].is_null());
+        assert_eq!(back["ui"]["bar"]["callTap"], "off");
+    }
+
+    #[test]
+    fn journal_fields_of_projects_and_sessions_survive_a_save() {
+        let json = r#"{"hosts":[],
+            "projects":[{"id":"p","name":"P","hostId":"h","dir":"~/n","notify":"on",
+                "daily":{"pattern":"YYYY-MM-DD_Journal","switchAt":"06:00","night":"ask"}}],
+            "sessionMeta":{"h|/s.jsonl":{"name":"x","notify":"off"}}}"#;
+        let cfg: AppConfig = serde_json::from_str(json).unwrap();
+        let back: serde_json::Value = serde_json::to_value(&cfg).unwrap();
+        assert_eq!(back["projects"][0]["notify"], "on");
+        assert_eq!(back["projects"][0]["daily"]["switchAt"], "06:00");
+        assert_eq!(back["projects"][0]["daily"]["night"], "ask");
+        assert_eq!(back["sessionMeta"]["h|/s.jsonl"]["notify"], "off");
     }
 
     #[test]

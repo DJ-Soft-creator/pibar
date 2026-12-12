@@ -2,15 +2,24 @@
 // subproject has the host and folder of its main project; a session goes into one through its meta
 // (SessionMeta.subproject), else it stays in the main project. Each setting comes from the parent unless the
 // subproject keeps its own (Project.own); the specification of the parents comes first unless "spec" is its own.
+// Project.daily (day sessions) belongs to the project alone and is never inherited.
 // Pure logic for desktop and webapp; tested in subprojects.test.ts.
 
 import type { Project, SessionMeta } from "./api";
 import { projectAt } from "./projects";
 
 /** Settings a subproject inherits or keeps for itself */
-export type ProjectSetting = "preset" | "view" | "contextMode" | "systemPrompt" | "spec" | "colors";
+export type ProjectSetting = "preset" | "view" | "contextMode" | "systemPrompt" | "spec" | "colors" | "notify";
 
-export const PROJECT_SETTINGS: ProjectSetting[] = ["preset", "view", "contextMode", "systemPrompt", "spec", "colors"];
+export const PROJECT_SETTINGS: ProjectSetting[] = [
+  "preset",
+  "view",
+  "contextMode",
+  "systemPrompt",
+  "spec",
+  "colors",
+  "notify",
+];
 
 /** One project specification of a chain, with the dotted name of its project */
 export interface SpecPart {
@@ -119,6 +128,7 @@ export function resolveProject(list: Project[], p: Project): ResolvedProject {
     systemPrompt: prompt.systemPrompt,
     customPrompt: prompt.customPrompt,
     colorLabels: owner("colors").colorLabels,
+    notify: owner("notify").notify,
     specs: specsUpTo(chain.length - 1),
   };
 }

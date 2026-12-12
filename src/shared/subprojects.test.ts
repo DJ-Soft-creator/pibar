@@ -6,6 +6,7 @@ import {
   descendants,
   mainOf,
   pathName,
+  PROJECT_SETTINGS,
   projectChain,
   removeProject,
   resolveProject,
@@ -85,6 +86,33 @@ describe("resolveProject", () => {
   });
   it("leaves a main project as it is", () => {
     expect(resolveProject(list, main).specs).toEqual([{ name: "PiBar", spec: "Use Rust." }]);
+  });
+});
+
+describe("notify and daily", () => {
+  const quiet: Project = {
+    ...main,
+    id: "q",
+    notify: "on",
+    daily: { pattern: "YYYY-MM-DD_Journal", switchAt: "06:00", night: "keep" },
+  };
+  const child: Project = { ...web, id: "qc", parentId: "q" };
+  const own: Project = { ...web, id: "qo", parentId: "q", own: ["notify"], notify: "off" };
+  const ownEmpty: Project = { ...web, id: "qe", parentId: "q", own: ["notify"] };
+  const l = [quiet, child, own, ownEmpty];
+
+  it("notify is an inheritable setting", () => {
+    expect(PROJECT_SETTINGS).toContain("notify");
+  });
+  it("a subproject inherits notify unless it keeps its own", () => {
+    expect(resolveProject(l, quiet).notify).toBe("on");
+    expect(resolveProject(l, child).notify).toBe("on");
+    expect(resolveProject(l, own).notify).toBe("off");
+    expect(resolveProject(l, ownEmpty).notify).toBeUndefined();
+  });
+  it("daily is never inherited", () => {
+    expect(resolveProject(l, quiet).daily).toEqual(quiet.daily);
+    expect(resolveProject(l, child).daily).toBeUndefined();
   });
 });
 

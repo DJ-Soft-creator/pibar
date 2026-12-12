@@ -344,6 +344,32 @@ test("sync: host mapping – desktop ids in, webapp ids stored, desktop ids back
   assert.deepEqual(Object.keys(again.sessionMeta), ["vm|/home/user/.pi/agent/sessions/a.jsonl"]);
 });
 
+test("sync: Project.daily, Project.notify and SessionMeta.notify are stored and returned unchanged", async (t) => {
+  const ctx = await start(t);
+  const { secret } = ctx.apiTokens.create("Desk", ctx.adminId);
+  const daily = { pattern: "YYYY-MM-DD_Journal", switchAt: "06:00", night: "ask" };
+  const path = "/home/user/.pi/agent/sessions/j.jsonl";
+  const res = await sync(ctx, secret, {
+    sessionMeta: { [`vm|${path}`]: { name: "Journal", notify: "off", updatedAt: 100 } },
+    projects: [{ id: "p1", name: "Journal", hostId: "vm", dir: "~/notes", collapsed: false, daily, notify: "on", updatedAt: 100 }],
+  });
+  assert.equal(res.status, 200);
+  // stored in the user's meta (webapp host ids) without losing a field
+  assert.deepEqual(ctx.meta.state.projects.p1?.value?.daily, daily);
+  assert.equal(ctx.meta.state.projects.p1?.value?.notify, "on");
+  assert.deepEqual(ctx.meta.state.sessions[sessionKey("w-vm", path)]?.value, { name: "Journal", notify: "off" });
+  // and handed back to the desktop as they are
+  const again = (await sync(ctx, secret, {})).json as SyncResponse;
+  assert.deepEqual(again.projects[0]?.daily, daily);
+  assert.equal(again.projects[0]?.notify, "on");
+  assert.equal(again.sessionMeta[`vm|${path}`]?.notify, "off");
+  // the webapp side changes the day-session settings: they reach the desktop whole
+  const value = { ...ctx.meta.state.projects.p1!.value!, daily: { ...daily, night: "keep" } };
+  ctx.meta.state.projects.p1 = { value, updatedAt: 500 };
+  const changed = (await sync(ctx, secret, {})).json as SyncResponse;
+  assert.deepEqual(changed.projects[0]?.daily, { ...daily, night: "keep" });
+});
+
 test("sync merge: both sides change different entries – both are kept on both sides", async (t) => {
   const ctx = await start(t);
   const { secret } = ctx.apiTokens.create("Desk", ctx.adminId);

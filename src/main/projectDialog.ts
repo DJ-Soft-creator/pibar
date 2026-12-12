@@ -178,6 +178,8 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
       colors.setDisabled(off);
       if (off) colors.set(cleanColorLabels(inherited?.colorLabels));
     },
+    // no field in the dialog yet (notification per project, package P3)
+    notify: () => {},
   };
   const inheritRow = (s: ProjectSetting) => {
     if (!sub) return null;

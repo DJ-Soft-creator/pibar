@@ -178,3 +178,52 @@ describe("sessions without a file (pending keys) stay out of the sync", () => {
     expect(c.sessionMeta["h|new-other-1"]).toBeUndefined();
   });
 });
+
+describe("journal fields travel unchanged (Project.daily, Project.notify, SessionMeta.notify)", () => {
+  const daily = { pattern: "YYYY-MM-DD_Journal", switchAt: "06:00", night: "ask" as const };
+  const withJournal = (): SyncConfig => {
+    const c = cfg();
+    c.projects![0]!.daily = daily;
+    c.projects![0]!.notify = "on";
+    c.sessionMeta["h|/a.jsonl"]!.notify = "off";
+    return c;
+  };
+
+  it("the request carries them as they are", () => {
+    const req = buildRequest(withJournal(), []);
+    expect(req.projects[0]!.daily).toEqual(daily);
+    expect(req.projects[0]!.notify).toBe("on");
+    expect(req.sessionMeta["h|/a.jsonl"]!.notify).toBe("off");
+  });
+
+  it("a change of only these fields counts as a change and is stamped", () => {
+    const c = withJournal();
+    const { snap } = stampChanges(c, null, 1000);
+    expect(stampChanges(c, snap, 2000).changed).toBe(false);
+    c.projects![0]!.daily = { ...daily, switchAt: "05:00" };
+    c.projects![0]!.notify = "off";
+    c.sessionMeta["h|/a.jsonl"]!.notify = "on";
+    expect(stampChanges(c, snap, 3000).changed).toBe(true);
+    expect(c.projects![0]!.updatedAt).toBe(3000);
+    expect(c.sessionMeta["h|/a.jsonl"]!.updatedAt).toBe(3000);
+  });
+
+  it("a newer entry from the webapp brings them in whole", () => {
+    const c = cfg();
+    stampChanges(c, null, 1000);
+    const r = applyResponse(
+      c,
+      answer({
+        sessionMeta: { "h|/a.jsonl": { name: "A", color: "blue", notify: "on", updatedAt: 2000 } },
+        projects: [
+          { id: "p1", name: "P", hostId: "h", dir: "~/p", collapsed: false, daily, notify: "off", updatedAt: 2000 },
+        ],
+      }),
+    );
+    expect(r.updated).toBe(2);
+    expect(c.projects![0]!.daily).toEqual(daily);
+    expect(c.projects![0]!.notify).toBe("off");
+    expect(c.sessionMeta["h|/a.jsonl"]!.notify).toBe("on");
+    expect(stampChanges(c, r.snap, 5000).changed).toBe(false);
+  });
+});

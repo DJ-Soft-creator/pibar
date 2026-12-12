@@ -246,6 +246,8 @@ export interface SessionMeta {
   planMode?: boolean;
   /** Journal mode of this session (src/main/journalMode.ts): large editor, Enter = new line, ⌘Enter sends */
   journal?: boolean;
+  /** Notification of this session: "on"/"off"; absent = as its project, then the settings (notifyFor in src/shared/barTarget.ts) */
+  notify?: "on" | "off";
   /**
    * How many subagents of this session run at the same time: 1 = one after another, more = that many in parallel;
    * absent = the global setting (ui.subagentMode). See subagentLimit in src/shared/llmLimits.ts.
@@ -336,6 +338,10 @@ export interface Project {
   parentId?: string;
   /** Settings a subproject keeps for itself instead of inheriting them (ProjectSetting); unset = inherits all */
   own?: string[];
+  /** Day sessions ("Journal") of this project, see src/shared/daily.ts; only a main project uses it, never inherited */
+  daily?: DailyCfg;
+  /** Notification of the project's sessions: "on"/"off"; absent = the settings. Subprojects inherit it (PROJECT_SETTINGS) */
+  notify?: "on" | "off";
   /**
    * Own names of the session colours in this project (colour → 1–3 words, src/shared/sessionColors.ts); a colour
    * without one keeps the name of the settings (ui.sessionColorLabels)
@@ -349,6 +355,49 @@ export interface Project {
   order?: number;
   /** Last change (ms), for the webapp sync (src/shared/metaSync.ts) */
   updatedAt?: number;
+}
+
+/** Day sessions of a project (Project.daily, synced with the webapp): name pattern, switch time, night rule */
+export interface DailyCfg {
+  /** Name of the day session; tokens YYYY, MM, DD. Default "YYYY-MM-DD_Journal" */
+  pattern: string;
+  /** "HH:MM": the journal day starts here, default "06:00" */
+  switchAt: string;
+  /** 00:00 … switchAt: ask once · keep yesterday's session · new session at midnight; default "ask" */
+  night: "ask" | "keep" | "new";
+}
+
+/** Where the bar sends: one for the standard target, optionally one for the alternative (src/shared/barTarget.ts) */
+export interface BarTarget {
+  /** day = day session · last = the session last used from the bar · new = always a new one · pick = choose each time */
+  mode: "day" | "last" | "new" | "pick";
+  /** Project (also a subproject). day: required · new: optional (else the default folder of the first host) */
+  projectId?: string;
+  /** Model preset for new sessions of this target; empty = project → settings (presetForNewSession) */
+  preset?: string;
+}
+
+/** Collecting notes in the bar: sent as one message after `minutes` without a new entry (src/shared/collector.ts) */
+export interface CollectCfg {
+  enabled: boolean;
+  /** 1 … 120 */
+  minutes: number;
+}
+
+/** ui.bar – settings of the quick window; Rust: BarCfg in UiPrefs (src-tauri/src/config.rs), every field defaulted */
+export interface BarCfg {
+  /** Default { mode: "last" } = today's behaviour */
+  standard: BarTarget;
+  /** null/absent = off: no switch in the bar */
+  alternative?: BarTarget | null;
+  /** Default off, 10 minutes */
+  collect: CollectCfg;
+  /** A normal send shows the main window like before (default on) */
+  showMain: boolean;
+  /** Pinned: the bar stays open when it loses focus (default off) */
+  pinned: boolean;
+  /** Double tap that starts a call, a TapKey name of src-tauri/src/doubletap.rs; default "off" */
+  callTap: string;
 }
 
 /**
@@ -467,6 +516,8 @@ export interface AppConfig {
     sessionNaming?: "manual" | "timestamp";
     /** Text size of the whole window as a factor (1 = 100 %), see src/main/layout.ts */
     fontScale?: number;
+    /** The quick window: targets, collecting, pinning, call shortcut (src/shared/barTarget.ts cleanBar) */
+    bar?: BarCfg;
   };
 }
 
@@ -580,11 +631,22 @@ export interface PiResponse {
 }
 
 export interface QuickTarget {
-  kind: "active" | "new" | "session";
+  /**
+   * "bar": the main window resolves a bar target (`slot`); "tab": a session without a file yet (`key`, last mode)
+   */
+  kind: "active" | "new" | "session" | "bar" | "tab";
   hostId?: string;
   path?: string;
   cwd?: string;
   title?: string;
+  /** kind "bar": the standard or the alternative target of ui.bar */
+  slot?: "standard" | "alternative";
+  /** kind "bar", mode day: journal day "YYYY-MM-DD" (src/shared/daily.ts dailyDate) */
+  date?: string;
+  /** kind "bar", mode day: the answer to the night question */
+  night?: "keep" | "new";
+  /** kind "tab": key "<hostId>|new-…" of the session */
+  key?: string;
 }
 
 export interface ModelInfo {
