@@ -757,8 +757,8 @@ export const api = {
     invoke<ScreenShot>("screen_act", { action, hide, showAfter }),
   /** Bring PiBar back after it hid itself for screen actions */
   screenShow: () => invoke<void>("screen_show"),
-  /** "🖥 Pi" in the menu bar while a session may see the screen */
-  screenIndicator: (active: boolean) => invoke<void>("screen_indicator", { active }),
+  /** Marks in the menu bar: "call" = "🎙" while a call runs, "screen" = "🖥 Pi" while a session may see the screen */
+  indicatorSet: (kind: "call" | "screen", active: boolean) => invoke<void>("indicator_set", { kind, active }),
   /** What a Pi process wrote to stderr (tail) */
   piStderr: (handle: number) => invoke<string>("pi_stderr", { handle }),
   /** Diagnosis report for a host (Pi, environment, model config, reachability), see src-tauri/src/diag.rs */

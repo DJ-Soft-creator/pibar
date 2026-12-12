@@ -1,17 +1,34 @@
 // Call mode in the main window: the phone button next to the microphone starts a spoken conversation with the session
 // on screen (src/shared/call.ts) and shows its bar above the input (src/shared/callBar.ts). The call stays with that
 // session until it is hung up or the session is closed; the answer is read aloud instead of "Read answers aloud".
+// While a call runs the menu bar shows "🎙"; what was said when the call is hung up while recording (or a recording
+// is stopped for lack of an answer) lands in the input field of the session as a draft.
 import { api } from "../shared/api";
 import { CallController } from "../shared/call";
 import { CallBar } from "../shared/callBar";
+import { joinDraft } from "../shared/callSegments";
 import { errMsg, toast } from "../shared/dom";
 import { getLang, t } from "../shared/i18n";
-import { speak, stopSpeaking } from "../shared/voice";
+import { pauseSpeaking, resumeSpeaking, speak, stopSpeaking } from "../shared/voice";
 import type { SessionTab } from "./sessionTab";
 import { state } from "./state";
 
 let current: { tab: SessionTab; ctrl: CallController; bar: CallBar } | null = null;
 let button: HTMLButtonElement | null = null;
+let input: HTMLTextAreaElement | null = null;
+
+/** The menu bar's "🎙" follows whether a call runs */
+function indicator(on: boolean) {
+  void api.indicatorSet("call", on).catch(() => {});
+}
+
+/** Add text to the input of a session: the field on screen if it is the active one, else the session's parked draft */
+function appendDraft(tab: SessionTab, text: string) {
+  if (state.active === tab && input) {
+    input.value = joinDraft(input.value, text);
+    input.dispatchEvent(new Event("input")); // grows the field and enables the send button
+  } else tab.draft = joinDraft(tab.draft, text);
+}
 
 function render() {
   button?.classList.toggle("on", !!current);
@@ -35,6 +52,7 @@ export function hangUp() {
   c.tab.call = null;
   c.ctrl.hangUp();
   c.bar.dispose();
+  indicator(false);
   render();
 }
 
@@ -53,6 +71,12 @@ async function startCall(tab: SessionTab, composer: HTMLElement) {
     transcribe: (data, mime) => api.transcribe(data, mime),
     speak: (text) => speak(state.config.voice, text, getLang()),
     stopSpeaking,
+    pauseSpeaking,
+    resumeSpeaking,
+    draft: (text, hint) => {
+      appendDraft(tab, text);
+      toast(hint);
+    },
     onChange: () => current?.ctrl === ctrl && current.bar.update(),
     onError: (msg) => toast(`${t("Call mode")}: ${msg}`, "err", 8000),
   });
@@ -63,6 +87,7 @@ async function startCall(tab: SessionTab, composer: HTMLElement) {
     closed: hangUp,
   };
   composer.before(bar.el);
+  indicator(true);
   render();
   try {
     await ctrl.start();
@@ -79,6 +104,7 @@ async function startCall(tab: SessionTab, composer: HTMLElement) {
 /** Phone button: start a call with the session on screen, or hang up */
 export function wireCallButton(btn: HTMLButtonElement, composer: HTMLElement) {
   button = btn;
+  input = composer.querySelector<HTMLTextAreaElement>("#input");
   btn.addEventListener("click", () => {
     if (current) return hangUp();
     if (!state.active) return toast(t("Open a session first."));

@@ -94,6 +94,7 @@ export class ChatView {
     });
     this.call = new ChatCall({
       send: (text) => this.send(text, [], "followUp"),
+      draft: (text) => this.composer.insert(text),
       anchor: () => this.composer.el,
       setActive: (on) => this.composer.setCallActive(on),
     });

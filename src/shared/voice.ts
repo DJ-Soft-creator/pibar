@@ -2,6 +2,7 @@
 // and reading answers aloud (system voice or API). The settings live in AppConfig.voice.
 import { api, VoiceCfg } from "./api";
 import { t } from "./i18n";
+import { SentenceSpeech } from "./speechQueue";
 import { toWav } from "./wav";
 
 /** Prompt for the text improvement when none is set */
@@ -106,16 +107,72 @@ export function improve(voice: VoiceCfg | undefined, text: string): Promise<stri
 
 let audio: HTMLAudioElement | null = null;
 let speakingId = 0;
+/** Reading with the system voice, sentence by sentence (so it can pause and resume anywhere) */
+let sysSpeech: SentenceSpeech | null = null;
+/** Paused by pauseSpeaking(): the audio element stands still and its "pause" event does not end the reading */
+let audioPaused = false;
+/** The audio of an API voice is being fetched (a pause during that holds back the start) */
+let fetching = false;
+/** Ends the reading of the audio element (also when it was paused and nothing else would fire) */
+let audioDone: (() => void) | null = null;
 
 export function isSpeaking(): boolean {
-  return !!audio || (typeof speechSynthesis !== "undefined" && speechSynthesis.speaking);
+  return (
+    !!audio || fetching || !!sysSpeech?.active || (typeof speechSynthesis !== "undefined" && speechSynthesis.speaking)
+  );
 }
 
 export function stopSpeaking() {
   speakingId++;
+  audioPaused = false;
+  fetching = false;
+  audioDone?.();
+  audioDone = null;
   audio?.pause();
   audio = null;
+  sysSpeech?.stop();
+  sysSpeech = null;
   if (typeof speechSynthesis !== "undefined") speechSynthesis.cancel();
+}
+
+/** Hold the reading at its place (call: "pause" while Pi's answer is read); resumeSpeaking() goes on there */
+export function pauseSpeaking() {
+  if (fetching) {
+    audioPaused = true; // the audio is not there yet: it must not start when it arrives
+  } else if (audio && !audio.paused && !audio.ended) {
+    audioPaused = true;
+    audio.pause();
+  } else {
+    sysSpeech?.pause();
+  }
+}
+
+/** Go on where pauseSpeaking() held (the system voice speaks the current sentence again if it cannot resume) */
+export function resumeSpeaking() {
+  if (audioPaused) {
+    audioPaused = false;
+    if (audio) audio.play().catch(() => audioDone?.());
+  } else {
+    sysSpeech?.resume();
+  }
+}
+
+export function isSpeechPaused(): boolean {
+  return audioPaused || !!sysSpeech?.paused;
+}
+
+/** The system voice as a sentence-wise reader (also used by the webapp); `voiceName` picks a voice by (part of) its name */
+export function systemSpeech(lang: string, voiceName?: string): SentenceSpeech {
+  const name = voiceName?.trim().toLowerCase();
+  const voice = name ? speechSynthesis.getVoices().find((x) => x.name.toLowerCase().includes(name)) : undefined;
+  return new SentenceSpeech(speechSynthesis, (sentence, done) => {
+    const u = new SpeechSynthesisUtterance(sentence);
+    u.lang = lang;
+    if (voice) u.voice = voice;
+    u.onend = () => done(true);
+    u.onerror = () => done(false);
+    speechSynthesis.speak(u);
+  });
 }
 
 /** Plain text for speech: no code blocks, no Markdown symbols */
@@ -137,29 +194,41 @@ export async function speak(voice: VoiceCfg | undefined, text: string, lang = "e
   const say = speakableText(text).slice(0, 4000);
   if (!say) return;
   if (voice?.tts.provider === "api") {
-    const a = await api.speakText(say);
+    fetching = true;
+    let a: Awaited<ReturnType<typeof api.speakText>>;
+    try {
+      a = await api.speakText(say);
+    } catch (e) {
+      if (id === speakingId) {
+        fetching = false;
+        audioPaused = false;
+      }
+      throw e;
+    }
     if (id !== speakingId) return;
+    fetching = false;
     audio = new Audio(`data:${a.mimeType};base64,${a.data}`);
     const el = audio;
     await new Promise<void>((resolve) => {
-      el.onended = el.onerror = el.onpause = () => resolve();
-      el.play().catch(() => resolve());
+      audioDone = resolve;
+      el.onended = el.onerror = () => resolve();
+      el.onpause = () => {
+        if (!audioPaused) resolve();
+      };
+      if (!audioPaused) el.play().catch(() => resolve());
     });
-    if (audio === el) audio = null;
+    if (audio === el) {
+      audio = null;
+      audioPaused = false;
+      audioDone = null;
+    }
     return;
   }
   if (typeof speechSynthesis === "undefined") throw new Error(t("No system voice available."));
-  const u = new SpeechSynthesisUtterance(say);
-  u.lang = lang;
-  const name = voice?.tts.voice.trim();
-  if (name) {
-    const v = speechSynthesis.getVoices().find((x) => x.name.toLowerCase().includes(name.toLowerCase()));
-    if (v) u.voice = v;
-  }
-  await new Promise<void>((resolve) => {
-    u.onend = u.onerror = () => resolve();
-    speechSynthesis.speak(u);
-  });
+  const mine = systemSpeech(lang, voice?.tts.voice);
+  sysSpeech = mine;
+  await mine.speak(say);
+  if (sysSpeech === mine) sysSpeech = null;
 }
 
 // ---------- Buttons (main window and quick bar) ----------

@@ -9,7 +9,16 @@ import "./voiceInput.css";
 import { api } from "@shared/api";
 import { errMsg, h, toast } from "@shared/dom";
 import { getLang, t } from "@shared/i18n";
-import { cancelRecording, DEFAULT_IMPROVE_PROMPT, isRecording, speakableText, startRecording, stopRecording } from "@shared/voice";
+import {
+  cancelRecording,
+  DEFAULT_IMPROVE_PROMPT,
+  isRecording,
+  speakableText,
+  startRecording,
+  stopRecording,
+  systemSpeech,
+} from "@shared/voice";
+import type { SentenceSpeech } from "@shared/speechQueue";
 import { loadSharedConfig, onSharedConfig, sharedConfig, type WebVoiceCfg } from "./sharedConfig";
 
 /** Pressed longer than this = hold to talk (release stops); shorter = tap to toggle */
@@ -240,6 +249,12 @@ export function canSpeak(): boolean {
 let audio: HTMLAudioElement | null = null;
 let audioUrl = "";
 let speakId = 0;
+/** System voice, sentence by sentence (so it can pause and resume anywhere) */
+let sysSpeech: SentenceSpeech | null = null;
+/** Paused by pauseSpeaking(): the audio element stands still; a pause before the audio arrived holds back its start */
+let audioPaused = false;
+/** Ends the reading of the audio element (stop must also end one that is paused, nothing else would fire) */
+let audioDone: (() => void) | null = null;
 
 /** A few milliseconds of silence: played inside the tap, so iOS lets the same element play the real audio later */
 const SILENCE = (() => {
@@ -264,11 +279,14 @@ const SILENCE = (() => {
 })();
 
 export function isSpeaking(): boolean {
-  return !!audio || (typeof speechSynthesis !== "undefined" && speechSynthesis.speaking);
+  return !!audio || !!sysSpeech?.active || (typeof speechSynthesis !== "undefined" && speechSynthesis.speaking);
 }
 
 export function stopSpeaking() {
   speakId++;
+  audioPaused = false;
+  audioDone?.();
+  audioDone = null;
   if (audio) {
     audio.onended = audio.onerror = audio.onpause = null;
     audio.pause();
@@ -276,7 +294,35 @@ export function stopSpeaking() {
   audio = null;
   if (audioUrl) URL.revokeObjectURL(audioUrl);
   audioUrl = "";
+  sysSpeech?.stop();
+  sysSpeech = null;
   if (typeof speechSynthesis !== "undefined") speechSynthesis.cancel();
+}
+
+/** Hold the reading at its place (call: "pause" while Pi's answer is read); resumeSpeaking() goes on there */
+export function pauseSpeaking() {
+  if (audio) {
+    audioPaused = true;
+    audio.pause();
+  } else {
+    sysSpeech?.pause();
+  }
+}
+
+/** Go on where pauseSpeaking() held (the system voice speaks the current sentence again if it cannot resume) */
+export function resumeSpeaking() {
+  if (audioPaused) {
+    audioPaused = false;
+    // started by a tap (the call bar's play button), so iOS allows it; while the audio is still being fetched
+    // (audioUrl empty) nothing is played yet: it starts by itself once it arrives
+    if (audio && audioUrl) audio.play().catch(() => stopSpeaking());
+  } else {
+    sysSpeech?.resume();
+  }
+}
+
+export function isSpeechPaused(): boolean {
+  return audioPaused || !!sysSpeech?.paused;
 }
 
 function base64Blob(data: string, type: string): Blob {
@@ -307,23 +353,17 @@ export async function speakText(text: string): Promise<void> {
       audioUrl = URL.createObjectURL(base64Blob(a.data, a.mimeType));
       el.src = audioUrl;
       await new Promise<void>((resolve) => {
+        audioDone = resolve;
         el.onended = el.onerror = () => resolve();
-        el.play().catch(() => resolve());
+        if (!audioPaused) el.play().catch(() => resolve());
       });
       if (id === speakId) stopSpeaking();
       return;
     }
-    const u = new SpeechSynthesisUtterance(say);
-    u.lang = getLang();
-    const name = v?.tts?.voice?.trim().toLowerCase();
-    if (name) {
-      const match = speechSynthesis.getVoices().find((x) => x.name.toLowerCase().includes(name));
-      if (match) u.voice = match;
-    }
-    await new Promise<void>((resolve) => {
-      u.onend = u.onerror = () => resolve();
-      speechSynthesis.speak(u);
-    });
+    const mine = systemSpeech(getLang(), v?.tts?.voice);
+    sysSpeech = mine;
+    await mine.speak(say);
+    if (sysSpeech === mine) sysSpeech = null;
   } catch (e) {
     if (id === speakId) toast(`${t("Read aloud")}: ${errMsg(e)}`, "err");
   }

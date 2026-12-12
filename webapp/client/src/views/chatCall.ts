@@ -7,11 +7,13 @@ import { CallBar } from "@shared/callBar";
 import { errMsg, toast } from "@shared/dom";
 import { t } from "@shared/i18n";
 import { sharedConfig } from "../sharedConfig";
-import { canSpeak, speakText, stopSpeaking } from "../voiceInput";
+import { canSpeak, pauseSpeaking, resumeSpeaking, speakText, stopSpeaking } from "../voiceInput";
 
 export interface ChatCallHost {
   /** Send what was said like a typed message; false = not sent */
   send(text: string): Promise<boolean>;
+  /** Add text to the input field as a draft (nothing is sent) */
+  draft(text: string): void;
   /** The element the bar is put in front of (the input area) */
   anchor(): HTMLElement;
   /** The phone button shows whether a call runs */
@@ -36,6 +38,12 @@ export class ChatCall {
       transcribe: (data, mime) => api.transcribe(data, mime),
       speak: (text) => (canSpeak() ? speakText(text) : Promise.resolve()),
       stopSpeaking,
+      pauseSpeaking,
+      resumeSpeaking,
+      draft: (text, hint) => {
+        this.host.draft(text);
+        toast(hint);
+      },
       onChange: () => this.ctrl === ctrl && this.bar?.update(),
       onError: (msg) => toast(`${t("Call mode")}: ${msg}`, "err"),
     });

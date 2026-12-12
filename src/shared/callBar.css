@@ -36,7 +36,7 @@
 .call-bar[data-phase="speaking"] .cb-dot {
   background: var(--accent);
 }
-.call-bar.muted .cb-dot {
+.call-bar.paused .cb-dot {
   background: var(--muted);
   animation: none;
 }
@@ -91,6 +91,31 @@
   background: var(--danger);
   border-color: var(--danger);
   color: #fff;
+}
+.call-bar .cb-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.call-bar .cb-lock.on {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}
+.call-bar .cb-ask {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+.call-bar .cb-ask[hidden] {
+  display: none;
+}
+.call-bar .cb-ask-text {
+  flex: 1 1 auto;
+  font-weight: 600;
 }
 .call-bar .cb-hang {
   background: var(--danger);

@@ -8,6 +8,7 @@ mod files;
 mod gitlog;
 mod hostexec;
 mod i18n;
+mod indicator;
 mod lock;
 mod models;
 mod opener;
@@ -351,20 +352,27 @@ fn screen_show(app: AppHandle) {
     screen::show(&app)
 }
 
-/// Mark in the menu bar that a session may see or operate the screen
+/// Mark in the menu bar what is going on: a running call ("call", 🎙) and a session that may see or operate the
+/// screen ("screen", 🖥 Pi); both can show at once
 #[tauri::command]
-fn screen_indicator(app: AppHandle, active: bool) {
+fn indicator_set(app: AppHandle, kind: String, active: bool) -> Result<(), String> {
     use i18n::tr;
+    let marks = indicator::update(&kind, active)?;
     if let Some(tray) = app.tray_by_id("pibar") {
         #[cfg(target_os = "macos")]
-        let _ = tray.set_title(if active { Some("🖥 Pi") } else { None });
-        let tip = if active {
-            tr("PiBar – Pi may see your screen", "PiBar – Pi darf deinen Bildschirm sehen")
-        } else {
-            "PiBar".into()
+        let _ = tray.set_title(marks.title());
+        let tip = match (marks.call, marks.screen) {
+            (false, false) => "PiBar".to_string(),
+            (true, false) => tr("PiBar – call running, microphone is on", "PiBar – Anruf läuft, Mikrofon ist an"),
+            (false, true) => tr("PiBar – Pi may see your screen", "PiBar – Pi darf deinen Bildschirm sehen"),
+            (true, true) => tr(
+                "PiBar – call running, Pi may see your screen",
+                "PiBar – Anruf läuft, Pi darf deinen Bildschirm sehen",
+            ),
         };
         let _ = tray.set_tooltip(Some(tip));
     }
+    Ok(())
 }
 
 /// Install the subsession extension on a host (Pi loads it on the next start of a session)
@@ -870,7 +878,7 @@ pub fn run() {
             screen_install,
             screen_act,
             screen_show,
-            screen_indicator,
+            indicator_set,
             bg_follow,
             bg_running,
             bg_stop,

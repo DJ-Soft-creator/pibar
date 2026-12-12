@@ -1,118 +1,21 @@
 // Call mode: a spoken conversation with the Pi session on screen. Listens on the microphone (automatically with
 // pause detection or push-to-talk), transcribes, sends the text as a message, reads the answer aloud and listens
-// again; speaking while the answer is read can interrupt it (barge-in, setting). The app supplies sending,
-// transcription and speech (CallHost), so the desktop window and the webapp share this module.
+// again; speaking while the answer is read can interrupt it (barge-in, setting). Pause/play holds what the phase is
+// doing (the table in callSegments.ts), push-to-talk can be locked, a long recording is cut into segments
+// (callRecording.ts) and a hang-up while recording keeps what was said as a draft. The app supplies sending,
+// transcription, speech and the draft (CallHost), so the desktop window and the webapp share this module.
 /// <reference types="vite/client" />
+import { CallRecording } from "./callRecording";
+import { draftOnHangUp, LatchWatch, latchTimes, pauseEffect, resumeEffect, type Transcript } from "./callSegments";
+import { CallMic, TICK_MS } from "./callMic";
+import { callCfg, type CallCfg, DEFAULT_CALL, levelDb, Vad, type VadEvent } from "./callVad";
+import { t } from "./i18n";
+import { playNotifySound } from "./notifySound";
 import { toWav } from "./wav";
-// a file of its own: the app's CSP allows scripts only from itself, not inlined as data: URL
-import levelWorkletUrl from "./callLevel.worklet.js?url&no-inline";
 
-/** Settings → Voice → "Call mode" (Rust: CallCfg in config.rs) */
-export interface CallCfg {
-  /** "auto": a pause ends what was said · "ptt": hold the button (or Space) to talk */
-  listen: "auto" | "ptt";
-  /** Speaking while an answer is read aloud stops it and is heard as the next message */
-  bargeIn: boolean;
-  /** Pause in ms that ends what was said (auto) */
-  silenceMs: number;
-}
-
-export const DEFAULT_CALL: CallCfg = { listen: "auto", bargeIn: false, silenceMs: 1200 };
-
-/** The stored settings with defaults for missing or broken fields */
-export function callCfg(c: Partial<CallCfg> | undefined): CallCfg {
-  const silence = Number(c?.silenceMs);
-  return {
-    listen: c?.listen === "ptt" ? "ptt" : "auto",
-    bargeIn: !!c?.bargeIn,
-    silenceMs: Number.isFinite(silence) && silence >= 300 ? Math.min(silence, 5000) : DEFAULT_CALL.silenceMs,
-  };
-}
-
-// ---------------------------------------------------------------- voice activity (pure)
-
-export type VadEvent = "start" | "end" | "discard" | null;
-
-/**
- * Detects speech in a stream of levels (dBFS, one per tick): the first 500 ms measure the room, then the noise floor
- * follows the quiet parts, speech is a
- * level clearly above it. "start" after 150 ms of speech, "end" after `silenceMs` of quiet, "discard" when the sound
- * was too short to be speech (a click, a cough).
- */
-export class Vad {
-  floor = -60;
-  speaking = false;
-  private above = 0;
-  private below = 0;
-  private voiced = 0;
-  /** The first ticks only measure the room */
-  private calibrate = 500;
-  private calSum = 0;
-  private calN = 0;
-  /** Extra margin in dB while an answer is read aloud (its echo must not count as speech) */
-  strict = false;
-
-  constructor(public silenceMs = DEFAULT_CALL.silenceMs) {}
-
-  reset(strict = false) {
-    this.speaking = false;
-    this.above = this.below = this.voiced = 0;
-    this.strict = strict;
-  }
-
-  threshold(): number {
-    return Math.max(this.floor + (this.strict ? 22 : 12), this.strict ? -38 : -48);
-  }
-
-  feed(db: number, dtMs: number): VadEvent {
-    if (this.calibrate > 0) {
-      this.calibrate -= dtMs;
-      this.calSum += db;
-      this.calN++;
-      this.floor = Math.max(-90, Math.min(this.calSum / this.calN, -20));
-      return null;
-    }
-    const loud = db > this.threshold();
-    if (!this.speaking) {
-      // the floor drops at once and rises slowly, so speech does not lift it
-      if (db < this.floor) this.floor = db;
-      else if (!loud) this.floor += (db - this.floor) * 0.02;
-      this.floor = Math.max(-90, Math.min(this.floor, -20));
-    }
-    if (loud) {
-      this.above += dtMs;
-      this.below = 0;
-      if (this.speaking) {
-        this.voiced += dtMs;
-        // a minute without a pause is a noise, not a sentence: end it anyway
-        if (this.voiced >= 60_000) {
-          this.reset(this.strict);
-          return "end";
-        }
-      } else if (this.above >= 150) {
-        this.speaking = true;
-        this.voiced = this.above;
-        return "start";
-      }
-      return null;
-    }
-    this.above = 0;
-    if (!this.speaking) return null;
-    this.below += dtMs;
-    if (this.below < this.silenceMs) return null;
-    const enough = this.voiced >= 350;
-    this.reset(this.strict);
-    return enough ? "end" : "discard";
-  }
-}
-
-/** Level of audio samples in dBFS */
-export function levelDb(samples: Float32Array): number {
-  let sum = 0;
-  for (const s of samples) sum += s * s;
-  const rms = Math.sqrt(sum / Math.max(1, samples.length));
-  return rms > 0 ? Math.max(-100, 20 * Math.log10(rms)) : -100;
-}
+// settings and voice activity detection live in callVad.ts (pure, tested in call.test.ts)
+export { callCfg, DEFAULT_CALL, levelDb, Vad };
+export type { CallCfg, VadEvent };
 
 // ---------------------------------------------------------------- the call
 
@@ -125,20 +28,22 @@ export interface CallHost {
   /** Read aloud; resolves when finished or stopped */
   speak(text: string): Promise<void>;
   stopSpeaking(): void;
+  /** Hold the reading aloud where it is / go on there */
+  pauseSpeaking(): void;
+  resumeSpeaking(): void;
+  /** Add text to the input field of the session as a draft (nothing is sent); `hint` tells the user where it went */
+  draft(text: string, hint: string): void;
   /** Phase, level or mode changed */
   onChange(): void;
   onError(msg: string): void;
 }
 
-const TICK_MS = 50;
 /** Listening without speech this long: start the recording again (keeps uploads small) */
 const IDLE_RESTART_MS = 15_000;
-
-function pickMime(): string {
-  for (const m of ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"])
-    if (typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported?.(m)) return m;
-  return "";
-}
+/** Speech without a pause is cut off after this long (a long recording is sent in segments, callRecording.ts) */
+const MAX_SPEECH_MS = 10 * 60_000;
+/** Volume of the "still there?" tone (soft, quieter than the "Pi is done" sound) */
+const ASK_VOLUME = 0.35;
 
 function toBase64(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -152,25 +57,28 @@ function toBase64(blob: Blob): Promise<string> {
 export class CallController {
   phase: CallPhase = "starting";
   mode: CallCfg["listen"];
-  muted = false;
+  /** Paused (⏸): the microphone is ignored, a recording stands still, an answer is not read until play */
+  paused = false;
+  /** Push-to-talk is locked (🔒): recording goes on without holding the button */
+  latched = false;
+  /** The "recording for 30 minutes – still there?" question is open */
+  asking = false;
   /** Microphone level 0…1 for the meter */
   level = 0;
   /** What was heard last (shown in the bar) */
   heard = "";
+  /** Minutes after which a locked recording asks "still there?" (for the question's text) */
+  readonly askedMin: number;
 
   private cfg: CallCfg;
   private vad: Vad;
-  private stream: MediaStream | null = null;
-  private ctx: AudioContext | null = null;
-  private analyser: AnalyserNode | null = null;
-  private buf: Float32Array<ArrayBuffer> = new Float32Array(1024);
-  private timer = 0;
-  private worklet: AudioWorkletNode | null = null;
-  private rec: MediaRecorder | null = null;
-  private chunks: Blob[] = [];
-  private recAt = 0;
+  private mic = new CallMic();
+  private rec: CallRecording;
+  private watch: LatchWatch;
   private speakToken = 0;
   private pttHeld = false;
+  /** Pi's answer that came while paused ("Answer ready ▶") */
+  private held: string | null = null;
 
   constructor(
     cfg: Partial<CallCfg> | undefined,
@@ -179,6 +87,28 @@ export class CallController {
     this.cfg = callCfg(cfg);
     this.mode = this.cfg.listen;
     this.vad = new Vad(this.cfg.silenceMs);
+    this.vad.maxVoicedMs = MAX_SPEECH_MS;
+    this.rec = new CallRecording(
+      () => this.mic.stream,
+      (blob) => this.transcribeBlob(blob),
+    );
+    const [askMs, answerMs] = latchTimes();
+    this.askedMin = Math.round(askMs / 60_000);
+    this.watch = new LatchWatch(
+      { ask: () => this.onLatchAsk(), timeout: () => this.onLatchTimeout(), end: () => this.unlatch() },
+      askMs,
+      answerMs,
+    );
+  }
+
+  /** Pi's answer is waiting for ▶ */
+  get answerHeld(): boolean {
+    return this.held !== null;
+  }
+
+  /** How long the recording has run, without pauses (ms) */
+  get recordedMs(): number {
+    return this.rec.clock.elapsed(Date.now());
   }
 
   get active(): boolean {
@@ -187,88 +117,97 @@ export class CallController {
 
   /** Open the microphone and listen; call it from a click (browsers need a user gesture for audio) */
   async start() {
-    if (!navigator.mediaDevices?.getUserMedia) throw new Error("getUserMedia");
-    const AC =
-      window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    this.ctx = new AC();
-    void this.ctx.resume();
-    try {
-      this.stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      });
-    } catch (e) {
-      void this.ctx.close();
-      this.ctx = null;
-      throw e;
-    }
-    if (this.phase === "ended") return this.release();
-    const source = this.ctx.createMediaStreamSource(this.stream);
-    if (!(await this.startWorklet(this.ctx, source))) {
-      // fallback: a timer reads the level (throttled while the window is in the background)
-      this.analyser = this.ctx.createAnalyser();
-      this.analyser.fftSize = 1024;
-      this.buf = new Float32Array(this.analyser.fftSize);
-      source.connect(this.analyser);
-      this.timer = window.setInterval(() => this.tick(), TICK_MS);
-    }
-    if ((this.phase as CallPhase) === "ended") return this.release();
-    this.listen();
+    const open = await this.mic.open(
+      (db) => this.onLevel(db, TICK_MS),
+      () => this.phase === "ended",
+    );
+    if (open) this.listen();
   }
 
-  /** Level from the audio thread (callLevel.worklet.js), so a window in the background keeps hearing */
-  private async startWorklet(ctx: AudioContext, source: MediaStreamAudioSourceNode): Promise<boolean> {
-    try {
-      if (!ctx.audioWorklet) return false;
-      await ctx.audioWorklet.addModule(levelWorkletUrl);
-      const node = new AudioWorkletNode(ctx, "pibar-call-level");
-      node.port.onmessage = (e: MessageEvent<number>) => this.onLevel(e.data, TICK_MS);
-      // a node is only run when its output leads to the speakers: through a muted gain
-      const mute = ctx.createGain();
-      mute.gain.value = 0;
-      source.connect(node);
-      node.connect(mute).connect(ctx.destination);
-      this.worklet = node;
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
+  /** Hang up. While recording (or understanding) what was said so far becomes a draft; Pi finishes its answer */
   hangUp() {
     if (this.phase === "ended") return;
+    // the last segment is cut before the microphone is released
+    const pending = draftOnHangUp(this.phase) && this.phase === "recording" ? this.rec.finish() : null;
     this.phase = "ended";
     this.speakToken++;
+    this.latched = false;
+    this.asking = false;
+    this.held = null;
+    this.watch.stop();
     this.host.stopSpeaking();
     this.release();
     this.host.onChange();
+    if (pending) void pending.then((r) => this.toDraft(r, t("Call ended – what you said is in the input field")));
   }
 
   setMode(mode: CallCfg["listen"]) {
-    if (mode === this.mode) return;
+    // a recording is not thrown away by a click (it may be long)
+    if (mode === this.mode || this.phase === "recording") return;
     this.mode = mode;
-    if (this.phase === "listening" || this.phase === "recording") {
-      this.dropRec();
+    if (this.phase === "listening") {
+      this.rec.drop();
       this.listen();
     } else this.host.onChange();
   }
 
-  toggleMute() {
-    this.muted = !this.muted;
-    if (this.muted && this.phase === "recording") {
-      this.dropRec();
-      this.listen();
-    } else this.host.onChange();
+  /** ⏸ / ▶ */
+  togglePause() {
+    if (this.paused) this.resume();
+    else this.pause();
   }
 
-  /** Push-to-talk pressed (also interrupts the answer that is read aloud) */
+  /** Hold what the phase is doing: ignore the microphone, stand still while recording, hold the answer or the speech */
+  pause() {
+    if (this.paused || this.phase === "starting" || this.phase === "ended") return;
+    const fx = pauseEffect(this.phase);
+    this.paused = true;
+    if (fx.ignoreMic) this.rec.drop();
+    if (fx.holdRecording) {
+      this.rec.pause();
+      this.watch.pause();
+    }
+    if (fx.pauseSpeech) {
+      this.host.pauseSpeaking();
+      this.rec.drop(); // the barge-in recording
+    }
+    // fx.holdAnswer: answered() keeps the answer while paused
+    this.host.onChange();
+  }
+
+  /** Go on where pause stopped */
+  resume() {
+    if (!this.paused) return;
+    this.paused = false;
+    const fx = resumeEffect(this.phase, this.held !== null);
+    if (fx.readHeldAnswer) {
+      const say = this.held ?? "";
+      this.held = null;
+      return this.read(say);
+    }
+    if (fx.listenAgain) {
+      this.vad.reset(false);
+      if (this.mode === "auto") this.rec.start();
+    }
+    if (fx.continueRecording) {
+      this.rec.resume();
+      this.watch.resume();
+    }
+    if (fx.resumeSpeech) {
+      this.host.resumeSpeaking();
+      this.startBargeIn();
+    }
+    this.host.onChange();
+  }
+
+  /** Push-to-talk pressed (also interrupts the answer that is read aloud; ends a locked recording and sends it) */
   pttDown() {
-    if (this.pttHeld || this.muted) return;
+    if (this.latched) return this.unlatch();
+    if (this.pttHeld || this.paused) return;
     if (this.phase === "speaking") this.interrupt();
     else if (this.phase !== "listening") return;
     this.pttHeld = true;
-    if (!this.rec) this.beginRec();
-    this.phase = "recording";
-    this.host.onChange();
+    this.enterRecording();
   }
 
   pttUp() {
@@ -277,18 +216,55 @@ export class CallController {
     if (this.phase === "recording") void this.finish();
   }
 
-  /** Pi's answer is complete (agent settled): read it aloud, then listen again */
+  /** 🔒: lock push-to-talk, the recording goes on without holding the button (also locks one that is held) */
+  latch() {
+    if (this.latched || this.mode !== "ptt" || this.paused) return;
+    if (this.phase === "speaking") this.interrupt();
+    else if (this.phase !== "listening" && this.phase !== "recording") return;
+    this.pttHeld = false;
+    this.latched = true;
+    if (this.phase !== "recording") this.enterRecording();
+    this.watch.start();
+    this.host.onChange();
+  }
+
+  /** 🔒 again or the talk button: the locked recording ends and is sent */
+  unlatch() {
+    if (!this.latched) return;
+    this.latched = false;
+    this.asking = false;
+    this.watch.stop();
+    if (this.phase === "recording") void this.finish();
+    else this.host.onChange();
+  }
+
+  /** The "still there?" question: true = go on (asks again in 30 minutes), false = end the recording and send it */
+  answerLatch(keepGoing: boolean) {
+    if (!this.asking) return;
+    this.asking = false;
+    this.watch.answer(keepGoing);
+    this.host.onChange();
+  }
+
+  /** Pi's answer is complete (agent settled): read it aloud, then listen again (held while paused) */
   answered(text: string) {
     if (this.phase === "ended" || this.phase === "recording" || this.phase === "transcribing") return;
     const say = text.trim();
     if (!say) return this.listen();
-    const token = ++this.speakToken;
-    this.dropRec();
-    this.phase = "speaking";
-    if (this.mode === "auto" && this.cfg.bargeIn && !this.muted) {
-      this.vad.reset(true);
-      this.beginRec();
+    if (this.paused) {
+      this.held = say;
+      return this.host.onChange();
     }
+    this.read(say);
+  }
+
+  // ------------------------------------------------------------ internals
+
+  private read(say: string) {
+    const token = ++this.speakToken;
+    this.rec.drop();
+    this.phase = "speaking";
+    this.startBargeIn();
     this.host.onChange();
     this.host
       .speak(say)
@@ -298,7 +274,13 @@ export class CallController {
       });
   }
 
-  // ------------------------------------------------------------ internals
+  /** While an answer is read, speech can interrupt it: the recording and a stricter detection run */
+  private startBargeIn() {
+    if (this.mode === "auto" && this.cfg.bargeIn && !this.paused) {
+      this.vad.reset(true);
+      this.rec.start();
+    }
+  }
 
   private interrupt() {
     this.speakToken++;
@@ -309,26 +291,24 @@ export class CallController {
     if (this.phase === "ended") return;
     this.phase = "listening";
     this.vad.reset(false);
-    this.dropRec();
-    if (this.mode === "auto" && !this.muted) this.beginRec();
+    this.rec.drop();
+    if (this.mode === "auto" && !this.paused) this.rec.start();
     this.host.onChange();
-  }
-
-  private tick() {
-    if (!this.analyser) return;
-    this.analyser.getFloatTimeDomainData(this.buf);
-    this.onLevel(levelDb(this.buf), TICK_MS);
   }
 
   private onLevel(db: number, dtMs: number) {
     if (this.phase === "ended") return;
-    const lvl = this.muted ? 0 : Math.max(0, Math.min(1, (db + 60) / 50));
+    const lvl = this.paused ? 0 : Math.max(0, Math.min(1, (db + 60) / 50));
     const moved = Math.abs(lvl - this.level) > 0.04;
     this.level = lvl;
-    if (this.mode === "auto" && !this.muted) {
-      const auto =
-        this.phase === "listening" || this.phase === "recording" || (this.phase === "speaking" && this.cfg.bargeIn);
-      if (auto) this.onVad(this.vad.feed(db, dtMs));
+    if (!this.paused) {
+      if (this.mode === "auto") {
+        const auto =
+          this.phase === "listening" || this.phase === "recording" || (this.phase === "speaking" && this.cfg.bargeIn);
+        if (auto) this.onVad(this.vad.feed(db, dtMs));
+      }
+      // long recordings are cut into segments at quiet moments (push-to-talk too: its detection keeps the default floor)
+      if (this.phase === "recording") this.rec.level(db > this.vad.threshold());
     }
     if (moved) this.host.onChange();
   }
@@ -336,71 +316,73 @@ export class CallController {
   private onVad(ev: VadEvent) {
     if (ev === "start") {
       if (this.phase === "speaking") this.interrupt();
-      if (!this.rec) this.beginRec();
-      this.phase = "recording";
-      this.host.onChange();
+      this.enterRecording();
     } else if (ev === "end" && this.phase === "recording") {
       void this.finish();
     } else if (ev === "discard" && this.phase === "recording") {
       this.listen();
-    } else if (
-      this.phase === "listening" &&
-      !this.vad.speaking &&
-      this.rec &&
-      Date.now() - this.recAt > IDLE_RESTART_MS
-    ) {
-      this.dropRec();
-      this.beginRec();
+    } else if (this.phase === "listening" && !this.vad.speaking && this.rec.open && this.rec.openMs > IDLE_RESTART_MS) {
+      this.rec.drop();
+      this.rec.start();
     }
   }
 
-  private beginRec() {
-    if (!this.stream || this.rec) return;
-    const mime = pickMime();
-    const rec = new MediaRecorder(this.stream, mime ? { mimeType: mime } : undefined);
-    this.chunks = [];
-    rec.ondataavailable = (e) => {
-      if (e.data.size) this.chunks.push(e.data);
-    };
-    rec.start(250);
-    this.rec = rec;
-    this.recAt = Date.now();
+  /** Speech or the talk button starts the recording of an utterance */
+  private enterRecording() {
+    this.rec.begin();
+    this.phase = "recording";
+    this.host.onChange();
   }
 
-  private dropRec() {
-    const rec = this.rec;
-    this.rec = null;
-    this.chunks = [];
-    if (!rec) return;
-    rec.ondataavailable = null;
-    rec.onstop = null;
-    if (rec.state !== "inactive") rec.stop();
+  private onLatchAsk() {
+    this.asking = true;
+    playNotifySound("soft", ASK_VOLUME);
+    this.host.onChange();
   }
 
-  private endRec(): Promise<Blob | null> {
-    const rec = this.rec;
-    this.rec = null;
-    if (!rec) return Promise.resolve(null);
-    return new Promise((resolve) => {
-      rec.onstop = () => {
-        const blob = new Blob(this.chunks, { type: rec.mimeType || "audio/mp4" });
-        this.chunks = [];
-        resolve(blob);
-      };
-      rec.stop();
-    });
+  /** Nobody answered "still there?": the recording stops and its text becomes a draft, nothing is sent */
+  private onLatchTimeout() {
+    this.asking = false;
+    this.latched = false;
+    if (this.phase === "recording") void this.finish(true);
+    else this.host.onChange();
   }
 
-  private async finish() {
+  private async transcribeBlob(blob: Blob): Promise<string> {
+    const wav = await toWav(blob);
+    return (await this.host.transcribe(await toBase64(wav), wav.type || blob.type)).trim();
+  }
+
+  /** What a recording with a failed segment leaves: the text up to it as a draft, the error shown */
+  private toDraft(r: Transcript | null, hint: string) {
+    if (!r) return;
+    if (r.failedAt !== null) this.host.onError(r.error instanceof Error ? r.error.message : String(r.error));
+    if (r.text)
+      this.host.draft(
+        r.text,
+        r.failedAt === null
+          ? hint
+          : t("A part of the recording could not be understood – the text up to there is in the input field"),
+      );
+  }
+
+  /** End of what was said: understand it (all segments) and send it – or only keep it as a draft */
+  private async finish(draftOnly = false) {
+    this.latched = false;
+    this.asking = false;
+    this.watch.stop();
     this.phase = "transcribing";
     this.host.onChange();
     try {
-      const blob = await this.endRec();
+      const r = await this.rec.finish();
+      if ((this.phase as CallPhase) === "ended")
+        return this.toDraft(r, t("Call ended – what you said is in the input field"));
       if (this.phase !== "transcribing") return;
-      if (!blob || blob.size < 800) return this.listen();
-      const wav = await toWav(blob);
-      const text = (await this.host.transcribe(await toBase64(wav), wav.type || blob.type)).trim();
-      if (this.phase !== "transcribing") return;
+      if (draftOnly || (r && r.failedAt !== null)) {
+        this.toDraft(r, t("Recording ended – the text is in the input field"));
+        return this.listen();
+      }
+      const text = r?.text ?? "";
       if (!text) return this.listen();
       this.heard = text;
       this.phase = "waiting";
@@ -413,16 +395,8 @@ export class CallController {
   }
 
   private release() {
-    clearInterval(this.timer);
-    if (this.worklet) this.worklet.port.onmessage = null;
-    this.worklet?.disconnect();
-    this.worklet = null;
-    this.dropRec();
-    this.stream?.getTracks().forEach((tr) => tr.stop());
-    this.stream = null;
-    this.analyser = null;
-    void this.ctx?.close().catch(() => {});
-    this.ctx = null;
+    this.mic.release();
+    this.rec.drop();
     this.level = 0;
   }
 }
