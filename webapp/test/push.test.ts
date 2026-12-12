@@ -141,6 +141,60 @@ test("answer finished in a new session (no file yet): matched by host and folder
   assert.equal(await s.push.settled(other.handle), 0);
 });
 
+test("notify per session and project: on pushes without a watch, off never, empty as before, a subproject inherits", async (t) => {
+  const f = fakeHost(t);
+  const pi = new PiManager(f.exec);
+  t.after(() => pi.closeAll());
+  const s = await setup(t, { pi });
+  s.push.subscribe(s.anna, SUB(1), "en");
+  const project = (id: string, extra: Record<string, unknown> = {}) =>
+    s.meta.setProject(id, { id, name: id, hostId: "fake", dir: "/w/proj", collapsed: false, ...extra });
+  const settle = async (path: string | null, cwd: string) => s.push.settled(pi.open(f.host, cwd, path ? { sessionPath: path } : {}).handle);
+  const a = f.writeSession("--w--", "a.jsonl", [{ type: "session", id: "a", cwd: "/w/proj" }]);
+  const b = f.writeSession("--w--", "b.jsonl", [{ type: "session", id: "b", cwd: "/w/proj" }]);
+
+  // empty: nobody watched it, so nothing is sent (the old rule)
+  assert.equal(await settle(a, "/w/proj"), 0);
+  // the session's own "on": pushed although it never was open on the phone
+  s.meta.setSession(sessionKey("fake", a), { name: "A", notify: "on" });
+  assert.equal(await settle(a, "/w/proj"), 1);
+  assert.equal(s.sent[0]?.msg.body, "A");
+  // ... but not while it is on the screen of a device
+  s.push.watch(s.anna, "dev-anna-1", "fake", a, "/w/proj", true);
+  assert.equal(await settle(a, "/w/proj"), 0);
+  s.push.hide(s.anna, "dev-anna-1");
+
+  // the session's own "off" wins over a watch and over the project's "on"
+  project("p1", { notify: "on" });
+  s.meta.setSession(sessionKey("fake", a), { name: "A", notify: "off" });
+  s.push.watch(s.anna, "dev-anna-1", "fake", a, "/w/proj", false);
+  assert.equal(await settle(a, "/w/proj"), 0);
+
+  // project "on": a session without a choice is pushed without a watch; a folder outside the project is not
+  assert.equal(await settle(b, "/w/proj"), 1);
+  assert.equal(await settle(null, "/w/proj/deeper"), 1);
+  assert.equal(await settle(null, "/w/other"), 0);
+  // project "off": even a watched session stays quiet
+  project("p1", { notify: "off" });
+  s.push.watch(s.anna, "dev-anna-1", "fake", b, "/w/proj", false);
+  assert.equal(await settle(b, "/w/proj"), 0);
+  // project without a choice: the old rule – watched sessions are pushed
+  project("p1");
+  assert.equal(await settle(b, "/w/proj"), 1);
+
+  // a subproject inherits "on" from its parent, keeps its own "off" when it owns the setting
+  project("p1", { notify: "on" });
+  project("p2", { parentId: "p1", own: [] });
+  const c = f.writeSession("--w--", "c.jsonl", [{ type: "session", id: "c", cwd: "/w/proj" }]);
+  s.meta.setSession(sessionKey("fake", c), { subproject: "p2" });
+  assert.equal(await settle(c, "/w/proj"), 1);
+  project("p2", { parentId: "p1", own: ["notify"], notify: "off" });
+  assert.equal(await settle(c, "/w/proj"), 0);
+  // an own subproject without the setting but with `own` listing it and no value: nothing says anything -> old rule
+  project("p2", { parentId: "p1", own: ["notify"] });
+  assert.equal(await settle(c, "/w/proj"), 0);
+});
+
 test("reminders: due ones pushed once, a new time again, overdue ones at the first start silently", async (t) => {
   let now = 1_000_000_000_000;
   const s = await setup(t, { now: () => now });

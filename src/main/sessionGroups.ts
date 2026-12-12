@@ -464,6 +464,14 @@ export function sessionMenu(anchor: HTMLElement, s: SessionRef, at?: { x: number
       },
     })),
     { separator: true },
+    // notification when Pi is done: own choice for this session; "Default" = its project's, then the settings
+    { heading: t("Notify") },
+    ...([undefined, "on", "off"] as const).map((v): MenuEntry => ({
+      label: v === undefined ? t("Default") : v === "on" ? t("On") : t("Off"),
+      selected: m.notify === v,
+      onSelect: () => setMeta(key, { notify: v }),
+    })),
+    { separator: true },
     { heading: t("Colour") },
     {
       colors: true,

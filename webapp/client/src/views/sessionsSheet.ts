@@ -93,6 +93,21 @@ export function colorPicker(keys: string[]) {
   colorSheet(t("Colour"), colors.size === 1 ? ([...colors][0] ?? "") : "-", (color) => setMetaMany(keys, { color }), labelsOfKeys(keys));
 }
 
+const notifyLabel = (v: "on" | "off" | undefined) => (v === "on" ? t("On") : v === "off" ? t("Off") : t("Default"));
+
+/** "Notify": the session's own choice for the notification when Pi is done; Default = its project's, then as before */
+function notifyPicker(r: ListRow) {
+  const cur = metaOf(r.key).notify;
+  actionSheet(
+    t("Notify"),
+    ([undefined, "on", "off"] as const).map((v) => ({
+      label: notifyLabel(v),
+      selected: cur === v,
+      onSelect: () => setMeta(r.key, { notify: v }),
+    })),
+  );
+}
+
 function projectPicker(r: ListRow) {
   const cur = metaOf(r.key).project ?? "";
   const own = effectiveProjectOf(r)?.id;
@@ -212,6 +227,11 @@ export function sessionSheet(r: ListRow) {
       label: t("Move to project"),
       desc: project ? pathName(projects(), project) : t("No project"),
       onSelect: () => projectPicker(r),
+    },
+    {
+      label: t("Notify when Pi is done"),
+      desc: notifyLabel(m.notify),
+      onSelect: () => notifyPicker(r),
     },
     {
       label: m.remindAt ? t("Change reminder") : t("Remind me later"),

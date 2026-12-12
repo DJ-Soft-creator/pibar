@@ -7,7 +7,9 @@ import { api, type DirListing, type Project, type SessionGroup } from "@shared/a
 import { errMsg, h, openModal } from "@shared/dom";
 import { shortModel, thinkingLabel } from "@shared/format";
 import { t } from "@shared/i18n";
+import { notifyFor } from "@shared/barTarget";
 import { presetForNewSession } from "@shared/presets";
+import { projectAt } from "@shared/projects";
 import { newSessionName, timestampName, type SessionNaming } from "@shared/sessionNames";
 import { openChat, state, type ChatTarget } from "../state";
 import { button } from "../ui";
@@ -15,7 +17,7 @@ import "./chat.css";
 import { mainOf, resolveProject } from "@shared/subprojects";
 import { setStartOptions } from "./chatSession";
 import { COLOR_NAMES, COLORS } from "@shared/sessionColors";
-import { startMetaPatch } from "@shared/sessionStartMeta";
+import { notifyChoice, startMetaPatch } from "@shared/sessionStartMeta";
 import { invoke } from "../bridge";
 import { chatSettings, loadMeta, saveChatSettings, sharedConfig } from "./chatStore";
 
@@ -213,12 +215,24 @@ export function startNewSession(o: NewSessionOptions) {
         ),
       );
     renderColors();
+    // "notify when Pi is done": pre-ticked from the project (a subproject inherits), else on – a session started here is
+    // watched by the phone anyway. Only a deviation from the pre-ticked value is saved on the session.
+    const suggestedNotify = () =>
+      notifyFor(undefined, chosen ?? projectAt(meta.projects, o.hostId, folder.value.trim() || "~"), meta.projects, "on") === "on";
+    const notifyBox = h("input", { type: "checkbox", "aria-label": t("Notify me when Pi is done") });
+    notifyBox.checked = suggestedNotify();
+    let notifyTouched = false;
+    notifyBox.addEventListener("change", () => (notifyTouched = true));
+    folder.addEventListener("change", () => {
+      if (!notifyTouched) notifyBox.checked = suggestedNotify();
+    });
     const start = () => {
       const cwd = folder.value.trim() || "~";
+      const notify = notifyChoice(notifyBox.checked, suggestedNotify());
       close();
       const title = newSessionName(naming, name.value);
       const target: ChatTarget = { hostId: o.hostId, hostName: o.hostName, path: null, cwd, title };
-      const extra = startMetaPatch(groupSel.value, color) ?? {};
+      const extra = startMetaPatch(groupSel.value, color, notify) ?? {};
       setStartOptions(target, {
         preset: preset || undefined,
         meta: subproject ? { name: title, subproject, ...extra } : { name: title, ...extra },
@@ -257,6 +271,7 @@ export function startNewSession(o: NewSessionOptions) {
         h("div", { class: "field" }, h("span", { class: "field-label" }, t("Name")), namingSwitch, name),
         meta.groups.length ? h("label", { class: "field" }, h("span", { class: "field-label" }, t("Group")), groupSel) : null,
         h("div", { class: "field" }, h("span", { class: "field-label" }, t("Colour")), colorBox),
+        h("label", { class: "check" }, notifyBox, ` ${t("Notify me when Pi is done")}`),
       ),
       [button(t("Cancel"), () => close()), button(t("Start"), start, "primary")],
     );

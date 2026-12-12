@@ -1,5 +1,5 @@
 // Project dialog and project sheet of the webapp's session list (like src/main/projectDialog.ts): name, host and
-// folder (main projects; folder picker over list_dirs), colour, preset, view, context mode, Pi's system prompt, the
+// folder (main projects; folder picker over list_dirs), colour, preset, view, context mode, the notification, Pi's system prompt, the
 // project specification and the colour names; a subproject (@shared/subprojects) gets "Inherit" switches and lives in its main project's folder. The sheet
 // offers a new session or subproject, editing and deleting.
 import { type Project } from "@shared/api";
@@ -24,7 +24,7 @@ import { isChatMode, VIEWS } from "@shared/chatViews";
 import { isContextMode } from "@shared/contextMode";
 
 /** The settings this dialog edits (all of them, like the desktop's dialog) */
-const EDITED: ProjectSetting[] = ["preset", "view", "contextMode", "systemPrompt", "spec", "colors"];
+const EDITED: ProjectSetting[] = ["preset", "view", "contextMode", "systemPrompt", "spec", "colors", "notify"];
 
 /** A select with "Default of the settings" first */
 function choice(options: [string, string][], value: string | undefined): HTMLSelectElement {
@@ -128,6 +128,15 @@ export function projectDialog(existing?: Project, hostId?: string, dir?: string,
   const showCustom = () => (customField.style.display = sel.value === "custom" ? "" : "none");
   showCustom();
   sel.addEventListener("change", showCustom);
+  // notification when Pi is done in the sessions of the project: default, on or off (inherited by subprojects)
+  const notifyNow = from("notify")?.notify;
+  const notifySel = h(
+    "select",
+    {},
+    h("option", { value: "", selected: !notifyNow }, t("Default")),
+    h("option", { value: "on", selected: notifyNow === "on" }, t("On")),
+    h("option", { value: "off", selected: notifyNow === "off" }, t("Off")),
+  );
   // colour names: the project's own over those of the settings
   const startLabels = cleanColorLabels(from("colors")?.colorLabels);
   const colorInputs = COLORS.map((c) =>
@@ -172,6 +181,10 @@ export function projectDialog(existing?: Project, hostId?: string, dir?: string,
         showCustom();
       }
     },
+    notify: (off) => {
+      notifySel.disabled = off;
+      if (off) notifySel.value = inherited?.notify ?? "";
+    },
     colors: (off) => {
       const labels = cleanColorLabels(inherited?.colorLabels);
       colorInputs.forEach((input, i) => {
@@ -213,6 +226,7 @@ export function projectDialog(existing?: Project, hostId?: string, dir?: string,
       dir: folder,
       systemPrompt,
       customPrompt,
+      notify: owns("notify") && (notifySel.value === "on" || notifySel.value === "off") ? notifySel.value : undefined,
       spec: spec.value.trim(),
       colorLabels: Object.keys(labels).length ? labels : undefined,
       color: selColor.value || undefined,
@@ -261,6 +275,8 @@ export function projectDialog(existing?: Project, hostId?: string, dir?: string,
       inheritSwitch("view"),
       field(t("Context mode"), selMode),
       inheritSwitch("contextMode"),
+      field(t("Notification for sessions"), notifySel),
+      inheritSwitch("notify"),
       field(t("Pi system prompt"), sel),
       customField,
       inheritSwitch("systemPrompt"),

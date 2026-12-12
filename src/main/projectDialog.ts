@@ -1,5 +1,5 @@
 // Dialog to create or edit a project or subproject (AppConfig.projects): name, host and folder (main projects only),
-// preset, view, context mode, Pi's system prompt (default, own, none), the project specification and the colour
+// preset, view, context mode, notification, Pi's system prompt (default, own, none), the project specification and the colour
 // names. A subproject inherits each setting from its parent unless "Inherit" is cleared (src/shared/subprojects.ts).
 // The project list itself is drawn in projects.ts.
 import { type Project } from "../shared/api";
@@ -100,6 +100,15 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
     h("option", { value: "", selected: !existing?.color }, t("No colour")),
     ...COLORS.map((c) => h("option", { value: c, selected: c === existing?.color }, t(COLOR_NAMES[c] ?? "No colour"))),
   ) as HTMLSelectElement;
+  // notification when Pi is done in the sessions here: default (session meta, settings), on or off
+  const notifyNow = from("notify")?.notify;
+  const selNotify = choice(
+    [
+      ["on", t("On")],
+      ["off", t("Off")],
+    ],
+    notifyNow === "on" || notifyNow === "off" ? notifyNow : "",
+  );
   // Pi's own system prompt: kept (the specification is appended), replaced by the project's own one, or none
   const promptFrom = from("systemPrompt");
   const current: string =
@@ -178,8 +187,10 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
       colors.setDisabled(off);
       if (off) colors.set(cleanColorLabels(inherited?.colorLabels));
     },
-    // no field in the dialog yet (notification per project, package P3)
-    notify: () => {},
+    notify: (off) => {
+      selNotify.disabled = off;
+      if (off) selNotify.value = inherited?.notify ?? "";
+    },
   };
   const inheritRow = (s: ProjectSetting) => {
     if (!sub) return null;
@@ -226,6 +237,7 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
       systemPrompt: system,
       // the own prompt is kept while another option is chosen, so switching back does not lose it
       customPrompt: custom,
+      notify: owns("notify") && (selNotify.value === "on" || selNotify.value === "off") ? selNotify.value : undefined,
       spec: inSpec.value.trim(),
       colorLabels: Object.keys(labels).length ? labels : undefined,
       color: selColor.value || undefined,
@@ -297,6 +309,8 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
       inheritRow("view"),
       row(t("Context mode"), selMode),
       inheritRow("contextMode"),
+      row(t("Notification for sessions"), selNotify),
+      inheritRow("notify"),
       row(t("Pi system prompt"), selSystem),
       customRow,
       inheritRow("systemPrompt"),

@@ -2,12 +2,14 @@
 // the hosts, a badge on the app icon and (in the background) a system notification.
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
+import { notifyFor } from "../shared/barTarget";
 import { h } from "../shared/dom";
 import { cleanTitle } from "../shared/format";
 import { t } from "../shared/i18n";
 import { playNotifySound, soundMode, soundVolume } from "../shared/notifySound";
 import type { SessionTab } from "./sessionTab";
 import { state } from "./state";
+import { projectForSession } from "./subprojects";
 
 /** Working, finished-but-unseen and failed sessions of one block of the list */
 export interface Activity {
@@ -74,9 +76,18 @@ export function markSettled(tab: SessionTab) {
     tab.unseen = true;
     if (!document.hasFocus()) {
       const ui = state.config.ui;
-      if (ui.notifyDone !== false) void notifyDone(tab);
+      // the session's own choice, then its project's (a subproject inherits): "on" notifies even when the settings
+      // have it off, "off" silences notification and sound; empty = as before (the settings)
+      const own = notifyFor(
+        state.config.sessionMeta?.[tab.key],
+        projectForSession(tab.hostId, tab.cwd, tab.key),
+        state.config.projects ?? [],
+        null,
+      );
+      if (own === "on" || (own === null && ui.notifyDone !== false)) void notifyDone(tab);
       // the sound has its own switch: notification, sound, both or neither
-      playNotifySound(soundMode(ui.notifySound), soundVolume(ui.notifySoundVolume), ui.notifySoundFile);
+      if (own !== "off")
+        playNotifySound(soundMode(ui.notifySound), soundVolume(ui.notifySoundVolume), ui.notifySoundFile);
     }
   }
   updateBadge();

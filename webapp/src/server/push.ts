@@ -7,6 +7,8 @@
 //   reminders already notified ("<user id>|<session key>" → remindAt), so a restart does not notify twice.
 // - Which sessions a user "had open" is told by the client (push_watch): the open chat, refreshed while the page is
 //   visible. While a device shows that very chat, no push is sent for it (the user sees the answer anyway).
+// - A session or its project can choose: notify "on" pushes even for a session never opened on the phone, "off" never
+//   pushes (notifyPolicy.ts).
 // - Endpoints must be https on a known push service – the server POSTs to them, so no user can point it elsewhere.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -14,7 +16,8 @@ import { basename, join } from "node:path";
 import webpush from "web-push";
 import { canUseHost } from "./helpers.js";
 import type { PiManager } from "./host/pi.js";
-import { keyHost, sessionKey, type UserMetaStores } from "./meta.js";
+import { keyHost, sessionKey, type ProjectValue, type UserMetaStores } from "./meta.js";
+import { notifyOf } from "./notifyPolicy.js";
 import type { Store, UserRecord } from "./store.js";
 import { isRecord } from "./validation.js";
 
@@ -286,16 +289,22 @@ export class PushService {
     const now = this.now();
     let sent = 0;
     for (const user of this.liveUsers(info.hostId)) {
-      const metaValue = info.sessionPath
-        ? this.opts.metas?.of(user.id).state.sessions[sessionKey(info.hostId, info.sessionPath)]?.value
-        : null;
+      const state = this.opts.metas?.of(user.id).state;
+      const metaValue = info.sessionPath ? state?.sessions[sessionKey(info.hostId, info.sessionPath)]?.value : null;
+      // the session's own notification choice, then its project's (a subproject inherits): "off" never pushes, "on"
+      // pushes without a watch; empty = the rule below
+      const projects = Object.values(state?.projects ?? {})
+        .map((e) => e.value)
+        .filter((p): p is ProjectValue => p !== null);
+      const notify = notifyOf(projects, info.hostId, info.cwd, metaValue);
+      if (notify === "off") continue;
       const title = sessionTitle(metaValue, info.cwd);
       const w = this.watches.get(user.id);
       const watched = keys.some((k) => {
         const at = w?.get(k);
         return at !== undefined && now - at <= WATCH_MS;
       });
-      if (!watched || this.onScreen(user.id, keys)) continue;
+      if ((!watched && notify !== "on") || this.onScreen(user.id, keys)) continue;
       sent += await this.notifyUser(user.id, (lang) => ({
         title: tr("done", lang),
         body: title || tr("session", lang),

@@ -716,6 +716,11 @@ const de = {
   "{n} unread": "{n} ungelesen",
   "Notify me when Pi is done (while PiBar is in the background)":
     "Benachrichtigen, wenn Pi fertig ist (wenn PiBar im Hintergrund ist)",
+  "Notify me when Pi is done": "Benachrichtigen, wenn Pi fertig ist",
+  "Notify when Pi is done": "Benachrichtigen, wenn Pi fertig ist",
+  "Notification for sessions": "Benachrichtigung für Sessions",
+  Notify: "Benachrichtigen",
+  On: "An",
   Yesterday: "Gestern",
   Chat: "Chat",
   "Input tokens": "Eingabe-Token",

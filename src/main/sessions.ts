@@ -48,7 +48,8 @@ import { openMenu, type MenuEntry } from "./menu";
 import { presetOptions, presetPicker } from "../shared/presetPicker";
 import { configExchangeItems } from "./configExchangeMenu";
 import { COLORS, colorTitle, mergedColorLabels } from "../shared/sessionColors";
-import { startMetaPatch } from "../shared/sessionStartMeta";
+import { notifyFor } from "../shared/barTarget";
+import { notifyChoice, startMetaPatch } from "../shared/sessionStartMeta";
 import { isPendingKey, migratedMeta, placeholdersOf } from "../shared/pendingSessions";
 import { getLang, t, type Msg } from "../shared/i18n";
 import { fillInput, renderToolbar, showEmpty, showTab } from "./chatView";
@@ -1646,8 +1647,26 @@ export function newSessionDialog(
     );
   };
   renderColorPick();
+  // "notify when Pi is done": pre-ticked from the project (subproject inherits), else the settings; follows host and
+  // folder until clicked. Only a deviation from the pre-ticked value is saved on the session.
+  const suggestedNotify = () =>
+    notifyFor(
+      undefined,
+      project ?? projectOf(selHost.value, inDir.value.trim() || "~"),
+      projects(),
+      state.config.ui.notifyDone !== false ? "on" : "off",
+    ) === "on";
+  const notifyBox = h("input", { type: "checkbox", style: "width:auto" }) as HTMLInputElement;
+  notifyBox.checked = suggestedNotify();
+  let notifyTouched = false;
+  notifyBox.addEventListener("change", () => (notifyTouched = true));
+  const followNotify = () => {
+    if (!notifyTouched) notifyBox.checked = suggestedNotify();
+  };
+  selHost.addEventListener("change", followNotify);
+  inDir.addEventListener("change", followNotify);
   const applyGroupAndColor = (tab: SessionTab) => {
-    const patch = startMetaPatch(groupSel.value, colorPick);
+    const patch = startMetaPatch(groupSel.value, colorPick, notifyChoice(notifyBox.checked, suggestedNotify()));
     if (patch) setMeta(tab.key, patch);
   };
   let started = false;
@@ -1723,6 +1742,12 @@ export function newSessionDialog(
       h("div", { class: "row" }, h("label", {}, t("Host")), selHost),
       h("div", { class: "row" }, h("label", {}, t("Group")), groupSel),
       h("div", { class: "row" }, h("label", {}, t("Colour")), colorRow),
+      h(
+        "div",
+        { class: "row" },
+        h("label", {}, ""),
+        h("label", { class: "check" }, notifyBox, ` ${t("Notify me when Pi is done")}`),
+      ),
       h(
         "div",
         { class: "row" },
