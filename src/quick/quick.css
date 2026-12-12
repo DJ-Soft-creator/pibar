@@ -362,6 +362,85 @@ textarea {
   outline: none;
 }
 
+/* collected notes: one quiet line per target (src/quick/collect.ts) */
+.qcollect {
+  margin: 4px 0 0 40px;
+  font-size: calc(12px * var(--fs));
+  color: var(--q-muted);
+}
+.qc-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.qc-status {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.qc-status.err {
+  color: #d9443a;
+}
+.qc-btn {
+  flex: none;
+  border: 1px solid var(--q-border);
+  background: transparent;
+  color: inherit;
+  border-radius: 6px;
+  padding: 1px 8px;
+  cursor: pointer;
+  font: inherit;
+}
+.qc-btn:hover:not(:disabled),
+.qc-btn:focus {
+  border-color: var(--q-accent);
+  color: var(--q-accent);
+  outline: none;
+}
+.qc-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.qc-list {
+  list-style: none;
+  margin: 3px 0 0;
+  padding: 0;
+  max-height: 110px;
+  overflow-y: auto;
+}
+.qc-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 1px 0;
+}
+.qc-time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.qc-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--q-text);
+}
+.qc-x {
+  flex: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  padding: 0 4px;
+}
+.qc-x:hover {
+  color: #d9443a;
+}
+
 /* call in the bar: the bar of the running call (src/shared/callBar.ts, which uses the colour names of the main window) */
 .qcall {
   --text: var(--q-text);

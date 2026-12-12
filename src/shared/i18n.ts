@@ -253,6 +253,20 @@ const de = {
   "Offer an alternative target (switch ⇄ in the bar)": "Alternatives Ziel anbieten (Umschalter ⇄ in der Bar)",
   "Collect notes before sending": "Notizen sammeln, bevor sie gesendet werden",
   "Minutes of quiet": "Minuten Ruhe",
+  "Collected notes": "Gesammelte Notizen",
+  "{n} collected": "{n} gesammelt",
+  "sends in {time}": "sendet in {time}",
+  "Sending …": "Sende …",
+  "Sending failed – trying again in {time}": "Senden fehlgeschlagen – neuer Versuch in {time}",
+  "Send now": "Jetzt senden",
+  "Send now (⌘Enter)": "Jetzt senden (⌘Enter)",
+  "Show the collected notes": "Gesammelte Notizen anzeigen",
+  "Remove this note": "Diese Notiz entfernen",
+  "Enter collect · ⌘Enter send now · ⇧Enter new line · Esc close · ⌘⇧2 screenshot":
+    "Enter sammeln · ⌘Enter sofort senden · ⇧Enter Zeile · Esc schließen · ⌘⇧2 Screenshot",
+  "Could not send the collected notes: {error}. They stay and PiBar tries again.":
+    "Die gesammelten Notizen konnten nicht gesendet werden: {error}. Sie bleiben erhalten, PiBar versucht es erneut.",
+  "Could not keep the note.": "Die Notiz konnte nicht gespeichert werden.",
   "Notes wait in the bar and go out as one message after this many minutes without a new note.":
     "Notizen warten in der Bar und gehen nach so vielen Minuten ohne neue Notiz als eine Nachricht raus.",
   "Show the main window after sending": "Hauptfenster nach dem Senden zeigen",

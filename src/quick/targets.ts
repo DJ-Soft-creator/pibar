@@ -21,6 +21,7 @@ import {
   type SendBlock,
   type Slot,
 } from "../shared/barView";
+import { collectTarget } from "../shared/collectRules";
 import { inNight, nightKey, type NightAnswer } from "../shared/daily";
 import { cleanTitle, shortPath } from "../shared/format";
 import { t } from "../shared/i18n";
@@ -346,6 +347,21 @@ export async function prepareSend(): Promise<{ target: QuickTarget; choice: Choi
 export function noteSend(choice: Choice) {
   if (setsLast(choice)) store(LAST_TARGET, target.value);
   awaitingSent = choice.kind === "new" || choice.kind === "tab";
+}
+
+/**
+ * The target a note is stored for (the message is not sent now): "Current session" is pinned to the session open now,
+ * since that is another one by the time the note goes out. null = it cannot be pinned (a session without a file yet).
+ */
+export function pinnedTarget(q: QuickTarget): QuickTarget | null {
+  const a = activeSession;
+  const cwd = (a && sessions.get(a.hostId)?.find((s) => s.path === a.path)?.cwd) || "~";
+  return collectTarget(q, a, cwd);
+}
+
+/** A note was stored from this entry: it counts as the last one like a send does (the dropdown entries only) */
+export function noteCollected(choice: Choice) {
+  if (setsLast(choice)) store(LAST_TARGET, target.value);
 }
 
 // ---------- Wiring ----------

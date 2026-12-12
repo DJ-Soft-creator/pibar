@@ -671,6 +671,8 @@ export interface QuickSubmit {
   /** Attached text files (go into the message as tagged blocks, format.ts withFiles) */
   files: { name: string; text: string }[];
   ocr: string | null;
+  /** Collecting is on: the notes collected for this target go out with this message (src/main/collector.ts) */
+  withCollected?: boolean;
 }
 
 /** Status of the double-tap listener (src-tauri/src/doubletap.rs) */

@@ -6,7 +6,9 @@ import {
   composeCollected,
   dueGroups,
   groupEntries,
+  groupFields,
   newEntryId,
+  parseEntries,
   removeEntry,
   targetKey,
   type CollectEntry,
@@ -127,5 +129,47 @@ describe("composeCollected", () => {
     const l = [entry("a", 2, "x", alt), entry("b", 1, "y", alt)];
     composeCollected(l, "H");
     expect(l.map((e) => e.id)).toEqual(["a", "b"]);
+  });
+});
+
+describe("model choice of a note", () => {
+  it("addEntry keeps it and groupFields takes the newest one", () => {
+    const first = addEntry([], "a", alt, 1000, "a", { model: null, thinking: null, preset: "p1" });
+    const both = addEntry(first, "b", alt, 2000, "b", { model: null, thinking: "high", preset: null });
+    const plain = addEntry(both, "c", alt, 3000, "c");
+    expect(plain[2]).not.toHaveProperty("send");
+    expect(groupFields(plain)).toEqual({ model: null, thinking: "high", preset: null });
+    expect(groupFields(first)).toEqual({ model: null, thinking: null, preset: "p1" });
+  });
+
+  it("is empty when no note has one", () => {
+    expect(groupFields(addEntry([], "a", alt, 1, "a"))).toEqual({ model: null, thinking: null, preset: null });
+  });
+});
+
+describe("parseEntries (what survives a restart)", () => {
+  it("gives back what was stored", () => {
+    const l = addEntry(addEntry([], "a", day("2026-12-11"), 1000, "a"), "b", alt, 2000, "b");
+    expect(parseEntries(JSON.stringify(l))).toEqual(l);
+  });
+
+  it("a missing or broken store gives no notes", () => {
+    expect(parseEntries(null)).toEqual([]);
+    expect(parseEntries(undefined)).toEqual([]);
+    expect(parseEntries("{not json")).toEqual([]);
+    expect(parseEntries('{"a":1}')).toEqual([]);
+  });
+
+  it("drops what is no note and keeps the rest", () => {
+    const good = entry("a", 1, "x", alt);
+    const raw = JSON.stringify([
+      good,
+      null,
+      3,
+      { id: "b" },
+      { ...good, id: "c", text: "  " },
+      { ...good, id: "d", target: 5 },
+    ]);
+    expect(parseEntries(raw)).toEqual([good]);
   });
 });

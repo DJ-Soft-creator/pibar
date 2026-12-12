@@ -1,8 +1,11 @@
 // The collecting store of the bar: notes typed or dictated into the bar wait here and go out as one message
 // `minutes` after the last note of their target. Pure logic (entries, groups per target, the due ones, the message
 // text), tested in collector.test.ts; the timer, localStorage and sending live in src/main/collector.ts.
-import type { QuickTarget } from "./api";
+import type { QuickSubmit, QuickTarget } from "./api";
 import { clampMinutes } from "./barTarget";
+
+/** What the bar chose for a new session of the target (preset, model, thinking level); an existing session keeps its own */
+export type SendFields = Pick<QuickSubmit, "model" | "thinking" | "preset">;
 
 /** One collected note: when it was added (ms), its text and the target it was meant for (a day target has the journal date) */
 export interface CollectEntry {
@@ -10,6 +13,8 @@ export interface CollectEntry {
   at: number;
   text: string;
   target: QuickTarget;
+  /** The bar's model choice when the note was made; the newest one of a group goes with its message */
+  send?: SendFields;
 }
 
 /** The entries of one target; due `dueAt` (ms) = last entry + minutes */
@@ -41,9 +46,40 @@ export function addEntry(
   target: QuickTarget,
   now = Date.now(),
   id = newEntryId(now),
+  send?: SendFields,
 ): CollectEntry[] {
   const t = text.trim();
-  return t ? [...entries, { id, at: now, text: t, target }] : entries;
+  return t ? [...entries, { id, at: now, text: t, target, ...(send ? { send } : {}) }] : entries;
+}
+
+/** The stored entries from their JSON text; anything that is not a well-formed note is dropped (a broken store gives none) */
+export function parseEntries(raw: string | null | undefined): CollectEntry[] {
+  let list: unknown;
+  try {
+    list = JSON.parse(raw ?? "[]");
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(list)) return [];
+  return list.filter(
+    (e): e is CollectEntry =>
+      typeof e === "object" &&
+      e !== null &&
+      typeof e.id === "string" &&
+      typeof e.at === "number" &&
+      Number.isFinite(e.at) &&
+      typeof e.text === "string" &&
+      !!e.text.trim() &&
+      typeof e.target === "object" &&
+      e.target !== null &&
+      typeof e.target.kind === "string",
+  );
+}
+
+/** The model choice that goes with the message of a group: the one of its newest note that has one */
+export function groupFields(entries: CollectEntry[]): SendFields {
+  const withFields = [...entries].sort((a, b) => b.at - a.at).find((e) => e.send);
+  return withFields?.send ?? { model: null, thinking: null, preset: null };
 }
 
 /** Remove a note by its id. Returns a new list. */

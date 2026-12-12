@@ -10,7 +10,8 @@ import { setLang, t, translateDom } from "../shared/i18n";
 import { applyTheme } from "../shared/theme";
 import { normalizeScale } from "../shared/textScale";
 import { isRecording, showVoiceButtons, wireVoice } from "../shared/voice";
-import { takeShot, wireAttach } from "./attach";
+import { hasAttachments, takeShot, wireAttach } from "./attach";
+import { askCollected, collecting, showCollectHints, wireCollect } from "./collect";
 import { callActive, cancelCallPrompt, hangUpCall, onCallShortcut, showCallButton, wireCall } from "./call";
 import { forgetModelErrors, loadModels, renderPresets } from "./models";
 import { $, bar, improveBtn, input, micBtn, sendBtn } from "./state";
@@ -34,6 +35,8 @@ async function refresh() {
   document.documentElement.style.setProperty("--fs", String(normalizeScale(config.ui.fontScale)));
   showVoiceButtons({ mic: micBtn, improveBtn }, config.voice);
   showCallButton(config.voice);
+  showCollectHints();
+  askCollected();
   renderTargets();
   // Load sessions in the background (SSH may take a while)
   for (const h of config.hosts) loadSessions(h.id).catch(() => {});
@@ -46,7 +49,7 @@ input.addEventListener("input", fit);
 input.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
     e.preventDefault();
-    submit();
+    submit(e.metaKey || e.ctrlKey ? "now" : "enter");
   }
 });
 document.addEventListener("keydown", (e) => {
@@ -58,7 +61,7 @@ document.addEventListener("keydown", (e) => {
     takeShot(false);
   }
 });
-sendBtn.addEventListener("click", submit);
+sendBtn.addEventListener("click", () => submit("now"));
 
 wireVoice({
   input,
@@ -67,10 +70,13 @@ wireVoice({
   config: async () => (await api.getConfig()).voice,
   onError: showError,
   onText: fit,
+  // collecting: what was dictated (with what was typed) becomes a note at once; with an attachment it waits for Send
+  onDictated: () => collecting() && !hasAttachments() && void submit("enter"),
 });
 wireAttach();
 wireTargets();
 wireSubmit();
+wireCollect();
 wireCall();
 
 // ---------- Pin ----------

@@ -14,8 +14,9 @@ import { wireFiles } from "./files";
 import { wireLayout } from "./layout";
 import { wireTerminal } from "./terminal";
 import { wireSessionSelect } from "./sessionSelect";
+import { sendQuick, startCollecting, wireCollector } from "./collector";
 import { wireQuickCall } from "./quickCall";
-import { broadcastActive, handleQuick, reportQuickFailure } from "./quickBridge";
+import { broadcastActive, reportQuickFailure } from "./quickBridge";
 import { startReminderClock } from "./reminders";
 import { wireSearch } from "./search";
 import { loadAllSessions, renderHosts, restoreLastSession } from "./sessions";
@@ -62,10 +63,11 @@ async function init() {
 
   // Quick bar
   await listen<QuickSubmit>("quick-submit", (e) =>
-    handleQuick(e.payload).catch((err) => reportQuickFailure(e.payload, err)),
+    sendQuick(e.payload).catch((err) => reportQuickFailure(e.payload, err)),
   );
   await listen("quick-request-active", () => broadcastActive());
   await wireQuickCall();
+  await wireCollector();
 
   startReminderClock();
   wireActivity();
@@ -75,6 +77,9 @@ async function init() {
     .configLoadError()
     .then((e) => e && toast(e, "err", 30000))
     .catch(() => {});
+  // notes that were collected before PiBar closed and are due now go out (not after the session lists: an offline host
+  // would hold them back)
+  startCollecting();
   await loadAllSessions();
   // unread marks kept in the session meta are there again: show them on the Dock icon too
   updateBadge();

@@ -3,14 +3,17 @@
 // copy of each send and puts it back when the main window answers with `quick-failed`.
 import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
-import type { QuickSubmit } from "../shared/api";
-import type { SendBlock } from "../shared/barView";
+import type { QuickSubmit, QuickTarget } from "../shared/api";
+import type { Choice, SendBlock } from "../shared/barView";
+import { COLLECT_EVENTS, submitAction, type CollectIn } from "../shared/collectRules";
+import { targetKey } from "../shared/collector";
 import { t } from "../shared/i18n";
 import { attachments, clearAttachments, hasAttachments, restoreAttachments, runOcr, type Attachments } from "./attach";
+import { collecting, groupFor, sendCollectedNow } from "./collect";
 import { currentPreset, modelFields, selectedModel } from "./models";
 import { focusNight } from "./night";
 import { bar, input, sendBtn, store } from "./state";
-import { noteSend, prepareSend } from "./targets";
+import { noteCollected, noteSend, pinnedTarget, prepareSend } from "./targets";
 import { fit, showError } from "./window";
 
 const RECENT_MODELS = "pibar.quick.recentModels";
@@ -23,6 +26,8 @@ interface Draft {
 }
 const drafts = new Map<string, Draft>();
 
+const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+
 /** Say what a send (or the start of a call) waits for */
 export function explain(block: SendBlock) {
   if (block === "night") {
@@ -33,13 +38,36 @@ export function explain(block: SendBlock) {
   }
 }
 
-export async function submit() {
+/**
+ * Enter ("enter") and ⌘Enter or the send button ("now"). With collecting off both send. With it on, Enter puts the text
+ * into the collection of its target, ⌘Enter sends the collection with the text now, and a message with an attachment
+ * always goes now with the collection in front (see `submitAction`).
+ */
+export async function submit(how: "enter" | "now" = "now") {
   const text = input.value.trim();
-  if (!text && !hasAttachments()) return;
+  const collectOn = collecting();
+  if (!text && !hasAttachments() && !(collectOn && how === "now")) return;
   sendBtn.disabled = true;
   try {
     const prep = await prepareSend();
     if ("block" in prep) return explain(prep.block);
+    // with collecting on, notes are kept for a fixed session ("Current session" cannot be, it changes)
+    const pinned = collectOn ? pinnedTarget(prep.target) : null;
+    const group = pinned ? groupFor(targetKey(pinned)) : undefined;
+    const action = submitAction({
+      enabled: !!pinned,
+      now: how === "now",
+      hasText: !!text,
+      hasAttachments: hasAttachments(),
+      hasGroup: !!group,
+    });
+    if (action === "none") return;
+    if (action === "flush" && group) {
+      sendCollectedNow(group.key);
+      await invoke("quick_hide");
+      return;
+    }
+    if (action === "collect" && pinned) return await collect(text, pinned, prep.choice);
     const att = attachments();
     const capture = att.capture;
     let ocr: string | null = null;
@@ -54,10 +82,11 @@ export async function submit() {
       const recent = [key, ...(store(RECENT_MODELS) || "").split("\n").filter((k) => k && k !== key)].slice(0, 5);
       store(RECENT_MODELS, recent.join("\n"));
     }
-    const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    const id = newId();
     const payload: QuickSubmit = {
       id,
-      target: prep.target,
+      target: pinned ?? prep.target,
+      ...(pinned ? { withCollected: true } : {}),
       ...modelFields(),
       text: text || (capture ? t("Have a look at the screenshot.") : t("Have a look at the attached files.")),
       images,
@@ -73,6 +102,23 @@ export async function submit() {
     await invoke("quick_hide");
   } finally {
     sendBtn.disabled = false;
+  }
+}
+
+/** Put the text into the collection of its target (the main window keeps it); the bar closes unless it is pinned */
+async function collect(text: string, target: QuickTarget, choice: Choice) {
+  const id = newId();
+  const payload: CollectIn = { id, text, target, send: modelFields() };
+  drafts.set(id, { text: input.value, attachments: { ...attachments(), ocr: null } });
+  while (drafts.size > KEEP_DRAFTS) drafts.delete(drafts.keys().next().value as string);
+  noteCollected(choice);
+  await emit(COLLECT_EVENTS.collect, payload);
+  input.value = "";
+  if (bar.pinned) {
+    input.focus();
+    fit();
+  } else {
+    await invoke("quick_hide");
   }
 }
 
