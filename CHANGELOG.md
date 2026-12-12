@@ -187,16 +187,17 @@ run time of the sub-session (source: `metadata.md`, measured by the main session
 | P6 Bar surface | 4 | high | `575a84e` | 218,328 | 10 min 22 s |
 | P7 Call in the bar | 5 | extra (xhigh) | `c467cb8` | 300,329 | 17 min 15 s |
 | P8 Collecting | 6 | high | `e4ef50e` | 192,393 | 7 min 0 s |
-| P10 Docs, version, test protocol | 7 | medium | (this commit) | WERT_P10 | WERT_P10 |
+| P10 Docs, version, test protocol | 7 | medium | `d6a99d9` | 175,897 | 5 min 40 s |
 
-- **Sum P1 to P9:** 2,007,509 tokens (P1 203,656 + P4 140,772 + P3 176,732 + P2 384,124 + P9 136,277 + P5 254,898 +
-  P6 218,328 + P7 300,329 + P8 192,393); sub-session run time added up: 1 h 55 min 28 s (parallelism not subtracted).
+- **Sum P1 to P10:** 2,183,406 tokens (P1 to P9: 2,007,509 + P10 175,897); sub-session run time added up:
+  2 h 1 min 8 s (parallelism not subtracted). P1 to P9 in detail: P1 203,656 + P4 140,772 + P3 176,732 + P2 384,124 +
+  P9 136,277 + P5 254,898 + P6 218,328 + P7 300,329 + P8 192,393 = 2,007,509 tokens, run time 1 h 55 min 28 s.
 - **Repeated runs:** P2 run 1 (partial, 219,719 tokens, 20 min 58 s) and P3 run 1 (161,200 tokens, 7 min 41 s) worked
   on the first base (tag `v2.0.0`) and were the starting point of the repeat after the change of base; both are already
   in the sum. P4 run 1 stayed valid after the change (cherry-pick, one small codemap conflict).
 - **Wall clock (device time, UTC, 2026-12-12):** start 10:02 (branch set-up), P1 done 10:16, wave 2 (P3, P4) done 10:25,
-  change of base 10:40, P2 done 11:04, wave 3 done 11:17, P6 11:29, P7 11:48, P8 11:55; total until the end of P8:
-  1 h 53 min (including change of base, waiting, merges).
+  change of base 10:40, P2 done 11:04, wave 3 done 11:17, P6 11:29, P7 11:48, P8 11:55, P10 12:04; total from branch set-up to
+  the end of P10: 2 h 2 min (including change of base, waiting, merges). Metadata were added in a follow-up commit.
 - **Parallelism:** wave 2 (P2, P3, P4) and wave 3 (P5, P9) ran in parallel in separate git worktrees with partial
   branches (`wt/p2b`, `wt/p3b`, `wt/p4`, `wt/p5`, `wt/p9`); their commits were taken into the main branch by
   cherry-pick (order: see `git log`). P1, P6, P7, P8 ran directly in the main worktree.
