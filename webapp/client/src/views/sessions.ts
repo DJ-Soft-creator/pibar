@@ -12,6 +12,7 @@ import { isSearching, matchesQuery } from "@shared/search";
 import { effectiveCollapsed, filterSet, passesFilter, scopedHosts } from "@shared/listFilter";
 import { go, isAdmin, state } from "../state";
 import { button, empty, header } from "../ui";
+import { journalButtons } from "./journal";
 import { startNewSession } from "./newSession";
 import {
   data,
@@ -48,6 +49,8 @@ const view = {
   body: null as HTMLElement | null,
   bar: null as HTMLElement | null,
   host: null as HTMLSelectElement | null,
+  /** The journal buttons in the head (only while a project has day sessions) */
+  journal: null as HTMLElement | null,
 };
 
 const actions: RowActions = { sheet: sessionSheet, groupSheet };
@@ -118,7 +121,9 @@ export function renderSessions(root: HTMLElement) {
       : null;
   view.body = h("div", { class: "sl-body" });
   view.bar = h("div", { class: "sl-bar-slot" });
+  view.journal = h("span", { class: "journal-slot" }, ...journalButtons());
   const head = header(t("Sessions"), [
+    view.journal,
     iconBtn(t("Select sessions …"), "☑", () => setSelecting(!selection.on), "sl-head-btn"),
     iconBtn(t("View"), "⇅", viewSheet, "sl-head-btn"),
     iconBtn(t("Reload"), "↻", reloadAll, "sl-head-btn"),
@@ -177,6 +182,7 @@ function filterText(): string {
 function fill() {
   const body = view.body;
   if (!body || !view.root?.isConnected) return;
+  view.journal?.replaceChildren(...journalButtons());
   const p = prefs();
   const searching = isSearching(search.query);
   const filtering = filterSet(p.filter, p.colors);

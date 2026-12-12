@@ -4,7 +4,7 @@
 import { api } from "@shared/api";
 import { CallController } from "@shared/call";
 import { CallBar } from "@shared/callBar";
-import { errMsg, toast } from "@shared/dom";
+import { errMsg, h, toast } from "@shared/dom";
 import { t } from "@shared/i18n";
 import { sharedConfig } from "../sharedConfig";
 import { canSpeak, pauseSpeaking, resumeSpeaking, speakText, stopSpeaking } from "../voiceInput";
@@ -23,6 +23,8 @@ export interface ChatCallHost {
 export class ChatCall {
   private ctrl: CallController | null = null;
   private bar: CallBar | null = null;
+  /** Big start button while an automatic start was refused (iOS wants a tap) */
+  private fallback: HTMLElement | null = null;
 
   constructor(private host: ChatCallHost) {}
 
@@ -32,6 +34,16 @@ export class ChatCall {
 
   toggle() {
     if (this.ctrl) return this.end();
+    this.begin(false);
+  }
+
+  /** Start the call without a tap in the chat (the journal call): if the browser refuses, a big button asks for the tap */
+  autoStart() {
+    if (!this.ctrl) this.begin(true);
+  }
+
+  private begin(auto: boolean) {
+    this.dropFallback();
     if (!canSpeak()) toast(t("Reading aloud is not set up – answers are only shown."));
     const ctrl = new CallController(sharedConfig()?.voice?.call, {
       send: (text) => this.host.send(text),
@@ -55,6 +67,7 @@ export class ChatCall {
       if (this.ctrl !== ctrl) return;
       this.end();
       const name = (e as { name?: string }).name;
+      if (auto && (name === "NotAllowedError" || name === "SecurityError")) return this.askForTap();
       toast(
         name === "NotAllowedError" || name === "SecurityError"
           ? t("No access to the microphone – allow it for this page in the browser settings.")
@@ -64,12 +77,35 @@ export class ChatCall {
     });
   }
 
+  /** The microphone needs a tap on this page: a large button starts the call */
+  private askForTap() {
+    this.fallback = h(
+      "button",
+      {
+        type: "button",
+        class: "btn primary call-start",
+        onclick: () => {
+          this.dropFallback();
+          this.begin(false);
+        },
+      },
+      `📞 ${t("Start call")}`,
+    );
+    this.host.anchor().before(this.fallback);
+  }
+
+  private dropFallback() {
+    this.fallback?.remove();
+    this.fallback = null;
+  }
+
   /** Pi's answer is complete */
   answered(text: string) {
     this.ctrl?.answered(text);
   }
 
   end() {
+    this.dropFallback();
     const ctrl = this.ctrl;
     if (!ctrl) return;
     this.ctrl = null;

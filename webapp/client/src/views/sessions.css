@@ -1022,3 +1022,13 @@
 .drop-after::after {
   bottom: 0;
 }
+
+/* journal buttons (journal.ts): their slot adds no box of its own to the head */
+.journal-slot {
+  display: contents;
+}
+
+.journal-btn {
+  font-size: 1.15rem;
+  min-width: 40px;
+}

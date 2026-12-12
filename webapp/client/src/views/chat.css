@@ -954,3 +954,12 @@
   text-decoration-style: dotted;
   text-underline-offset: 2px;
 }
+
+/* start button of a call that the browser did not let begin on its own (journal call, chatCall.ts) */
+.call-start {
+  display: block;
+  width: calc(100% - 24px);
+  margin: 8px 12px;
+  min-height: 56px;
+  font-size: 1.1rem;
+}

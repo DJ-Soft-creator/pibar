@@ -22,6 +22,7 @@ import { folderItems } from "./sessionsFolders";
 import { loadSharedConfig, sharedConfig } from "../sharedConfig";
 import { isChatMode, VIEWS } from "@shared/chatViews";
 import { isContextMode } from "@shared/contextMode";
+import { cleanDaily, dailyName, dateKey, defaultDaily } from "@shared/daily";
 
 /** The settings this dialog edits (all of them, like the desktop's dialog) */
 const EDITED: ProjectSetting[] = ["preset", "view", "contextMode", "systemPrompt", "spec", "colors", "notify"];
@@ -137,6 +138,37 @@ export function projectDialog(existing?: Project, hostId?: string, dir?: string,
     h("option", { value: "on", selected: notifyNow === "on" }, t("On")),
     h("option", { value: "off", selected: notifyNow === "off" }, t("Off")),
   );
+  // day sessions (journal, @shared/daily): own to a main project, never inherited by a subproject
+  const dailyNow = existing?.daily ? cleanDaily(existing.daily) : defaultDaily();
+  const dailyOn = h("input", { type: "checkbox" });
+  dailyOn.checked = !!existing?.daily;
+  const dailyPattern = h("input", { type: "text", value: dailyNow.pattern, spellcheck: false, autocapitalize: "off" });
+  const dailySwitch = h("input", { type: "time", value: dailyNow.switchAt });
+  const dailyNight = h(
+    "select",
+    {},
+    h("option", { value: "ask", selected: dailyNow.night === "ask" }, t("Ask me")),
+    h("option", { value: "keep", selected: dailyNow.night === "keep" }, t("Continue yesterday's")),
+    h("option", { value: "new", selected: dailyNow.night === "new" }, t("Start a new one at midnight")),
+  );
+  const dailyExample = h("p", { class: "hint" });
+  const dailyBox = h(
+    "div",
+    { class: "sl-daily" },
+    field(t("Name of the day session"), dailyPattern),
+    dailyExample,
+    field(t("The day changes at"), dailySwitch),
+    field(t("Between midnight and then"), dailyNight),
+  );
+  const showDaily = () => {
+    dailyBox.style.display = dailyOn.checked ? "" : "none";
+    dailyExample.textContent = t("e.g. {name} (YYYY, MM, DD = year, month, day)", {
+      name: dailyName(cleanDaily({ pattern: dailyPattern.value }).pattern, dateKey(new Date())),
+    });
+  };
+  showDaily();
+  dailyOn.addEventListener("change", showDaily);
+  dailyPattern.addEventListener("input", showDaily);
   // colour names: the project's own over those of the settings
   const startLabels = cleanColorLabels(from("colors")?.colorLabels);
   const colorInputs = COLORS.map((c) =>
@@ -228,6 +260,7 @@ export function projectDialog(existing?: Project, hostId?: string, dir?: string,
       customPrompt,
       notify: owns("notify") && (notifySel.value === "on" || notifySel.value === "off") ? notifySel.value : undefined,
       spec: spec.value.trim(),
+      daily: !sub && dailyOn.checked ? cleanDaily({ pattern: dailyPattern.value, switchAt: dailySwitch.value, night: dailyNight.value }) : undefined,
       colorLabels: Object.keys(labels).length ? labels : undefined,
       color: selColor.value || undefined,
       preset: owns("preset") ? selPreset.value : undefined,
@@ -277,6 +310,8 @@ export function projectDialog(existing?: Project, hostId?: string, dir?: string,
       inheritSwitch("contextMode"),
       field(t("Notification for sessions"), notifySel),
       inheritSwitch("notify"),
+      sub ? null : h("label", { class: "check" }, dailyOn, ` ${t("Day sessions (journal)")}`),
+      sub ? null : dailyBox,
       field(t("Pi system prompt"), sel),
       customField,
       inheritSwitch("systemPrompt"),

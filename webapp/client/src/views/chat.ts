@@ -18,6 +18,7 @@ import { onSocketMessage, onSocketOpen, socketSend } from "../socketBus";
 import { go, openChat, rememberChat, state, type ChatTarget } from "../state";
 import { button } from "../ui";
 import { ChatCall } from "./chatCall";
+import { takeCallRequest } from "./journal";
 import { Composer } from "./chatComposer";
 import { diagnoseDialog, questionDialog, uiRequest } from "./chatDialogs";
 import { refreshBranches, subagentDialog, userAction } from "./chatExtras";
@@ -122,6 +123,8 @@ export class ChatView {
         if (m.type === "pi/denied") void this.reattach();
       }),
     );
+    // opened by the journal's phone button: the call starts once the session is attached
+    const startCall = takeCallRequest();
     let a: Awaited<ReturnType<ChatSession["open"]>>;
     try {
       a = await this.session.open();
@@ -133,6 +136,7 @@ export class ChatView {
     }
     this.composer.setQuickActions(this.session.shared.quickActions);
     await this.afterAttach(a.joined);
+    if (startCall && !this.disposed) this.call.autoStart();
   }
 
   /**

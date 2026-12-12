@@ -1480,6 +1480,26 @@ const de = {
   "Remember choice for this session": "Auswahl für diese Sitzung merken",
   "Opened with {name}": "Geöffnet mit {name}",
   Change: "Ändern",
+
+  // webapp journal button and day sessions in the project dialog
+  Journal: "Journal",
+  "Journal call": "Journal-Anruf",
+  "Journal of …": "Journal von …",
+  "Start call": "Anruf starten",
+  "This host is not available.": "Dieser Host ist nicht verfügbar.",
+  "It is after midnight – which journal?": "Es ist nach Mitternacht – welches Journal?",
+  "Continue {name}": "{name} weiterführen",
+  "Start {name}": "{name} beginnen",
+  "Yesterday's journal, until the switch time": "Das Journal von gestern, bis zur Wechselzeit",
+  "A new journal for today": "Ein neues Journal für heute",
+  "Day sessions (journal)": "Tages-Sessions (Journal)",
+  "Name of the day session": "Name der Tages-Session",
+  "e.g. {name} (YYYY, MM, DD = year, month, day)": "z. B. {name} (YYYY, MM, DD = Jahr, Monat, Tag)",
+  "The day changes at": "Der Tag wechselt um",
+  "Between midnight and then": "Zwischen Mitternacht und dann",
+  "Ask me": "Nachfragen",
+  "Continue yesterday's": "Gestrige weiterführen",
+  "Start a new one at midnight": "Um Mitternacht neu beginnen",
 } as const;
 
 export type Msg = keyof typeof de;

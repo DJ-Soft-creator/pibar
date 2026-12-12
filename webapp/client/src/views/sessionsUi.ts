@@ -47,10 +47,10 @@ export function sheetRows(items: SheetItem[], close: () => void): HTMLElement {
   );
 }
 
-/** Bottom sheet with a list of actions; `top` goes above the list (e.g. colour swatches) */
-export function actionSheet(title: string, items: SheetItem[], top?: (close: () => void) => HTMLElement | null) {
+/** Bottom sheet with a list of actions; `top` goes above the list (e.g. colour swatches); `onClose` runs when it closes (before the chosen action) */
+export function actionSheet(title: string, items: SheetItem[], top?: (close: () => void) => HTMLElement | null, onClose?: () => void) {
   const body = h("div", { class: "sl-sheet" });
-  const close = openModal(title, body, [button(t("Close"), () => close())], undefined, "sl-modal");
+  const close = openModal(title, body, [button(t("Close"), () => close())], onClose, "sl-modal");
   const extra = top?.(close);
   if (extra) body.append(extra);
   body.append(sheetRows(items, close));
