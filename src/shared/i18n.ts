@@ -284,6 +284,18 @@ const de = {
   "The last session of the bar was not found – started a new one.":
     "Die letzte Session der Bar wurde nicht gefunden – eine neue wurde gestartet.",
   "Could not load the sessions of {host}: {error}": "Sessions von {host} konnten nicht geladen werden: {error}",
+
+  // bar: choosing the target, night question
+  Standard: "Standard",
+  "Choose a session …": "Session wählen …",
+  "Choose a session first (the list at the bottom left).": "Wähle zuerst eine Session (Liste unten links).",
+  "Answer the question above first.": "Beantworte zuerst die Frage oben.",
+  "Day session: choose a project in Settings → PiBar": "Tages-Session: Projekt in den Einstellungen unter PiBar wählen",
+  "Day session: the project no longer exists": "Tages-Session: das Projekt existiert nicht mehr",
+  "Back to the standard target": "Zurück zum Standard-Ziel",
+  "Switch to the alternative target: {name}": "Zum alternativen Ziel wechseln: {name}",
+  "Continue yesterday's session ({yesterday}) or start a new one for today ({today})?":
+    "Gestrige Session ({yesterday}) weiter nutzen oder eine neue für heute ({today}) beginnen?",
   "Active. Tap the key twice quickly.": "Aktiv. Tipp zweimal schnell auf die Taste.",
   "macOS permission missing: System Settings → Privacy & Security → Input Monitoring → enable PiBar (in development mode: the terminal). If it is already on: remove it (−), add it again, restart PiBar.":
     "macOS-Recht fehlt: Systemeinstellungen → Datenschutz & Sicherheit → Eingabeüberwachung → PiBar einschalten (im Entwicklungsmodus: das Terminal). Ist es schon an: entfernen (−), wieder hinzufügen, PiBar neu starten.",

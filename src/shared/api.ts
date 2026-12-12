@@ -657,6 +657,8 @@ export interface ModelInfo {
 }
 
 export interface QuickSubmit {
+  /** Set by the bar: the main window names it in `quick-failed` when it could not carry the message out */
+  id?: string;
   target: QuickTarget;
   /** null = keep the session's model */
   model: { provider: string; id: string } | null;

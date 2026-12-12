@@ -324,3 +324,40 @@ textarea {
 .qhint.err {
   color: #d9443a;
 }
+
+/* switch between the standard and the alternative target (only with an alternative set) */
+.qslot {
+  white-space: nowrap;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* night question: yesterday's session or a new one for today */
+.qnight {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 0 40px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: var(--q-seg);
+  font-size: calc(12.5px * var(--fs));
+}
+.qnight-text {
+  flex: 1;
+  min-width: 0;
+}
+.qnight-btn {
+  flex: none;
+  border: 1px solid var(--q-border);
+  background: var(--q-bg);
+  border-radius: 6px;
+  padding: 2px 10px;
+  cursor: pointer;
+}
+.qnight-btn:hover,
+.qnight-btn:focus {
+  border-color: var(--q-accent);
+  color: var(--q-accent);
+  outline: none;
+}

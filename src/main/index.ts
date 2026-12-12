@@ -14,7 +14,7 @@ import { wireFiles } from "./files";
 import { wireLayout } from "./layout";
 import { wireTerminal } from "./terminal";
 import { wireSessionSelect } from "./sessionSelect";
-import { broadcastActive, handleQuick } from "./quickBridge";
+import { broadcastActive, handleQuick, reportQuickFailure } from "./quickBridge";
 import { startReminderClock } from "./reminders";
 import { wireSearch } from "./search";
 import { loadAllSessions, renderHosts, restoreLastSession } from "./sessions";
@@ -60,7 +60,9 @@ async function init() {
   });
 
   // Quick bar
-  await listen<QuickSubmit>("quick-submit", (e) => handleQuick(e.payload).catch((err) => toast(errMsg(err), "err")));
+  await listen<QuickSubmit>("quick-submit", (e) =>
+    handleQuick(e.payload).catch((err) => reportQuickFailure(e.payload, err)),
+  );
   await listen("quick-request-active", () => broadcastActive());
 
   startReminderClock();

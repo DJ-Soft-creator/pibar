@@ -51,6 +51,7 @@ function sentTarget(tab: SessionTab): QuickTarget {
  * shown first unless "Show the main window after sending" is off (ui.bar.showMain) or the caller says otherwise
  * (`opts.showMain`, for sends that must stay in the background); a failure shows it anyway, so the message about
  * it is seen. Afterwards the event "quick-sent" carries the target the message really went to.
+ * (A failure is reported by `reportQuickFailure`, which gives the text back to the bar.)
  */
 export async function handleQuick(q: QuickSubmit, opts: { showMain?: boolean } = {}) {
   const show = opts.showMain ?? cleanBar(state.config.ui.bar).showMain;
@@ -61,6 +62,15 @@ export async function handleQuick(q: QuickSubmit, opts: { showMain?: boolean } =
     if (!show) await api.showMain().catch(() => {});
     throw e;
   }
+}
+
+/**
+ * A message from the bar could not be carried out: say why, and tell the bar (`quick-failed` with the id of the send)
+ * so it puts the text and attachments back instead of losing them.
+ */
+export function reportQuickFailure(q: QuickSubmit, err: unknown) {
+  toast(errMsg(err), "err");
+  if (q.id) emit("quick-failed", { id: q.id }).catch(() => {});
 }
 
 async function deliver(q: QuickSubmit) {
