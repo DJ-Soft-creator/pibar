@@ -13,6 +13,7 @@ import { effectiveCollapsed, filterSet, passesFilter, scopedHosts } from "@share
 import { go, isAdmin, state } from "../state";
 import { button, empty, header } from "../ui";
 import { startNewSession } from "./newSession";
+import { journalButtons } from "./journal";
 import {
   data,
   isCollapsed,
@@ -48,6 +49,8 @@ const view = {
   body: null as HTMLElement | null,
   bar: null as HTMLElement | null,
   host: null as HTMLSelectElement | null,
+  /** The journal buttons (📓 📞), shown while a project has day sessions (journal.ts) */
+  journal: null as HTMLElement | null,
 };
 
 const actions: RowActions = { sheet: sessionSheet, groupSheet };
@@ -118,7 +121,9 @@ export function renderSessions(root: HTMLElement) {
       : null;
   view.body = h("div", { class: "sl-body" });
   view.bar = h("div", { class: "sl-bar-slot" });
+  view.journal = h("span", { class: "sl-journal" });
   const head = header(t("Sessions"), [
+    view.journal,
     iconBtn(t("Select sessions …"), "☑", () => setSelecting(!selection.on), "sl-head-btn"),
     iconBtn(t("View"), "⇅", viewSheet, "sl-head-btn"),
     iconBtn(t("Reload"), "↻", reloadAll, "sl-head-btn"),
@@ -195,6 +200,7 @@ function fill() {
   const inProject = new Set(shownProjects.flatMap((pr) => projectRows(pr).map((r) => r.key)));
   const visible: string[] = [];
 
+  view.journal?.replaceChildren(...journalButtons());
   const out: (HTMLElement | null)[] = [];
   if (data.metaError) out.push(h("p", { class: "error banner" }, data.metaError));
   if (filtering)

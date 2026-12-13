@@ -1485,6 +1485,23 @@ const de = {
   "Remember choice for this session": "Auswahl für diese Sitzung merken",
   "Opened with {name}": "Geöffnet mit {name}",
   Change: "Ändern",
+  // journal buttons of the webapp session list (spec 2.8) and its project dialog fields
+  Journal: "Journal",
+  "Call in the day session": "Anruf in der Tages-Session",
+  "Which journal day?": "Welcher Journal-Tag?",
+  "The day switches at {at}.": "Der Tag wechselt um {at} Uhr.",
+  "Yesterday is {name}.": "Gestern ist {name}.",
+  "New day session ({name})": "Neue Tages-Session ({name})",
+  "Continue {name}": "Weiter mit {name}",
+  "Start call": "Anruf starten",
+  "Day sessions (Journal)": "Tages-Sessions (Journal)",
+  "Name pattern": "Namensmuster",
+  "Day switches at": "Tag wechselt um",
+  "At night": "Nachts",
+  "Ask once": "Einmal fragen",
+  "Keep yesterday's session": "Gestrige Session weiter nutzen",
+  "New session from midnight on": "Ab Mitternacht neue Session",
+  "Today's name: {name}": "Name für heute: {name}",
 } as const;
 
 export type Msg = keyof typeof de;
