@@ -1,7 +1,7 @@
 // Settings dialog (gear icon): language, colour scheme, quick launcher, voice (double tap, shortcut, position), model presets, quick action buttons, hosts and the webapp config exchange.
 import { getVersion } from "@tauri-apps/api/app";
 import { emit } from "@tauri-apps/api/event";
-import { api, ChatMode, DoubleTapStatus, HostCfg, ModelPreset, SessionPreset, Theme } from "../shared/api";
+import { api, ChatMode, HostCfg, ModelPreset, SessionPreset, Theme } from "../shared/api";
 import { h, errMsg, openModal, toast, type KeysWith } from "../shared/dom";
 import { thinkingLabel } from "../shared/format";
 import { levelsFor } from "../shared/thinkingLevels";
@@ -24,41 +24,12 @@ import { refreshTermTabs } from "./terminal";
 import { colorEditor } from "./colorSettings";
 import { sessionColorEditor } from "./sessionColorSettings";
 import { quickActionsEditor, renderQuickActions } from "./quickActions";
+import { quickLauncher } from "./barSettings";
 import { applyChatColors } from "./colors";
 import { voiceEditor } from "./voiceSettings";
 import { diagnoseDialog } from "./diagnose";
 import { autoSyncEnabled, lastSync, onSyncResult, setAutoSyncEnabled } from "./configExchange";
 import { accountBlock, syncResultText, syncWithFeedback } from "./configExchangeTool";
-
-function tapOptions(): [string, string][] {
-  return [
-    ["off", t("Off")],
-    ["option", t("⌥ Option (left or right)")],
-    ["rightOption", t("right ⌥ Option")],
-    ["command", "⌘ Command"],
-    ["rightCommand", t("right ⌘ Command")],
-    ["control", "⌃ Control"],
-    ["shift", "⇧ Shift"],
-  ];
-}
-
-function tapStatusText(choice: string, st: DoubleTapStatus | ""): string {
-  if (choice === "off") return t("Double tap is off.");
-  switch (st) {
-    case "active":
-      return t("Active. Tap the key twice quickly.");
-    case "permission":
-      return t(
-        "macOS permission missing: System Settings → Privacy & Security → Input Monitoring → enable PiBar (in development mode: the terminal). If it is already on: remove it (−), add it again, restart PiBar.",
-      );
-    case "unsupported":
-      return t("Double tap is only available on macOS.");
-    case "error":
-      return t("Double tap could not be started.");
-    default:
-      return "";
-  }
-}
 
 /** Editor for model presets; returns the element and a getter for the cleaned list */
 function presetEditor(): { el: HTMLElement; get: () => ModelPreset[] } {
@@ -554,40 +525,8 @@ export function settingsDialog() {
     style: "width:auto",
   }) as HTMLInputElement;
 
-  const hotkey = h("input", {
-    type: "text",
-    value: state.config.ui.quickHotkey || "Alt+Shift+Space",
-    placeholder: "Alt+Shift+Space",
-  }) as HTMLInputElement;
-  const hotkeyHint = h(
-    "p",
-    { class: "hint" },
-    t("Examples: Alt+Shift+Space, CommandOrControl+Shift+K, Control+Alt+P. Alt = ⌥ Option."),
-  );
-
-  const curTap = state.config.ui.doubleTap ?? "option";
-  const tapSel = h(
-    "select",
-    {},
-    ...tapOptions().map(([v, l]) => h("option", { value: v, selected: v === curTap }, l)),
-  ) as HTMLSelectElement;
-  const tapStatus = h("p", { class: "hint" }, "");
-  const showTapStatus = async () => {
-    const st = await api.doubleTapStatus().catch(() => "" as const);
-    tapStatus.textContent = tapStatusText(tapSel.value, st);
-    tapStatus.style.color = st === "permission" && tapSel.value !== "off" ? "var(--danger)" : "";
-  };
-  showTapStatus();
-  tapSel.addEventListener("change", showTapStatus);
-  // registration at start-up may have failed (shortcut taken): show why
-  api
-    .hotkeyStatus()
-    .then((s) => {
-      if (!s.error) return;
-      hotkeyHint.textContent = s.error;
-      hotkeyHint.style.color = "var(--danger)";
-    })
-    .catch(() => {});
+  // the "Quick launcher" section lives in barSettings.ts (P4 split it out; P5 adds the bar targets)
+  const quick = quickLauncher();
 
   // Two-way sync with the mobile webapp (same controls as the session list's view menu): sign in as a webapp user;
   // address, token and toggle live in localStorage (configExchange.ts), not in state.config – the token never
@@ -637,6 +576,8 @@ export function settingsDialog() {
   qsRender();
 
   const save = async () => {
+    // before anything is written: two bindings on the same key are refused (the dialog keeps its values)
+    if (!quick.check()) return;
     state.config.hosts = draft;
     state.config.colorProfiles = colors.get();
     const colorLabels = sessColors.get();
@@ -649,15 +590,15 @@ export function settingsDialog() {
     state.config.ui.sessionPresets = qsDraft
       .map((p) => ({ name: p.name.trim(), dir: p.dir.trim() }))
       .filter((p) => p.name || p.dir);
-    state.config.ui.doubleTap = tapSel.value;
-    await api.setDoubleTap(tapSel.value).catch(() => {});
-    const hk = hotkey.value.trim() || "Alt+Shift+Space";
+    // the bar's double tap is stored with the config; the call tap follows after the save (Rust checks it
+    // against this value and refuses a clash)
+    state.config.ui.doubleTap = quick.barTap();
+    const hk = quick.hotkey() || "Alt+Shift+Space";
     try {
       await api.setHotkey(hk);
       state.config.ui.quickHotkey = hk;
     } catch (e) {
-      hotkeyHint.textContent = errMsg(e);
-      hotkeyHint.style.color = "var(--danger)";
+      quick.reportHotkey(errMsg(e));
       return;
     }
     const langChanged = (state.config.ui.language || "auto") !== lang.value;
@@ -688,6 +629,8 @@ export function settingsDialog() {
     // the older mode stays in step for configs read by older versions
     state.config.ui.subagentMode = limit > 1 ? "parallel" : "sequential";
     await saveConfig();
+    // the two double taps last: Rust saves `ui.bar.callTap` and refuses a clash with the bar's key again
+    if (!(await quick.apply())) return;
     for (const tb of state.tabs.values()) void tb.applySubsessionLimit();
     close();
     // A new language needs a fresh render of both windows
@@ -863,28 +806,7 @@ export function settingsDialog() {
     ),
   );
 
-  section(
-    "Quick launcher",
-    h("div", { class: "row" }, h("label", {}, t("Double tap")), tapSel),
-    tapStatus,
-    h("div", { class: "row" }, h("label", {}, t("Keyboard shortcut")), hotkey),
-    hotkeyHint,
-    h(
-      "div",
-      { class: "row" },
-      h("label", {}, t("Bar position")),
-      h(
-        "div",
-        {},
-        h(
-          "button",
-          { class: "ghost", onclick: () => api.quickResetPos().then(() => toast(t("Position reset"))) },
-          t("Reset"),
-        ),
-        h("span", { class: "muted" }, `  ${t("The bar remembers where you drag it.")}`),
-      ),
-    ),
-  );
+  section("Quick launcher", quick.el);
 
   section("Voice", voice.el);
   section("Chat colours", colors.el);

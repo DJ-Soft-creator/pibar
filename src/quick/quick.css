@@ -121,6 +121,10 @@ textarea {
 .qicon.on {
   color: var(--q-accent);
 }
+/* 📌 pin of the bar: pinned, it stays open when it loses the focus (ui.bar.pinned, spec 2.5) */
+.qpin.on {
+  background: var(--q-hover);
+}
 /* target session: first item in the footer, so the input row keeps its width */
 .qtarget {
   flex: 0 1 auto;

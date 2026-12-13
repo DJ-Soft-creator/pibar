@@ -6,6 +6,7 @@ import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api, AppConfig, SessionInfo, QuickTarget, QuickSubmit, ModelInfo, ModelPreset, Theme } from "../shared/api";
 import { cleanTitle, shortModel, shortPath, thinkingLabel } from "../shared/format";
+import { errMsg } from "../shared/dom";
 import { levelsFor } from "../shared/thinkingLevels";
 import { setLang, t, translateDom } from "../shared/i18n";
 import { applyTheme } from "../shared/theme";
@@ -13,6 +14,8 @@ import { isRecording, showVoiceButtons, wireVoice } from "../shared/voice";
 import { splitModelKey } from "../shared/presets";
 import { normalizeScale } from "../shared/textScale";
 import { readAttachment, type FileAttachment } from "../shared/attach";
+import { cleanBar } from "../shared/barTarget";
+import { focusHandler } from "./focus";
 
 interface Capture {
   path: string;
@@ -31,6 +34,7 @@ const modelSel = $("q-model") as HTMLSelectElement;
 const effortSel = $("q-effort") as HTMLSelectElement;
 const presetSel = $("q-preset") as HTMLSelectElement;
 const micBtn = $("q-mic") as HTMLButtonElement;
+const pinBtn = $("q-pin") as HTMLButtonElement;
 const improveBtn = $("q-improve") as HTMLButtonElement;
 const modelsByHost = new Map<string, ModelInfo[] | "loading" | "error">();
 const LAST_MODEL = "pibar.quick.model";
@@ -46,6 +50,11 @@ let mode: "image" | "ocr" | "both" = "image";
 let ocrText: string | null = null;
 let ocrRunning: Promise<string | null> | null = null;
 let busy = false; // do not close on focus loss while a screenshot is taken
+/**
+ * The 📌 state as Rust has it (`ui.bar.pinned`): this is only a copy for drawing, every change goes through
+ * the `set_bar_pinned` command (rule 2c: no second state in the bar).
+ */
+let pinned = false;
 let files: FileAttachment[] = [];
 let picking = false; // the file dialog is open (takes the focus from the bar)
 /** The user picked a preset, model or thinking level since the bar opened or the target changed */
@@ -344,6 +353,7 @@ async function refresh() {
   // text size chosen in the main window (see src/shared/textScale.ts)
   document.documentElement.style.setProperty("--fs", String(normalizeScale(config.ui.fontScale)));
   showVoiceButtons({ mic: micBtn, improveBtn }, config.voice);
+  renderPin(cleanBar(config.ui.bar).pinned);
   renderPresets();
   renderTargets();
   // Load sessions in the background (SSH may take a while)
@@ -584,6 +594,12 @@ document
   .querySelectorAll<HTMLButtonElement>("#q-mode button")
   .forEach((b) => b.addEventListener("click", () => setMode(b.dataset.mode as typeof mode)));
 
+// The call's double tap (spec 2.5): Rust showed the bar and asked for a call. P7 starts or stops the call here.
+listen("quick-call", () => {
+  input.focus();
+  console.info("quick-call received – the call itself comes with P7");
+});
+
 listen("quick-show", () => {
   touched = false;
   for (const [k, v] of modelsByHost) if (v === "error") modelsByHost.delete(k);
@@ -597,16 +613,50 @@ listen<{ hostId: string; path: string | null; title: string } | null>("main-acti
   renderTargets();
 });
 
+/** Draw the 📌 from what Rust has (`ui.bar.pinned`); `pinned` is a copy, not a second state */
+function renderPin(value: boolean) {
+  pinned = value;
+  pinBtn.classList.toggle("on", pinned);
+  pinBtn.setAttribute("aria-pressed", String(pinned));
+  pinBtn.title = t(
+    pinned
+      ? "Unpin the bar: it closes when you switch away"
+      : "Pin the bar: it stays open when you switch to another window",
+  );
+}
+
+/**
+ * Does the bar have to stay open? A screenshot, the file dialog, an open dropdown or a recording says so –
+ * P7 adds "a call or a recording is running" here (spec 2.5).
+ */
+function stayOpen(): boolean {
+  const selectOpen = () => document.activeElement?.tagName === "SELECT";
+  return busy || picking || selectOpen() || isRecording() || micBtn.classList.contains("busy");
+}
+
+/** The focus handler of src/quick/focus.ts: a pinned bar stays open, Esc and the shortcut still hide it */
+const onFocusChanged = focusHandler({
+  hasFocus: () => document.hasFocus(),
+  state: () => ({ pinned, stayOpen: stayOpen() }),
+  hide: () => invoke("quick_hide"),
+  wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+});
+
 getCurrentWindow()
   .onFocusChanged(({ payload: focused }) => {
-    // An open dropdown (target, model, thinking) briefly takes focus from the window: do not close then
-    // …and the microphone permission prompt or a running recording must not close the bar either
-    const selectOpen = () => document.activeElement?.tagName === "SELECT";
     if (focused) picking = false; // back from the file dialog (also when it was cancelled)
-    const stay = () => busy || picking || selectOpen() || isRecording() || micBtn.classList.contains("busy");
-    if (!focused && !stay()) setTimeout(() => !stay() && !document.hasFocus() && invoke("quick_hide"), 120);
+    // a broken `quick_hide` must not stay silent
+    void onFocusChanged(focused).catch((e) => console.warn("quick_hide failed", e));
   })
-  .catch(() => {});
+  .catch((e) => console.warn("focus listener failed", e));
+
+pinBtn.addEventListener("click", async () => {
+  try {
+    renderPin(await api.setBarPinned(!pinned));
+  } catch (e) {
+    showError(errMsg(e));
+  }
+});
 
 // Colour scheme changed in the main window
 listen<Theme>("theme-changed", (e) => applyTheme(e.payload));

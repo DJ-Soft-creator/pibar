@@ -228,12 +228,20 @@ const de = {
     "macOS-Recht fehlt: Systemeinstellungen → Datenschutz & Sicherheit → Eingabeüberwachung → PiBar einschalten (im Entwicklungsmodus: das Terminal). Ist es schon an: entfernen (−), wieder hinzufügen, PiBar neu starten.",
   "Double tap is only available on macOS.": "Doppeltipp gibt es nur auf macOS.",
   "Double tap could not be started.": "Doppeltipp ließ sich nicht starten.",
+  "Double tap for a call": "Doppeltipp für Anruf",
+  "Active. Tap the key twice quickly to start or stop a call.":
+    "Aktiv. Tipp zweimal schnell auf die Taste, um einen Anruf zu starten oder zu beenden.",
+  "The bar already uses this key for its double tap. Choose another one.":
+    "Die Leiste belegt diese Taste bereits für ihren Doppeltipp. Bitte eine andere wählen.",
   "Keyboard shortcut": "Tastenkürzel",
   "Examples: Alt+Shift+Space, CommandOrControl+Shift+K, Control+Alt+P. Alt = ⌥ Option.":
     "Beispiele: Alt+Shift+Space, CommandOrControl+Shift+K, Control+Alt+P. Alt = ⌥ Option.",
   "Bar position": "Position der Leiste",
   "Position reset": "Position zurückgesetzt",
   "The bar remembers where you drag it.": "Die Leiste merkt sich, wohin du sie ziehst.",
+  "Pin the bar: it stays open when you switch to another window":
+    "Leiste anheften: bleibt offen, wenn du zu einem anderen Fenster wechselst",
+  "Unpin the bar: it closes when you switch away": "Leiste nicht mehr anheften: schließt beim Wechsel",
   "SSH uses your ~/.ssh/config and ssh-agent. Login must work without a password prompt (key).":
     "SSH nutzt deine ~/.ssh/config und den ssh-agent. Die Anmeldung muss ohne Passwortabfrage klappen (Schlüssel).",
   "+ Add host": "+ Host hinzufügen",

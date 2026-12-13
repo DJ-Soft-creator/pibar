@@ -1,4 +1,5 @@
 mod agents;
+mod barcfg;
 mod bg;
 mod config;
 mod diag;
@@ -730,8 +731,21 @@ fn hotkey_status() -> serde_json::Value {
 
 #[tauri::command]
 fn set_double_tap(key: String) -> String {
-    doubletap::set_key(doubletap::TapKey::parse(&key));
+    doubletap::set_key(doubletap::Binding::Bar, doubletap::TapKey::parse(&key));
     doubletap::status().to_string()
+}
+
+/// The double tap that starts a call (`ui.bar.call_tap`): validated, saved and armed – an error reaches the
+/// caller instead of falling back to a default (the settings dialog shows it).
+#[tauri::command]
+fn set_call_tap(app: AppHandle, key: String) -> Result<String, String> {
+    barcfg::set_call_tap(&app, &key)
+}
+
+/// 📌 of the bar: pinned keeps it open when it loses the focus (Esc and its shortcut still hide it)
+#[tauri::command]
+fn set_bar_pinned(app: AppHandle, pinned: bool) -> Result<bool, String> {
+    barcfg::set_bar_pinned(&app, pinned)
 }
 
 #[tauri::command]
@@ -794,12 +808,18 @@ pub fn run() {
             if let Err(e) = quick::register_hotkey(&handle, &cfg.ui.quick_hotkey) {
                 eprintln!("{e}");
             }
-            // double tap (macOS): its own keyboard thread
-            doubletap::set_key(doubletap::TapKey::parse(&cfg.ui.double_tap));
+            // double tap (macOS): its own keyboard thread, one binding for the bar and one for the call
+            doubletap::set_pair(
+                doubletap::TapKey::parse(&cfg.ui.double_tap),
+                doubletap::TapKey::parse(&cfg.ui.bar.call_tap),
+            );
             let h2 = handle.clone();
-            doubletap::start(move || {
+            doubletap::start(move |binding| {
                 let h3 = h2.clone();
-                let _ = h2.run_on_main_thread(move || quick::toggle_quick(&h3));
+                let _ = h2.run_on_main_thread(move || match binding {
+                    doubletap::Binding::Call => quick::call_tap(&h3),
+                    doubletap::Binding::Bar => quick::toggle_quick(&h3),
+                });
             });
             if let Err(e) = setup_tray(&handle) {
                 eprintln!("Tray: {e}");
@@ -881,6 +901,8 @@ pub fn run() {
             show_main,
             set_hotkey,
             set_double_tap,
+            set_call_tap,
+            set_bar_pinned,
             hotkey_status,
             double_tap_status,
             capture_screen,
