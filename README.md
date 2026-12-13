@@ -4,7 +4,7 @@ Desktop GUI for the [Pi coding agent](https://pi.dev): sessions on the left, cha
 right, plus a quick bar you open from anywhere with a double tap.
 Built with Tauri 2 (Rust core + web UI); runs on macOS, Linux and Windows.
 
-**Version 2.0.0** · [Deutsch](README.de.md) · [Contributing](CONTRIBUTING.md) · [Codemap](docs/CODEMAP.md) · MIT
+**Version 2.0.1** · [Deutsch](README.de.md) · [Contributing](CONTRIBUTING.md) · [Codemap](docs/CODEMAP.md) · MIT
 License
 
 > Status: prototype. macOS is the main target; Linux and Windows build, but double tap, area screenshots and OCR are
@@ -251,6 +251,30 @@ License
 - Movable; the position is remembered
 
 Not yet: short answers directly in the bar, J-Tracker, herdr.
+
+### Journal
+
+Turns the quick bar into a journal of its own: text, dictation or a call during the day land in one day session per
+project – on the desktop and in the webapp.
+
+- **Day session as the bar's target**: one session per project and per journal day (e.g. `2026-12-11_Journal`),
+  created with the first message of the day, never an empty one. The bar has a standard target and optionally an
+  alternative one (`⇄`, back to standard at the switch time); the target mode is day session, last session, new
+  session or pick, set in the settings (Settings → PiBar) and in the project dialog
+- **Night rule**: between midnight and the switch time (default 06:00) PiBar asks once per night whether to continue
+  yesterday's day session or start a new one – only when yesterday's session exists
+- **Call control** (main window, quick bar and webapp): ⏸/▶ pause and play in every phase of a call, 🔒 latches
+  push-to-talk, long recordings are cut into pieces and transcribed in order, and hanging up while recording leaves
+  what you said as a draft in the input; after 30 minutes of recording PiBar asks whether you are still there
+- **Call by double tap + pin**: a second double-tap key (default 2× ⌥ right) opens the bar and starts a call;
+  pressed again it hangs up. 📌 pins the bar open; the main window stays in the background during a call
+- **Collector**: with the setting on, Enter files the text as a note instead of sending it; X minutes after the last
+  note, all notes of that target go away as one message (⌘Enter sends at once). The collector survives a restart
+  and keeps the notes when a send fails
+- **Notification per session and project**: "On" notifies even when the session was never opened on the phone,
+  "Off" mutes notification and sound – desktop and web push alike; the setting is inherited by subprojects
+- **Journal button in the webapp**: for projects with day sessions, the button opens today's session (creating it if
+  it does not exist yet); 📞 starts the call right away
 
 ## AI and privacy
 

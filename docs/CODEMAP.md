@@ -49,7 +49,7 @@ flowchart LR
 | `dev/` | Development helpers, e.g. a fake Pi without an API key |
 | `webapp/` | Mobile webapp (iPhone): config exchange server + client, Docker deployment (own `package.json`, not part of the Tauri build) |
 | `scripts/` | Check scripts for CI |
-| `docs/` | This codemap and architecture decisions ([`adr/`](adr/)) |
+| `docs/` | This codemap, architecture decisions ([`adr/`](adr/)) and the journal bar test protocol ([`JOURNAL_BAR_TESTPROTOKOLL.md`](JOURNAL_BAR_TESTPROTOKOLL.md)) |
 
 ## Modules
 
@@ -416,6 +416,9 @@ foreground only.
 open the session.
 
 ### Quick bar
+
+The journal features of the bar (decision: [ADR 0008](adr/0008-bar-as-journal.md); manual test list and its status:
+[`JOURNAL_BAR_TESTPROTOKOLL.md`](JOURNAL_BAR_TESTPROTOKOLL.md)).
 
 1. Hotkey: [`register_hotkey`](../src-tauri/src/quick.rs) (key combination) or [`Detector::on_flags`](../src-tauri/src/doubletap.rs)
    (double tap, two bindings: bar and call) → [`toggle_quick`](../src-tauri/src/quick.rs) positions and shows the
