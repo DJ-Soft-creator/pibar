@@ -296,18 +296,14 @@ const de = {
     "Gestrige Session ({yesterday}) weiter nutzen oder neue für heute ({today})?",
   Continue: "Weiter",
   "The main window did not say where the message went.": "Das Hauptfenster hat nicht gesagt, wohin die Nachricht ging.",
-  "Day sessions (journal)": "Tages-Sessions (Journal)",
-  "Name of a day session": "Name einer Tages-Session",
+  // the journal fields of the project dialog (projectDaily.ts) use the shared keys at the bottom of this file
+  // ("Day sessions (Journal)", "Name pattern", "Day switches at", "Ask once", …), the ones the webapp dialog uses
   "Tokens YYYY, MM and DD are filled in with the date – today would be {example}.":
     "Die Platzhalter YYYY, MM und DD werden mit dem Datum gefüllt – heute wäre es {example}.",
   "Enter a time like 06:00.": "Gib eine Uhrzeit wie 06:00 ein.",
-  "Day changes at": "Tag wechselt um",
   "Until that time a message still belongs to the previous day.":
     "Bis zu dieser Zeit gehört eine Nachricht noch zum Vortag.",
   "At night": "Nachts",
-  "Ask once a night": "Einmal pro Nacht fragen",
-  "Continue the previous day": "Den Vortag weiterschreiben",
-  "Start a new session at midnight": "Um Mitternacht eine neue Session starten",
   "00:00 … {time}: ask once, keep the previous day's session, or start a new one.":
     "00:00 … {time}: einmal fragen, den Vortag weiterschreiben oder eine neue Session starten.",
   "Day sessions belong to the main project – a subproject writes into its day session.":

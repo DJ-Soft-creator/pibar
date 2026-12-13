@@ -1,16 +1,15 @@
 // Dialog to create or edit a project or subproject (AppConfig.projects): name, host and folder (main projects only),
 // preset, view, context mode, Pi's system prompt (default, own, none), the project specification, the colour names
-// and – for a main project – its day sessions (Project.daily, spec 2.2/2.3: switch, name pattern, night rule).
+// and the day sessions of a main project (projectDaily.ts, spec 2.2/2.3).
 // A subproject inherits each setting from its parent unless "Inherit" is cleared (src/shared/subprojects.ts);
 // the day sessions are not inherited – only a main project has them.
 // The project list itself is drawn in projects.ts.
-import { type DailyCfg, type Project } from "../shared/api";
+import { type Project } from "../shared/api";
 import { VIEWS, isChatMode } from "../shared/chatViews";
 import { isContextMode } from "../shared/contextMode";
 import { h, openModal, toast } from "../shared/dom";
-import { DEFAULT_DAILY_PATTERN, NIGHT_RULES, cleanDaily, dailyName, switchMinutes } from "../shared/daily";
 import { baseName, shortPath } from "../shared/format";
-import { type Msg, t } from "../shared/i18n";
+import { t } from "../shared/i18n";
 import { isSystemPromptChoice, SYSTEM_PROMPTS, systemPromptLabel } from "../shared/projectPrompt";
 import { cleanColorLabels, COLOR_NAMES, COLORS } from "../shared/sessionColors";
 import {
@@ -22,6 +21,7 @@ import {
   type ProjectSetting,
 } from "../shared/subprojects";
 import { folderField } from "./folderPicker";
+import { dailyFields } from "./projectDaily";
 import { sessionColorEditor } from "./sessionColorSettings";
 import { defaultHostId, renderHosts } from "./sessions";
 import { saveConfig, state } from "./state";
@@ -33,13 +33,6 @@ export type ProjectField = "name" | "dir" | "preset" | "view" | "mode" | "system
 export function systemPromptName(p: Project): string {
   return t(systemPromptLabel(p));
 }
-
-/** Labels of the three night rules (spec 2.2) */
-const NIGHT_LABELS: Record<DailyCfg["night"], Msg> = {
-  ask: "Ask once a night",
-  keep: "Continue the previous day",
-  new: "Start a new session at midnight",
-};
 
 /** A select with "Default of the settings" first */
 function choice(options: [string, string][], value: string | undefined): HTMLSelectElement {
@@ -116,52 +109,9 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
   const row = (label: string, el: HTMLElement) => h("div", { class: "row" }, h("label", {}, label), el);
   const hint = (text: string) => h("p", { class: "hint" }, text);
   // day sessions (journal) of a main project (spec 2.2/2.3): a switch, then the pattern, the switch time, the
-  // night rule and the name for today. A subproject has none of its own – the main project's day session is used.
-  const dailyNow: DailyCfg | undefined = existing?.daily;
-  const dailyOn = h("input", { type: "checkbox", checked: !!dailyNow, style: "width:auto" }) as HTMLInputElement;
-  const inPattern = h("input", {
-    type: "text",
-    value: cleanDaily(dailyNow).pattern,
-    placeholder: DEFAULT_DAILY_PATTERN,
-    "data-testid": "daily-pattern",
-  }) as HTMLInputElement;
-  const inSwitchAt = h("input", {
-    type: "time",
-    value: cleanDaily(dailyNow).switchAt,
-    step: "300",
-    "data-testid": "daily-switch",
-  }) as HTMLInputElement;
-  const selNight = h(
-    "select",
-    { "data-testid": "daily-night" },
-    ...NIGHT_RULES.map((n) =>
-      h("option", { value: n, selected: cleanDaily(dailyNow).night === n }, t(NIGHT_LABELS[n])),
-    ),
-  ) as HTMLSelectElement;
-  const dailyPreview = h("p", { class: "hint", "data-testid": "daily-preview" }, "");
-  const dailyBox = h(
-    "div",
-    { "data-testid": "daily-box" },
-    row(t("Name of a day session"), inPattern),
-    hint(
-      t("Tokens YYYY, MM and DD are filled in with the date – today would be {example}.", {
-        example: "2026-12-11_Journal",
-      }),
-    ),
-    row(t("Day changes at"), inSwitchAt),
-    hint(t("Until that time a message still belongs to the previous day.")),
-    row(t("At night"), selNight),
-    hint(t("00:00 … {time}: ask once, keep the previous day's session, or start a new one.", { time: "06:00" })),
-    dailyPreview,
-  );
-  const dailyShow = () => {
-    dailyBox.style.display = dailyOn.checked ? "" : "none";
-    // the name for today, so the pattern can be tried out right away
-    const name = dailyName(inPattern.value, new Date());
-    dailyPreview.textContent = `${t("Today")}: ${name}`;
-  };
-  dailyOn.addEventListener("change", dailyShow);
-  inPattern.addEventListener("input", dailyShow);
+  // night rule and the name for today (projectDaily.ts). A subproject has none of its own – the main project's
+  // day session is used.
+  const daily = dailyFields(existing, sub);
 
   // own colour of the project in the session list (rail and heading band)
   const selColor = h(
@@ -291,14 +241,9 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
       return toast(t("Enter the own system prompt or choose another option."), "err");
     }
     // day sessions of a main project (a subproject has none); the fields are only read while the switch is on
-    const dailyRaw =
-      !sub && dailyOn.checked
-        ? { pattern: inPattern.value, switchAt: inSwitchAt.value, night: selNight.value as DailyCfg["night"] }
-        : undefined;
-    // rule 2a: a switch time that is no time is refused and nothing is written
-    if (dailyRaw && !Number.isFinite(switchMinutes(dailyRaw.switchAt)))
-      return toast(t("Enter a time like 06:00."), "err");
-    const daily = dailyRaw ? cleanDaily(dailyRaw) : undefined;
+    const day = daily.value();
+    // the switch time was refused: the toast said why and nothing is written (rule 2a)
+    if (day && "invalid" in day) return;
     const name = inName.value.trim() || (sub ? "" : baseName(dir)) || t("Project");
     const labels = owns("colors") ? colors.get() : {};
     const fields: Omit<Project, "id" | "collapsed"> = {
@@ -315,7 +260,7 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
       spec: inSpec.value.trim(),
       colorLabels: Object.keys(labels).length ? labels : undefined,
       notify,
-      daily,
+      daily: day,
       color: selColor.value || undefined,
       parentId: up?.id,
       own: sub ? PROJECT_SETTINGS.filter(kept) : undefined,
@@ -379,15 +324,8 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
       row(t("Colour"), selColor),
       row(t("Session notifications"), selNotify),
       inheritRow("notify"),
-      sub
-        ? hint(t("Day sessions belong to the main project – a subproject writes into its day session."))
-        : h(
-            "div",
-            { class: "row" },
-            h("label", {}, t("Day sessions (journal)")),
-            h("label", { class: "check" }, dailyOn, ` ${t("On")}`),
-          ),
-      dailyBox,
+      daily.checkRow,
+      daily.box,
       row(t("Inference preset"), selPreset),
       inheritRow("preset"),
       row(t("View"), selView),
@@ -441,7 +379,6 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
     spec: inSpec,
     colors: colorBox,
   };
-  dailyShow();
   setTimeout(() => {
     focusable[focus].focus();
     if (focus === "colors") colorBox.scrollIntoView({ block: "nearest" });
