@@ -5,3 +5,5 @@ webapp/
 package-lock.json
 *.md
 .vitest/
+# local benchmark/review artifacts that are not part of the app
+Vergleich_*.html
