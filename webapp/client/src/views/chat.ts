@@ -94,6 +94,8 @@ export class ChatView {
     });
     this.call = new ChatCall({
       send: (text) => this.send(text, [], "followUp"),
+      // what a call heard goes behind what is in the input (never sent by itself)
+      draft: (text) => this.composer.insert(text),
       anchor: () => this.composer.el,
       setActive: (on) => this.composer.setCallActive(on),
     });

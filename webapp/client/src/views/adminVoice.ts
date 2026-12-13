@@ -5,7 +5,7 @@
 import { api } from "@shared/api";
 import { errMsg, h } from "@shared/dom";
 import { t } from "@shared/i18n";
-import { callCfg, type CallCfg } from "@shared/call";
+import { callCfg, type CallCfg } from "@shared/callVad";
 import { DEFAULT_IMPROVE_PROMPT } from "@shared/voice";
 import { loadSharedConfig } from "../sharedConfig";
 import { button, field } from "../ui";

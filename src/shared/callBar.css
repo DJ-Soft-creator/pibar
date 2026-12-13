@@ -36,13 +36,43 @@
 .call-bar[data-phase="speaking"] .cb-dot {
   background: var(--accent);
 }
-.call-bar.muted .cb-dot {
+.call-bar.paused .cb-dot {
   background: var(--muted);
   animation: none;
 }
 .call-bar .cb-status {
   font-weight: 600;
   white-space: nowrap;
+}
+/* How long the recording runs (spec 2.4): next to the status, in the colour of the recording */
+.call-bar .cb-rec {
+  color: var(--danger);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* "Answer ready ▶": an answer that waited because the call was paused */
+.call-bar .cb-ready {
+  color: var(--accent);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.call-bar .cb-hint {
+  flex: 1 1 100%;
+  color: var(--muted);
+}
+/* The question after 30 minutes, with [Continue] and [End] */
+.call-bar .cb-ask {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: 1 1 100%;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.call-bar .cb-ask-q {
+  flex: 1 1 auto;
+  font-weight: 600;
 }
 .call-bar .cb-meter {
   width: 60px;
@@ -90,6 +120,11 @@
 .call-bar .cb-talk.on {
   background: var(--danger);
   border-color: var(--danger);
+  color: #fff;
+}
+.call-bar .cb-latch.on {
+  background: var(--accent);
+  border-color: var(--accent);
   color: #fff;
 }
 .call-bar .cb-hang {
