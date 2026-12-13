@@ -25,6 +25,7 @@ import { colorEditor } from "./colorSettings";
 import { sessionColorEditor } from "./sessionColorSettings";
 import { quickActionsEditor, renderQuickActions } from "./quickActions";
 import { quickLauncher } from "./barSettings";
+import { barTargetEditor } from "./barTargetSettings";
 import { applyChatColors } from "./colors";
 import { voiceEditor } from "./voiceSettings";
 import { diagnoseDialog } from "./diagnose";
@@ -525,8 +526,9 @@ export function settingsDialog() {
     style: "width:auto",
   }) as HTMLInputElement;
 
-  // the "Quick launcher" section lives in barSettings.ts (P4 split it out; P5 adds the bar targets)
+  // the "Quick launcher" section lives in barSettings.ts; the bar's targets in barTargetSettings.ts (P5)
   const quick = quickLauncher();
+  const piBar = barTargetEditor();
 
   // Two-way sync with the mobile webapp (same controls as the session list's view menu): sign in as a webapp user;
   // address, token and toggle live in localStorage (configExchange.ts), not in state.config – the token never
@@ -578,6 +580,8 @@ export function settingsDialog() {
   const save = async () => {
     // before anything is written: two bindings on the same key are refused (the dialog keeps its values)
     if (!quick.check()) return;
+    // … and the bar's targets (mode, project, minutes) are checked the same way (rule 2a: nothing is written)
+    if (!piBar.check()) return;
     state.config.hosts = draft;
     state.config.colorProfiles = colors.get();
     const colorLabels = sessColors.get();
@@ -629,6 +633,8 @@ export function settingsDialog() {
     // the older mode stays in step for configs read by older versions
     state.config.ui.subagentMode = limit > 1 ? "parallel" : "sequential";
     await saveConfig();
+    // the bar's targets follow (spec 2.3): a project without day settings gets them, a failed save writes nothing
+    if (!(await piBar.commit())) return;
     // the two double taps last: Rust saves `ui.bar.callTap` and refuses a clash with the bar's key again
     if (!(await quick.apply())) return;
     for (const tb of state.tabs.values()) void tb.applySubsessionLimit();
@@ -807,6 +813,7 @@ export function settingsDialog() {
   );
 
   section("Quick launcher", quick.el);
+  section("PiBar", piBar.el);
 
   section("Voice", voice.el);
   section("Chat colours", colors.el);

@@ -1183,8 +1183,12 @@ async function onUserAction(tab: SessionTab, index: number, action: UserAction, 
   }
 }
 
-/** Name for a session that has no file yet: Pi stores it (set_session_name), PiBar keeps it as own name right away */
-async function nameNewSession(tab: SessionTab, name: string) {
+/**
+ * Name for a session that has no file yet: Pi stores it (set_session_name), PiBar keeps it as own name right
+ * away (a placeholder row keeps the name over a restart). Exported for the quick bar's day session
+ * (src/main/quickBridge.ts), which names a session it creates the same way as this dialog does.
+ */
+export async function nameNewSession(tab: SessionTab, name: string) {
   tab.title = name;
   tab.pendingName = name;
   // the name belongs to the session from the start, so a placeholder row keeps it over a restart

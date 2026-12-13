@@ -239,6 +239,59 @@ const de = {
   "Bar position": "Position der Leiste",
   "Position reset": "Position zurückgesetzt",
   "The bar remembers where you drag it.": "Die Leiste merkt sich, wohin du sie ziehst.",
+
+  // bar targets (spec 2.3) and the project's day sessions (spec 2.2)
+  PiBar: "PiBar",
+  Target: "Ziel",
+  "Standard target": "Standard-Ziel",
+  "Alternative target": "Alternatives Ziel",
+  "The alternative target adds a ⇄ switch to the bar. At the switch time the bar goes back to the standard target.":
+    "Das alternative Ziel bringt einen ⇄-Schalter in die Leiste. Zur Wechselzeit springt die Leiste auf das Standard-Ziel zurück.",
+  "Day session (journal)": "Tages-Session (Journal)",
+  "Last session": "Letzte Session",
+  "New session every time": "Immer neue Session",
+  "Choose in the bar": "In der Leiste wählen",
+  "Model preset for new sessions": "Modell-Preset für neue Sessions",
+  Collect: "Sammeln",
+  "Collect notes": "Notizen sammeln",
+  "Collect until (minutes)": "Sammeln bis (Minuten)",
+  "Notes pile up and go as one message after the set minutes of quiet.":
+    "Notizen werden gesammelt und nach den eingestellten Minuten Ruhe als eine Nachricht gesendet.",
+  "After sending": "Nach dem Senden",
+  "Show the main window after sending": "Hauptfenster nach dem Senden zeigen",
+  "A normal send brings the main window to the front. Calls never do.":
+    "Ein normales Senden holt das Hauptfenster nach vorn. Anrufe nie.",
+  "Unknown bar target mode": "Unbekannter Ziel-Modus",
+  "Day sessions need a project": "Tages-Sessions brauchen ein Projekt",
+  "The chosen project no longer exists": "Das gewählte Projekt gibt es nicht mehr",
+  "Collecting waits between 1 and 120 minutes": "Sammeln wartet zwischen 1 und 120 Minuten",
+  "The bar has no alternative target. Choose one in the settings.":
+    "Die Leiste hat kein alternatives Ziel. Bitte in den Einstellungen wählen.",
+  "The project of the bar's target no longer exists. Choose one in the settings.":
+    "Das Projekt des Ziels der Leiste gibt es nicht mehr. Bitte in den Einstellungen wählen.",
+  "The project of the bar's target has no folder. Set one in the project dialog.":
+    "Das Projekt des Ziels der Leiste hat keinen Ordner. Bitte im Projektdialog setzen.",
+  "Choose a session in the bar first.": "Bitte zuerst in der Leiste eine Session wählen.",
+  "The day session has no name. Check the pattern in the project dialog.":
+    "Die Tages-Session hat keinen Namen. Bitte das Muster im Projektdialog prüfen.",
+  "Pi could not be started in {dir}": "Pi ließ sich nicht in {dir} starten",
+  "This session is gone.": "Diese Session gibt es nicht mehr.",
+  "Day sessions (journal)": "Tages-Sessions (Journal)",
+  "Name of a day session": "Name einer Tages-Session",
+  "Tokens YYYY, MM and DD are filled in with the date – today would be {example}.":
+    "Die Platzhalter YYYY, MM und DD werden mit dem Datum gefüllt – heute wäre es {example}.",
+  "Enter a time like 06:00.": "Gib eine Uhrzeit wie 06:00 ein.",
+  "Day changes at": "Tag wechselt um",
+  "Until that time a message still belongs to the previous day.":
+    "Bis zu dieser Zeit gehört eine Nachricht noch zum Vortag.",
+  "At night": "Nachts",
+  "Ask once a night": "Einmal pro Nacht fragen",
+  "Continue the previous day": "Den Vortag weiterschreiben",
+  "Start a new session at midnight": "Um Mitternacht eine neue Session starten",
+  "00:00 … {time}: ask once, keep the previous day's session, or start a new one.":
+    "00:00 … {time}: einmal fragen, den Vortag weiterschreiben oder eine neue Session starten.",
+  "Day sessions belong to the main project – a subproject writes into its day session.":
+    "Tages-Sessions gehören zum Hauptprojekt – ein Unterprojekt schreibt in dessen Tages-Session.",
   "Pin the bar: it stays open when you switch to another window":
     "Leiste anheften: bleibt offen, wenn du zu einem anderen Fenster wechselst",
   "Unpin the bar: it closes when you switch away": "Leiste nicht mehr anheften: schließt beim Wechsel",

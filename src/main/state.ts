@@ -36,14 +36,20 @@ export const state = {
   },
 };
 
+/**
+ * Save the settings as they are in `state.config`: the webapp sync stamps changed session metadata, groups and
+ * projects (updatedAt) first, and its listeners follow the save afterwards (the registry in configSync.ts keeps
+ * state.ts free of a circular import back to configExchange.ts).
+ */
+export async function saveConfigStrict() {
+  prepareConfigSave();
+  await api.saveConfig(state.config);
+  notifyConfigSaved();
+}
+
 export async function saveConfig() {
   try {
-    // the webapp sync stamps changed session metadata, groups and projects (updatedAt) before they are written
-    prepareConfigSave();
-    await api.saveConfig(state.config);
-    // Listeners (e.g. the webapp sync in configExchange.ts) follow every save; the registry in
-    // configSync.ts keeps state.ts free of a circular import back to configExchange.ts.
-    notifyConfigSaved();
+    await saveConfigStrict();
   } catch (e) {
     toast(`${t("Settings not saved")}: ${errMsg(e)}`, "err");
   }
