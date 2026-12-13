@@ -65,7 +65,13 @@ async function init() {
   });
 
   // Quick bar
-  await listen<QuickSubmit>("quick-submit", (e) => handleQuick(e.payload).catch((err) => toast(errMsg(err), "err")));
+  await listen<QuickSubmit>("quick-submit", (e) =>
+    handleQuick(e.payload)
+      // the notes the message carried leave the store only now that it really went out (rule 2a/2c: the bar's
+      // emit is fire-and-forget, so it never removes them itself); a failed removal keeps them for the next try
+      .then(() => collector.dropTaken(e.payload.taken))
+      .catch((err) => toast(errMsg(err), "err")),
+  );
   await listen("quick-request-active", () => broadcastActive());
   // The quick bar's call (P7): the bar runs its own CallController, this window answers it – the target is
   // resolved here (openBarTarget), the text goes out without showMain and the answer travels back over tab.call

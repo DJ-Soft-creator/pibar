@@ -169,14 +169,12 @@ async function done() {
 
 const submit = createSender({
   plan: () => picker.plan(),
-  // a message with an attachment or a screenshot goes now and takes this target's collection in front (spec 2.6)
+  // a message with an attachment or a screenshot goes now and takes this target's collection in front (spec 2.6);
+  // the notes' ids travel in the payload – the main window removes them once the message really went out
+  // (emit is fire-and-forget, rule 2a/2c), so done() must not remove them here
   gather: async () => collect.withCollected(await gatherParts()),
   emit: (payload) => emit("quick-submit", payload),
-  // the notes that went with the message leave the store only once it really went out (rule 2a)
-  done: async () => {
-    await done();
-    await collect.afterSend();
-  },
+  done,
   note: showError,
 });
 
@@ -206,7 +204,10 @@ input.addEventListener("input", fit);
 input.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
     e.preventDefault();
-    if (collect.collecting()) {
+    // a message that carries an attachment or a screenshot goes now and takes the collection in front
+    // (spec 2.6): Enter with one sends, it does not collect – the same rule the sender's withCollected follows
+    const attached = !!state.capture || state.files.length > 0;
+    if (collect.collecting() && !attached) {
       // Enter puts the text away as a note, ⌘Enter sends this target's collection at once (spec 2.6);
       // collect showed the error itself, the log keeps the rejection from becoming an unhandled one
       void collect.enter(e.metaKey || e.ctrlKey).catch((err) => console.warn("collect failed", err));

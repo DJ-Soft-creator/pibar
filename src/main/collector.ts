@@ -110,6 +110,12 @@ export interface Collector {
   sendNow(payload: { target: QuickTarget }): Promise<void>;
   /** Drop one note (collector-remove) */
   remove(payload: { id: string }): Promise<void>;
+  /**
+   * Drop the notes a bar message carried (QuickSubmit.taken) – called once that message really went out
+   * (rule 2a/2c: the bar itself never removes them, because its emit is fire-and-forget). Ids that are not
+   * there change nothing; a store that cannot keep the removal throws and the notes stay.
+   */
+  dropTaken(ids: string[] | undefined): Promise<void>;
   /** Send the notes of one target now, one send at a time per target */
   sendGroup(target: string): Promise<void>;
   /** The notes as the bar is told them (tests and the state) */
@@ -304,6 +310,18 @@ export function createCollector(deps: CollectorDeps): Collector {
     }
   }
 
+  async function dropTaken(ids: string[] | undefined): Promise<void> {
+    try {
+      ensureLoaded();
+      const gone = new Set((ids ?? []).filter((id) => typeof id === "string" && id));
+      if (!gone.size) return; // nothing went with the message: nothing is removed
+      commit(entries.filter((e) => !gone.has(e.id)));
+      await broadcast();
+    } catch (e) {
+      throw fail(null, e); // the notes stay in the store until the next try can remove them
+    }
+  }
+
   return {
     wire,
     async onStart() {
@@ -322,6 +340,7 @@ export function createCollector(deps: CollectorDeps): Collector {
     collect,
     sendNow,
     remove,
+    dropTaken,
     sendGroup,
     entries: () => entries,
     dispose() {

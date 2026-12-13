@@ -233,30 +233,25 @@ describe("dictation and attachments", () => {
     expect(c.withCollected(parts()).text).toBe("die Nachricht");
   });
 
-  // Pflichtfall 2 – Rollback-Integrität: the notes go out of the store only after the message went out
-  it("removes the notes that went with the message only afterwards", async () => {
+  // Pflichtfall 2 – Rollback-Integrität (rule 2a/2c): the bar never removes the notes itself – emit is
+  // fire-and-forget and could not know whether the message went out – it carries their ids, and the main
+  // window removes them once the message really went out (src/main/index.ts, collector.dropTaken)
+  it("carries the ids of the notes that went with the message and removes nothing itself", async () => {
     const s = setup();
     const c = s.create();
     c.state(state({ entries: [note("1", NOW, "erste Notiz"), note("2", NOW - 1000, "noch eine")] }));
     s.withAttachments();
-    c.withCollected(parts({ images: [{ data: "x", mimeType: "image/png" }] }));
-    expect(s.sent).toHaveLength(0); // nothing was removed before the send
-    await c.afterSend();
-    expect(s.sent.map((x) => (x.payload as { id: string }).id)).toEqual(["2", "1"]); // oldest first
-    // a send without a collection removes nothing
-    await c.afterSend();
-    expect(s.sent).toHaveLength(2);
+    const out = c.withCollected(parts({ images: [{ data: "x", mimeType: "image/png" }] }));
+    expect(out.taken).toEqual(["2", "1"]); // oldest first, the main window removes exactly these
+    expect(s.sent).toHaveLength(0); // and the bar emitted no removal of its own
   });
 
-  it("keeps the notes when their removal fails and says so", async () => {
+  it("carries no ids when the message has no collection", async () => {
     const s = setup();
     const c = s.create();
     c.state(state({ entries: [note("1", NOW, "erste Notiz")] }));
-    s.withAttachments();
-    c.withCollected(parts({ images: [{ data: "x", mimeType: "image/png" }] }));
-    s.breakWith("bus kaputt");
-    await expect(c.afterSend()).rejects.toThrow(/bus kaputt/);
-    expect(s.notes).toEqual(["bus kaputt"]);
+    expect(c.withCollected(parts()).taken).toBeUndefined(); // no attachment: nothing is taken along
+    expect(s.sent).toHaveLength(0);
   });
 });
 

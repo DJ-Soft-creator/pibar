@@ -162,6 +162,34 @@ describe("collecting notes", () => {
     await c.remove({ id: "1" });
     expect(c.entries().map((e) => e.id)).toEqual(["2"]);
   });
+
+  // rule 2a/2c: the notes a bar message carried leave the store only here – once the message really went out
+  it("drops the notes a bar message carried and keeps the rest (dropTaken)", async () => {
+    const s = setup();
+    const c = s.create();
+    await c.collect(note("a", DAY, NOW, "1"));
+    await c.collect(note("b", DAY, NOW, "2"));
+    await c.collect(note("c", OTHER, NOW, "3"));
+    await c.dropTaken(["1", "gone"]);
+    expect(c.entries().map((e) => e.id)).toEqual(["2", "3"]);
+    expect(JSON.parse(s.stored!).entries.map((e: { id: string }) => e.id)).toEqual(["2", "3"]); // and on the device
+    // nothing carried and an id that is not there change nothing and are not errors
+    await c.dropTaken(undefined);
+    await c.dropTaken([]);
+    await c.dropTaken(["1"]);
+    expect(c.entries().map((e) => e.id)).toEqual(["2", "3"]);
+  });
+
+  // rule 2a: a store that refuses the removal keeps every note and says so
+  it("keeps the notes when dropTaken cannot store and lets its caller see it", async () => {
+    const s = setup();
+    const c = s.create();
+    await c.collect(note("a", DAY, NOW, "1"));
+    s.breakWith("storage");
+    await expect(c.dropTaken(["1"])).rejects.toThrow(/QuotaExceeded/);
+    expect(c.entries().map((e) => e.id)).toEqual(["1"]);
+    expect(s.notes.join(" ")).toContain("QuotaExceeded");
+  });
 });
 
 describe("sending", () => {

@@ -78,6 +78,15 @@ describe("sending", () => {
     expect(isSending()).toBe(false);
   });
 
+  // rule 2a/2c: the ids of the collected notes that went with the message travel in the payload – the main
+  // window removes them once the message really went out (the bar's emit is fire-and-forget)
+  it("hands the collected notes' ids to the main window with the message", async () => {
+    const s = setup({ gather: async () => parts({ taken: ["2", "1"] }) });
+    expect(await s.create()()).toBe(true);
+    expect(s.sent[0].taken).toEqual(["2", "1"]);
+    expect(s.cleanups).toBe(1); // the bar clears itself, it never removes the notes here
+  });
+
   it("says why it does not send when the target cannot (spec 2.3: pick waits for a choice)", async () => {
     const s = setup({ plan: () => plan({ blocked: "Choose a session in the bar first." }) });
     const submit = s.create();

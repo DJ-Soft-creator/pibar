@@ -25,6 +25,8 @@ export interface SendParts {
   files: { name: string; text: string }[];
   ocr: string | null;
   choice: SendChoice;
+  /** Ids of collected notes that went with the message; the main window drops them once it really went out */
+  taken?: string[];
 }
 
 export interface SendDeps {
@@ -71,6 +73,7 @@ export function createSender(deps: SendDeps): () => Promise<boolean> {
         images: parts.images,
         files: parts.files,
         ocr: parts.ocr,
+        taken: parts.taken,
       });
       await deps.done();
       return true;

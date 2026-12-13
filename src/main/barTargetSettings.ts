@@ -3,8 +3,10 @@
 // "show the main window after sending".
 //
 // Rule 2a: the values are checked before anything is written (barTargets.checkBarSettings) – a refused value
-// leaves the configuration as it is and shows why here. Writing goes through saveBarSettings, which adds the day
-// settings to a project that has none and puts them back when the save fails.
+// leaves the configuration as it is and shows why here. Writing goes through saveBarSettings: it hands the checked
+// bar value to the caller **before** the write, the caller puts it into the settings first (so the save persists
+// exactly it, never a stale stand) and puts it back when the save fails; saveBarSettings itself adds the day
+// settings to a day-mode project that has none and puts them back when the save fails.
 import { BAR_MODES, cleanBar } from "../shared/barTarget";
 import { errMsg, h } from "../shared/dom";
 import { type Msg, t } from "../shared/i18n";
@@ -196,13 +198,19 @@ export function barTargetEditor(): BarTargetEditor {
 
   const commit = async () => {
     if (!check()) return false;
+    const before = state.config.ui.bar;
     try {
-      const saved = await saveBarSettings(draft(), state.config.projects ?? [], saveConfigStrict);
+      await saveBarSettings(draft(), state.config.projects ?? [], async (bar) => {
+        // rule 2a: the candidate reaches the settings before the write, so saveConfigStrict persists exactly it;
+        // a failed write puts the old value back below (saveBarSettings rolls its projects back as well)
+        state.config.ui.bar = { ...cleanBar(before), ...bar };
+        await saveConfigStrict();
+      });
       // only what was saved reaches the settings: a refused or failed value never changes them
-      state.config.ui.bar = { ...cleanBar(state.config.ui.bar), ...saved.bar };
       clear();
       return true;
     } catch (e) {
+      state.config.ui.bar = before; // the write failed: the settings keep the value they had
       fail(`${t("Settings not saved")}: ${errMsg(e)}`);
       return false;
     }

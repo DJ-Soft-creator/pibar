@@ -45,8 +45,12 @@ fn get_config(app: AppHandle) -> AppConfig {
 
 #[tauri::command]
 fn save_config(app: AppHandle, mut cfg: AppConfig) -> Result<(), String> {
-    // only the Rust core manages the quick bar position
-    cfg.ui.quick_pos = config::load(&app).ui.quick_pos;
+    // Owner protection (rule 2c): behind the bar's lock, the fields the Rust core owns (quick bar position,
+    // ui.bar.pinned, ui.bar.call_tap) are taken from the stored settings, so a window with a stale copy can
+    // never overwrite them (barcfg::keep_owned)
+    let _guard = barcfg::lock();
+    let stored = config::load(&app);
+    barcfg::keep_owned(&stored, &mut cfg);
     config::save(&app, &cfg)
 }
 

@@ -123,6 +123,12 @@ export function createQuickCall(deps: QuickCallDeps): QuickCallBridge {
         } finally {
           if (call.resolving === pending) call.resolving = null;
         }
+        // post-await re-check (rule 2b): the bar may have hung up while the session was resolved – this call is
+        // then over, and hooking or sending would leave the hook on the session and speak into a dead call
+        if (running !== call) {
+          console.warn("quick-call-send after the call ended – dropped", payload?.id);
+          return;
+        }
       }
       if (!tab.alive) {
         // the session died during the call: the bar hangs up (its words become a draft) and learns why

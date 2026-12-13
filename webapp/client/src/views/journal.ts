@@ -85,8 +85,9 @@ async function openDay(p: Project, call: boolean) {
   const meta = await invoke<MetaView>("meta_get");
   const list = meta.projects;
   const main = mainOf(list, p) ?? p;
-  // fresh host list when this device has none loaded; a failure reaches the toast, never an empty list
-  const sessions = state.sessions.get(main.hostId) ?? (await api.listSessions(main.hostId));
+  // always freshly queried (rule 2b: a find-or-create never trusts a possibly stale cache – the desktop does the
+  // same in quickBridge.daySession); a failure reaches the toast, never an empty list
+  const sessions = await api.listSessions(main.hostId);
   const target = await dayTarget(main, p, sessions, meta.sessionMeta, list);
   if (!target) return; // the night sheet was cancelled
   if (call) armed = target;

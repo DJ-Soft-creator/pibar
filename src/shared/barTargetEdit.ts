@@ -94,23 +94,28 @@ export interface BarSettingsSaved {
 }
 
 /**
- * Validate, then write: every project a target points at gets the standard day settings when it has none (spec
- * 2.3 – then the webapp shows its journal button too); an existing `daily` is never overwritten. The values go
- * to the caller only after `save` succeeded; when `save` fails the project is put back as it was and the error
- * reaches the caller (rules 2a/2b – no silent default, no half-written settings).
+ * Validate, then write. `save` receives the checked bar value **before** anything is written: the caller has to
+ * put that candidate into the state it persists and then save it (rule 2a – the save must carry exactly this
+ * value, never a stale one; src/main/barTargetSettings.ts does that and rolls it back on a failure). Every
+ * project a **day** target points at gets the standard day settings when it has none (spec 2.3 – then the
+ * webapp shows its journal button too); an existing `daily` is never overwritten and a target in another mode
+ * never adds one. When `save` fails the project is put back as it was and the error reaches the caller
+ * (rules 2a/2b – no silent default, no half-written settings).
  */
 export async function saveBarSettings(
   draft: BarSettingsDraft,
   projects: Project[],
-  save: () => Promise<void>,
+  save: (bar: BarSettingsSaved["bar"]) => Promise<void>,
 ): Promise<BarSettingsSaved> {
   const checked = checkBarSettings(draft, projects);
   if (!checked.value) throw new Error(checked.message ?? "Unknown bar target mode");
   const value = checked.value;
-  // the projects that need day settings, with their value before (undefined = none) for the rollback
+  // the projects that need day settings, with their value before (undefined = none) for the rollback; only the
+  // "day" mode lives from a project's daily settings – "new" and the rest never touch them
   const touched: { project: Project; before: DailyCfg | undefined }[] = [];
-  for (const id of [value.standard.projectId, value.alternative?.projectId]) {
-    const p = id ? projects.find((x) => x.id === id) : undefined;
+  for (const t of [value.standard, value.alternative]) {
+    if (t?.mode !== "day" || !t.projectId) continue;
+    const p = projects.find((x) => x.id === t.projectId);
     if (p && !p.daily) touched.push({ project: p, before: p.daily });
   }
   for (const { project } of touched) {
@@ -118,7 +123,7 @@ export async function saveBarSettings(
     project.updatedAt = Date.now();
   }
   try {
-    await save();
+    await save(value as unknown as Partial<BarCfg>);
   } catch (e) {
     for (const { project, before } of touched) {
       if (before === undefined) delete project.daily;

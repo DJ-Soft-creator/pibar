@@ -90,6 +90,16 @@ pub fn set_bar_pinned(app: &AppHandle, pinned: bool) -> Result<bool, String> {
     )
 }
 
+/// Owner protection for full saves (rule 2c): the quick bar's position (`ui.quick_pos`, quick.rs) and the bar's
+/// own settings (`ui.bar.pinned`, `ui.bar.call_tap`, changed only here) live in the Rust core. A full
+/// `save_config` from a window that holds a stale copy must therefore not overwrite them: the caller takes the
+/// lock, loads the stored settings and applies this to the incoming config before writing (lib.rs save_config).
+pub fn keep_owned(stored: &AppConfig, cfg: &mut AppConfig) {
+    cfg.ui.quick_pos = stored.ui.quick_pos;
+    cfg.ui.bar.pinned = stored.ui.bar.pinned;
+    cfg.ui.bar.call_tap = stored.ui.bar.call_tap.clone();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -146,6 +156,23 @@ mod tests {
         assert_eq!(inside.load(Ordering::SeqCst), 0);
         let stored = s.lock().unwrap().ui.bar.call_tap.clone();
         assert!(["rightOption", "rightCommand"].contains(&stored.as_str()), "mixed value: {stored}");
+    }
+
+    /// Owner protection (rule 2c): a full save from a window with a stale copy keeps the Rust-owned fields
+    /// (quick bar position, `ui.bar.pinned`, `ui.bar.call_tap`) and the window's own changes stay.
+    #[test]
+    fn a_full_save_keeps_the_owner_fields() {
+        let mut stored = AppConfig::default();
+        stored.ui.quick_pos = Some([10, 20]);
+        stored.ui.bar.pinned = true;
+        stored.ui.bar.call_tap = "rightOption".to_string();
+        let mut incoming = AppConfig::default(); // the stale window knows nothing about the bar's settings
+        incoming.ui.show_tools = true;
+        keep_owned(&stored, &mut incoming);
+        assert_eq!(incoming.ui.quick_pos, Some([10, 20]));
+        assert!(incoming.ui.bar.pinned, "a stale save must not unpin the bar");
+        assert_eq!(incoming.ui.bar.call_tap, "rightOption", "a stale save must not drop the call tap");
+        assert!(incoming.ui.show_tools, "the window's own change stays");
     }
 
     /// Rollback: a refused change leaves the configuration as it was.

@@ -208,6 +208,26 @@ describe("sending into the resolved session", () => {
     expect(tab.sent).toEqual(["eins", "zwei"]);
     expect(env.opened).toHaveLength(1);
   });
+
+  // Pflichtfall 1 – Concurrency/cancellation: the bar hangs up while the find-or-create is still running
+  it("drops an utterance when the call ended while the session was being resolved: no hook, no send", async () => {
+    const env = setup();
+    env.bridge.wire();
+    env.fire(QuickCallEvent.start, { target: TARGET });
+    let release!: (tab: FakeTab) => void;
+    env.holdOpen = new Promise<FakeTab>((r) => (release = r));
+    env.fire(QuickCallEvent.send, { id: 1, target: TARGET, text: "hallo" });
+    await settle();
+    env.fire(QuickCallEvent.end, undefined); // the bar hangs up while the session is resolved
+    const tab = makeTab();
+    env.tabs.push(tab);
+    release(tab);
+    await settle();
+    expect(tab.sent).toEqual([]); // the words do not go into a dead call
+    expect(tab.call).toBe(null); // and no hook is left on the session (no leak, rule 2b post-await re-check)
+    expect(env.bridge.active()).toBe(false);
+    expect(closed(env)).toHaveLength(1); // the release happened once, through the hang-up
+  });
 });
 
 describe("rolling back (rule 2a: the call keeps what it has)", () => {

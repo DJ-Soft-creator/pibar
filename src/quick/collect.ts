@@ -5,7 +5,8 @@
 // below the input only shows what `collector-state` says – its own countdown, "Jetzt senden" and the list.
 //
 // Rule 2a: nothing is cleared before the main window took the note, and the notes that went with a message are
-// removed only after that message went out. Rule 2b: every failure is shown in the hint line and reaches its
+// removed by the main window only after that message really went out: `emit("quick-submit")` is fire-and-forget
+// (rule 2c), so the bar carries the ids in the message (`QuickSubmit.taken`) and never removes them itself. Rule 2b: every failure is shown in the hint line and reaches its
 // caller – an error never turns into "nothing was collected".
 //
 // No DOM at import time: the elements of quick.html are injected, so collect.test.ts runs without a window (the
@@ -76,10 +77,9 @@ export interface Collect {
   dictated(): Promise<void>;
   /** The row's "Jetzt senden" button */
   sendNow(): Promise<void>;
-  /** A message that carries an attachment takes the collected notes of this target in front */
+  /** A message that carries an attachment takes the collected notes of this target in front and carries their
+   * ids (`parts.taken`) so the main window removes them once the message really went out (rule 2a/2c) */
   withCollected(parts: SendParts): SendParts;
-  /** The message went out: the notes that went with it are gone from the store */
-  afterSend(): Promise<void>;
   /** `collector-state` of the main window (null = nothing collected) */
   state(payload: CollectorState | null | undefined): void;
   /** The bar opened: ask the main window for the state */
@@ -139,12 +139,22 @@ export function createCollect(deps: CollectDeps): Collect {
   /** the list is open (⌄): it closes again when the bar closes */
   let open = false;
   let countdown = 0;
-  /** The notes a send took along; they leave the store only once that send went out (rule 2a) */
-  let taken: string[] = [];
 
   const make = deps.make ?? ((tag: string) => document.createElement(tag));
   const group = () => groupOfTarget(deps.target());
   const enabled = () => deps.bar().collect.enabled;
+
+  /** Drop one note in the main window (the × of a list row); it answers with the new state, so the list
+   * shows what is really stored. The sends never go through here: their notes leave the store in the main
+   * window once the message went out (QuickSubmit.taken, rule 2a/2c) */
+  async function remove(id: string): Promise<void> {
+    try {
+      await deps.emit(CollectorEvent.remove, { id });
+    } catch (e) {
+      deps.note(errMsg(e)); // the note stays in the list – it was never removed there
+      throw e;
+    }
+  }
 
   /** The × of a list row: the main window drops the note and tells us the new state */
   function dropButton(id: string): HTMLElement {
@@ -192,16 +202,6 @@ export function createCollect(deps: CollectDeps): Collect {
         return item;
       }),
     );
-  }
-
-  /** Drop one note in the main window; it answers with the new state, so the list shows what is really stored */
-  async function remove(id: string): Promise<void> {
-    try {
-      await deps.emit(CollectorEvent.remove, { id });
-    } catch (e) {
-      deps.note(errMsg(e)); // the note stays in the list – it was never removed there
-      throw e;
-    }
   }
 
   /** Put the text of the input away as one note of the target the bar shows (spec 2.6) */
@@ -272,19 +272,17 @@ export function createCollect(deps: CollectDeps): Collect {
     sendNow,
 
     withCollected(parts) {
-      taken = [];
       if (!enabled() || !deps.attachments()) return parts;
       // the same view the row draws: this target's notes, oldest first
       const view = collectView(payload, group(), true, deps.now());
       if (!view.count) return parts;
-      taken = view.entries.map((e) => e.id);
-      return { ...parts, text: `${composeCollected(view.entries, t("Collected notes"))}\n\n${parts.text}` };
-    },
-
-    async afterSend() {
-      const ids = taken;
-      taken = [];
-      for (const id of ids) await remove(id); // only now they are gone: the message went out (rule 2a)
+      // the ids travel with the message (QuickSubmit.taken): the main window removes them from the store only
+      // once the message really went out – the bar must not, because emit is fire-and-forget (rule 2a/2c)
+      return {
+        ...parts,
+        text: `${composeCollected(view.entries, t("Collected notes"))}\n\n${parts.text}`,
+        taken: view.entries.map((e) => e.id),
+      };
     },
 
     state(next) {

@@ -667,6 +667,12 @@ export interface QuickSubmit {
   /** Attached text files (go into the message as tagged blocks, format.ts withFiles) */
   files: { name: string; text: string }[];
   ocr: string | null;
+  /**
+   * Ids of collected notes that went with this message (collect.ts withCollected). The main window removes them
+   * from the collector only after the send succeeded – `emit` is fire-and-forget, so the bar must never remove
+   * them itself (rules 2a/2c).
+   */
+  taken?: string[];
 }
 
 /** Status of the double-tap listener (src-tauri/src/doubletap.rs) */

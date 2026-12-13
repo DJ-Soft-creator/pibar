@@ -94,6 +94,31 @@ describe("saveBarSettings (async: rule 2a, rollback, error propagation)", () => 
     expect(writes).toBe(0);
     expect(bare.daily).toBeUndefined();
   });
+  // rule 2a (wiring): save receives the checked bar value **before** the write – the caller puts that candidate
+  // into the state it persists (src/main/barTargetSettings.ts), so the save can never carry a stale stand
+  it("hands the checked bar value to save, so the persisted payload is exactly it (change → save → reload)", async () => {
+    const bare = project({ id: "p1" });
+    /** the fake disk: what the caller's save writes, as a reload of the settings would read it back */
+    const disk: { value?: { bar: { standard: { mode: string; projectId: string } }; projects: Project[] } } = {};
+    const res = await saveBarSettings(
+      draft({ standard: { mode: "day", projectId: "p1", preset: "" } }),
+      [bare],
+      async (bar) => {
+        disk.value = JSON.parse(JSON.stringify({ bar, projects: [bare] }));
+      },
+    );
+    expect(disk.value).toBeDefined();
+    expect(disk.value?.bar).toEqual(res.bar); // the save carries exactly the checked value, never a stale stand
+    expect(disk.value?.bar.standard.mode).toBe("day");
+    expect(disk.value?.projects[0].daily).toBeDefined(); // the day settings went with it
+  });
+
+  it("gives a target in mode 'new' no day settings: only the 'day' mode lives from them", async () => {
+    const bare = project({ id: "p1" });
+    await saveBarSettings(draft({ standard: { mode: "new", projectId: "p1", preset: "" } }), [bare], async () => {});
+    expect(bare.daily).toBeUndefined();
+  });
+
   it("puts a project back when the save fails and lets the caller see the error", async () => {
     const bare = project({ id: "p1" });
     const kept = project({ id: "p3", daily: { pattern: "Tag YYYY", switchAt: "04:30", night: "new" } });
