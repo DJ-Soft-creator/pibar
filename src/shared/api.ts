@@ -684,9 +684,16 @@ export const api = {
   setHotkey: (accel: string) => invoke<void>("set_hotkey", { accel }),
   /** Shortcut of the quick bar and why it could not be registered (null = registered) */
   hotkeyStatus: () => invoke<{ accel: string; error: string | null }>("hotkey_status"),
-  /** Returns the status code, see DoubleTapStatus */
+  /** Double tap of the bar (`ui.doubleTap`); returns the status code, see DoubleTapStatus */
   setDoubleTap: (key: string) => invoke<DoubleTapStatus>("set_double_tap", { key }),
   doubleTapStatus: () => invoke<DoubleTapStatus>("double_tap_status"),
+  /**
+   * Double tap that starts a call (`ui.bar.callTap`): validated and saved by Rust, which refuses a key the bar
+   * already uses. Returns the stored key; a rejection reaches the caller instead of a default.
+   */
+  setCallTap: (key: string) => invoke<string>("set_call_tap", { key }),
+  /** 📌 of the bar (`ui.bar.pinned`); returns the stored value */
+  setBarPinned: (pinned: boolean) => invoke<boolean>("set_bar_pinned", { pinned }),
   /** Tell the Rust core the UI language (for its messages and the tray menu) */
   setLanguage: (lang: string) => invoke<void>("set_language", { lang }),
   quickResetPos: () => invoke<void>("quick_reset_pos"),

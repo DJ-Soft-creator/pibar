@@ -1,4 +1,5 @@
-//! Quick launcher: global hotkey, floating input bar, screenshot and OCR.
+//! Quick launcher: global hotkey, floating input bar, screenshot and OCR. The bar's own settings
+//! (`ui.bar.pinned`, `ui.bar.call_tap`) live in barcfg.rs.
 
 use base64::Engine;
 use serde::Serialize;
@@ -27,13 +28,18 @@ pub fn show_main(app: &AppHandle) {
 /// Hide the bar and remember its position (in case it was moved)
 pub fn hide_quick(app: &AppHandle) {
     let Some(w) = app.get_webview_window(QUICK) else { return };
-    if w.is_visible().unwrap_or(false) {
-        if let Ok(p) = w.outer_position() {
-            let mut cfg = crate::config::load(app);
-            if cfg.ui.quick_pos != Some([p.x, p.y]) {
-                cfg.ui.quick_pos = Some([p.x, p.y]);
-                let _ = crate::config::save(app, &cfg);
-            }
+    if !w.is_visible().unwrap_or(false) {
+        let _ = w.hide();
+        return;
+    }
+    // remember the position (in case it was moved) under the same lock as the settings, so a new call tap and
+    // the position cannot clobber each other
+    let _guard = crate::barcfg::lock();
+    if let Ok(p) = w.outer_position() {
+        let mut cfg = crate::config::load(app);
+        if cfg.ui.quick_pos != Some([p.x, p.y]) {
+            cfg.ui.quick_pos = Some([p.x, p.y]);
+            let _ = crate::config::save(app, &cfg);
         }
     }
     let _ = w.hide();
@@ -83,17 +89,16 @@ pub fn fit_y(y: i32, height: i32, top: i32, bottom: i32, margin: i32) -> Option<
 
 /// Forget the remembered position: the next opening uses the default spot again
 pub fn reset_quick_pos(app: &AppHandle) {
+    let _guard = crate::barcfg::lock();
     let mut cfg = crate::config::load(app);
     cfg.ui.quick_pos = None;
     let _ = crate::config::save(app, &cfg);
 }
 
-pub fn toggle_quick(app: &AppHandle) {
+/// Show the bar where it belongs (remembered position, else under the mouse) and tell the page it is open.
+/// Unlike [`toggle_quick`] it never closes anything: the call tap uses it to bring the bar up on its own.
+pub fn show_quick(app: &AppHandle) {
     let Some(w) = app.get_webview_window(QUICK) else { return };
-    if w.is_visible().unwrap_or(false) {
-        hide_quick(app);
-        return;
-    }
     let monitors = app.available_monitors().unwrap_or_default();
     let saved = crate::config::load(app).ui.quick_pos;
     // only use the remembered position if it is still on a screen
@@ -125,6 +130,23 @@ pub fn toggle_quick(app: &AppHandle) {
     let _ = w.show();
     let _ = w.set_focus();
     let _ = app.emit_to(QUICK, "quick-show", ());
+}
+
+/// Bar shortcut: hide when it is open, show it otherwise
+pub fn toggle_quick(app: &AppHandle) {
+    let Some(w) = app.get_webview_window(QUICK) else { return };
+    if w.is_visible().unwrap_or(false) {
+        hide_quick(app);
+        return;
+    }
+    show_quick(app);
+}
+
+/// The call's double tap (spec 2.5): show the bar and ask it to start or stop a call. This package only
+/// opens the bar and emits `quick-call`; starting the call itself comes with P7.
+pub fn call_tap(app: &AppHandle) {
+    show_quick(app);
+    let _ = app.emit_to(QUICK, "quick-call", ());
 }
 
 /// Result of the last hotkey registration: (shortcut, error). Shown in the settings, since the start-up
