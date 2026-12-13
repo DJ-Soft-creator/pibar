@@ -1,6 +1,6 @@
 // Session organisation in the left column: own names, pins, colours and coloured groups, plus the context menus
 // of sessions, groups and a multi-selection (src/main/sessionSelect.ts). Stored in AppConfig.sessionMeta (key "<hostId>|<sessionPath>") and AppConfig.groups.
-import { api, SessionGroup, SessionMeta } from "../shared/api";
+import { api, type NotifySetting, SessionGroup, SessionMeta } from "../shared/api";
 import { copyText, h, errMsg, openModal, toast } from "../shared/dom";
 import { cleanTitle } from "../shared/format";
 import { t } from "../shared/i18n";
@@ -15,7 +15,8 @@ import { copySessionDialog } from "./sessionCopy";
 import { closeSession, loadSessions, renderHosts } from "./sessions";
 import { MAX_PARALLEL, SUBAGENT_LIMITS } from "../shared/llmLimits";
 import { installSubsession, subagentDialog } from "./subagents";
-import { colorLabelsFor, colorLabelsForKeys, subprojectEntries } from "./subprojects";
+import { notifyFor } from "../shared/barTarget";
+import { colorLabelsFor, colorLabelsForKeys, projectForSession, subprojectEntries } from "./subprojects";
 import { saveConfig, state } from "./state";
 import { refreshTermTabs } from "./terminal";
 import { isPendingKey } from "../shared/pendingSessions";
@@ -99,6 +100,19 @@ export function clearUnread(key: string) {
 /** Title shown in the list: own name, otherwise Pi's name or first message */
 export function displayTitle(key: string, fallback: string): string {
   return metaOf(key).name?.trim() || fallback;
+}
+
+/** What "Default" in the session menu means right now: the setting that counts without the session's own value
+ * (spec 2.7 – notifyFor, the same place activity.ts uses): the project's, else ui.notifyDone */
+function notifySettingDesc(key: string, hostId: string, cwd: string): string {
+  const list = state.config.projects ?? [];
+  const eff = notifyFor(
+    undefined, // what "Standard" means: the project's setting, not the session's own override
+    projectForSession(hostId, cwd, key),
+    list,
+    state.config.ui.notifyDone !== false ? "on" : "off",
+  );
+  return eff === "on" ? t("Currently: on") : eff === "off" ? t("Currently: off") : t("Currently: as configured");
 }
 
 // ---------- Dialogs ----------
@@ -437,6 +451,15 @@ export function sessionMenu(anchor: HTMLElement, s: SessionRef, at?: { x: number
           },
         }
       : { label: t("Mark as unread"), onSelect: () => setMeta(key, { unread: true }) },
+    { separator: true },
+    // notification of this session (spec 2.7): "standard" clears the override, so the project decides again
+    { heading: t("Notify") },
+    ...([undefined, "on", "off"] as (NotifySetting | undefined)[]).map((v): MenuEntry => ({
+      label: v === undefined ? t("Default") : t(v === "on" ? "On" : "Off"),
+      desc: v === undefined ? notifySettingDesc(key, s.hostId, s.cwd) : undefined,
+      selected: m.notify === v,
+      onSelect: () => setMeta(key, { notify: v }),
+    })),
     { separator: true },
     // a subagent of its own: an agent of the host works in a child session under this one (src/main/subagents.ts)
     ...(s.tab?.alive ? [{ label: t("New subagent …"), onSelect: () => s.tab && subagentDialog(s.tab) }] : []),

@@ -709,6 +709,14 @@ const de = {
   "{n} unread": "{n} ungelesen",
   "Notify me when Pi is done (while PiBar is in the background)":
     "Benachrichtigen, wenn Pi fertig ist (wenn PiBar im Hintergrund ist)",
+  // per-session and per-project notification (spec 2.7, JOURNAL_BAR_TASKS)
+  On: "An",
+  Notify: "Benachrichtigung",
+  "Notify when Pi is done": "Benachrichtigen, wenn Pi fertig ist",
+  "Session notifications": "Benachrichtigung für Sessions",
+  "Currently: on": "Derzeit: An",
+  "Currently: off": "Derzeit: Aus",
+  "Currently: as configured": "Derzeit: wie in den Einstellungen",
   Yesterday: "Gestern",
   Chat: "Chat",
   "Input tokens": "Eingabe-Token",

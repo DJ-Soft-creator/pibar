@@ -1,11 +1,15 @@
 // Which sessions are working, and which finished while you looked elsewhere: marks in the session list, counters at
-// the hosts, a badge on the app icon and (in the background) a system notification.
+// the hosts, a badge on the app icon and (in the background) a system notification. Whether a settled session
+// notifies at all is decided in one place: notifyFor (src/shared/barTarget.ts, spec 2.7).
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
+import type { NotifySetting } from "../shared/api";
+import { notifyFor } from "../shared/barTarget";
 import { h } from "../shared/dom";
 import { cleanTitle } from "../shared/format";
 import { t } from "../shared/i18n";
 import { playNotifySound, soundMode, soundVolume } from "../shared/notifySound";
+import { sessionProject } from "../shared/subprojects";
 import type { SessionTab } from "./sessionTab";
 import { state } from "./state";
 
@@ -74,12 +78,29 @@ export function markSettled(tab: SessionTab) {
     tab.unseen = true;
     if (!document.hasFocus()) {
       const ui = state.config.ui;
-      if (ui.notifyDone !== false) void notifyDone(tab);
-      // the sound has its own switch: notification, sound, both or neither
-      playNotifySound(soundMode(ui.notifySound), soundVolume(ui.notifySoundVolume), ui.notifySoundFile);
+      // the setting that counts for this session (spec 2.7): its own, its project's, else ui.notifyDone
+      const effective = settledNotify(tab, ui.notifyDone !== false);
+      if (effective !== "off") {
+        // "on" notifies even with ui.notifyDone off; null keeps today's rule, the sound has its own switch
+        if (effective === "on" || ui.notifyDone !== false) void notifyDone(tab);
+        playNotifySound(soundMode(ui.notifySound), soundVolume(ui.notifySoundVolume), ui.notifySoundFile);
+      }
     }
   }
   updateBadge();
+}
+
+/**
+ * The notification setting that counts for a settled tab (spec 2.7, notifyFor in one place): its meta, its project
+ * (subprojects inherit, src/shared/subprojects.ts), else the fallback from ui.notifyDone.
+ */
+export function settledNotify(
+  tab: Pick<SessionTab, "key" | "hostId" | "cwd">,
+  fallback: boolean,
+): NotifySetting | null {
+  const list = state.config.projects ?? [];
+  const meta = state.config.sessionMeta?.[tab.key];
+  return notifyFor(meta, sessionProject(list, tab.hostId, tab.cwd, meta), list, fallback ? "on" : "off");
 }
 
 /** The session is on screen: drop its "finished" mark */

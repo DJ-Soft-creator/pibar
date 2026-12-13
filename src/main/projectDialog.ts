@@ -93,6 +93,16 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
     ],
     isContextMode(mode) ? mode : "",
   );
+  // notification for the sessions here (spec 2.7): standard (session → project → ui.notifyDone), on or off;
+  // a subproject inherits it like the preset unless it keeps its own (PROJECT_SETTINGS)
+  const notifyNow = from("notify")?.notify;
+  const selNotify = h(
+    "select",
+    {},
+    h("option", { value: "", selected: notifyNow !== "on" && notifyNow !== "off" }, t("Default")),
+    h("option", { value: "on", selected: notifyNow === "on" }, t("On")),
+    h("option", { value: "off", selected: notifyNow === "off" }, t("Off")),
+  ) as HTMLSelectElement;
   // own colour of the project in the session list (rail and heading band)
   const selColor = h(
     "select",
@@ -178,8 +188,10 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
       colors.setDisabled(off);
       if (off) colors.set(cleanColorLabels(inherited?.colorLabels));
     },
-    // "notify" has no switch here yet (the session menu and the settings decide it), so there is nothing to lock
-    notify: () => {},
+    notify: (off) => {
+      selNotify.disabled = off;
+      if (off) selNotify.value = notifyNow ?? "";
+    },
   };
   const inheritRow = (s: ProjectSetting) => {
     if (!sub) return null;
@@ -210,6 +222,9 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
     const dir = sub ? (main?.dir ?? "") : inDir.value.trim();
     if (!dir) return toast(t("Choose a folder for the project."), "err");
     const system = owns("systemPrompt") && isSystemPromptChoice(selSystem.value) ? selSystem.value : undefined;
+    // only the two real values are stored; anything else (an emptied select) counts as "standard"
+    const notify =
+      owns("notify") && (selNotify.value === "on" || selNotify.value === "off") ? selNotify.value : undefined;
     const custom = owns("systemPrompt") ? inCustom.value.trim() : "";
     if (system === "custom" && !custom) {
       inCustom.focus();
@@ -230,6 +245,7 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
       customPrompt: custom,
       spec: inSpec.value.trim(),
       colorLabels: Object.keys(labels).length ? labels : undefined,
+      notify,
       color: selColor.value || undefined,
       parentId: up?.id,
       own: sub ? PROJECT_SETTINGS.filter(kept) : undefined,
@@ -293,6 +309,8 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
             ),
           ),
       row(t("Colour"), selColor),
+      row(t("Session notifications"), selNotify),
+      inheritRow("notify"),
       row(t("Inference preset"), selPreset),
       inheritRow("preset"),
       row(t("View"), selView),

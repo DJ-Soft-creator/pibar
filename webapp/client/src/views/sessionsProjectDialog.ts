@@ -24,7 +24,7 @@ import { isChatMode, VIEWS } from "@shared/chatViews";
 import { isContextMode } from "@shared/contextMode";
 
 /** The settings this dialog edits (all of them, like the desktop's dialog) */
-const EDITED: ProjectSetting[] = ["preset", "view", "contextMode", "systemPrompt", "spec", "colors"];
+const EDITED: ProjectSetting[] = ["preset", "view", "contextMode", "systemPrompt", "spec", "colors", "notify"];
 
 /** A select with "Default of the settings" first */
 function choice(options: [string, string][], value: string | undefined): HTMLSelectElement {
@@ -97,6 +97,16 @@ export function projectDialog(existing?: Project, hostId?: string, dir?: string,
     void loadSharedConfig().then((c) => {
       for (const x of c?.presets ?? []) selPreset.append(h("option", { value: x.id, selected: x.id === presetNow }, x.name));
     });
+  // notification for the sessions here (spec 2.7): standard (session → project → the webapp's default rule), on
+  // or off; a subproject inherits it like the preset unless it keeps its own
+  const notifyNow = from("notify")?.notify;
+  const selNotify = h(
+    "select",
+    {},
+    h("option", { value: "", selected: notifyNow !== "on" && notifyNow !== "off" }, t("Default")),
+    h("option", { value: "on", selected: notifyNow === "on" }, t("On")),
+    h("option", { value: "off", selected: notifyNow === "off" }, t("Off")),
+  );
   const viewNow = from("view")?.view;
   const selView = choice(
     VIEWS.map(([v, label]) => [v, t(label)]),
@@ -179,6 +189,10 @@ export function projectDialog(existing?: Project, hostId?: string, dir?: string,
         if (off) input.value = labels[COLORS[i]!] ?? "";
       });
     },
+    notify: (off) => {
+      selNotify.disabled = off;
+      if (off) selNotify.value = notifyNow ?? "";
+    },
   };
   const inheritSwitch = (s: ProjectSetting) => {
     if (!sub) return null;
@@ -219,6 +233,8 @@ export function projectDialog(existing?: Project, hostId?: string, dir?: string,
       preset: owns("preset") ? selPreset.value : undefined,
       view: owns("view") ? selView.value : undefined,
       contextMode: owns("contextMode") && isContextMode(selMode.value) ? selMode.value : undefined,
+      // only the two real values are stored; anything else counts as "standard"
+      notify: owns("notify") && (selNotify.value === "on" || selNotify.value === "off") ? selNotify.value : undefined,
       parentId: up?.id,
       own: sub ? [...kept, ...EDITED.filter(owns)] : undefined,
     };
@@ -261,6 +277,8 @@ export function projectDialog(existing?: Project, hostId?: string, dir?: string,
       inheritSwitch("view"),
       field(t("Context mode"), selMode),
       inheritSwitch("contextMode"),
+      field(t("Session notifications"), selNotify),
+      inheritSwitch("notify"),
       field(t("Pi system prompt"), sel),
       customField,
       inheritSwitch("systemPrompt"),

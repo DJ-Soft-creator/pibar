@@ -1,21 +1,32 @@
-// Tests for the meta patch of the "New session" dialog: group and colour chosen at the start.
+// Tests of the "New session" dialog's meta patch (src/shared/sessionStartMeta.ts): group and colour as before,
+// and the notification hook stores only the deviation from its pre-filled value (spec 2.7).
 import { describe, expect, it } from "vitest";
-import { startMetaPatch } from "./sessionStartMeta";
+import { notifyPatch, startMetaPatch } from "./sessionStartMeta";
 
-describe("startMetaPatch", () => {
-  it("writes nothing when neither group nor colour is chosen", () => {
+describe("startMetaPatch (unchanged from before)", () => {
+  it("group pins, colour adds, nothing chosen = no patch", () => {
     expect(startMetaPatch("", "")).toBeNull();
-  });
-
-  it("keeps only the group and clears an old pin", () => {
     expect(startMetaPatch("g1", "")).toEqual({ group: "g1", pinned: false });
-  });
-
-  it("keeps only the colour", () => {
-    expect(startMetaPatch("", "blue")).toEqual({ color: "blue" });
-  });
-
-  it("combines group and colour in one patch", () => {
+    expect(startMetaPatch("", "red")).toEqual({ color: "red" });
     expect(startMetaPatch("g1", "red")).toEqual({ group: "g1", pinned: false, color: "red" });
+  });
+});
+
+describe("notifyPatch: only the deviation is stored", () => {
+  it("an untouched hook (pre-filled value kept) stores nothing", () => {
+    expect(notifyPatch("on", true)).toBeNull();
+    expect(notifyPatch("off", false)).toBeNull();
+  });
+
+  it("a hook changed away from the pre-filled value stores on/off", () => {
+    expect(notifyPatch("on", false)).toEqual({ notify: "off" });
+    expect(notifyPatch("off", true)).toEqual({ notify: "on" });
+  });
+
+  it("the patch is a fresh object; the pre-fill itself is never changed", () => {
+    const patch = notifyPatch("off", true);
+    expect(patch).toEqual({ notify: "on" });
+    expect(patch).not.toBeUndefined();
+    expect(notifyPatch("off", true)).not.toBe(patch);
   });
 });

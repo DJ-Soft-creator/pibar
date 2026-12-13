@@ -1,5 +1,6 @@
 // Web push (task J3): subscription checks (only https endpoints of known push services), VAPID keys kept in DATA_DIR,
 // "answer finished" for users who had the session open (not while it is on their screen, only with host rights),
+// the per-session and per-project setting of spec 2.7 ("on" without a watch, "off" never, unset = the old rule),
 // due reminders from the meta store exactly once, gone subscriptions removed, and the push_* commands.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
@@ -13,6 +14,7 @@ import { PiManager } from "../src/server/host/pi.js";
 import { sessionKey, UserMetaStores } from "../src/server/meta.js";
 import { parseSubscription, PushService, sessionTitle, startWebPush, stopWebPush, type PushMessage, type Sender } from "../src/server/push.js";
 import { Store, type UserRecord } from "../src/server/store.js";
+import { readFileSync } from "node:fs";
 import { fakeHost } from "./fakeHost.js";
 
 const SUB = (n = 1) => ({
@@ -139,6 +141,137 @@ test("answer finished in a new session (no file yet): matched by host and folder
   s.push.watch(s.anna, "dev-anna-1", "fake", null, "/other", false);
   const other = pi.open(f.host, "/w/else");
   assert.equal(await s.push.settled(other.handle), 0);
+});
+
+/**
+ * A minimal Pi stand-in for the notification tests: settled() only asks the PiManager for the handle's info, so
+ * no fake Pi process is needed (and no teardown race with the temp folder's cleanup).
+ */
+function stubPi(info: { hostId: string; sessionPath: string | null; cwd: string }): PiManager {
+  return { info: () => info } as unknown as PiManager;
+}
+
+test("notify on: pushed even though the session was never open on the phone – but not while it is on a screen", async (t) => {
+  const path = "/s/on.jsonl";
+  const s = await setup(t, { pi: stubPi({ hostId: "fake", sessionPath: path, cwd: "/w" }) });
+  s.push.subscribe(s.anna, SUB(1), "en");
+  s.meta.setSession(sessionKey("fake", path), { name: "A", notify: "on" });
+  // no watch at all (never opened on the phone): "on" pushes anyway
+  assert.equal(await s.push.settled(1), 1);
+  assert.equal(s.sent[0]?.msg.body, "A");
+  // while a device shows the chat, even "on" keeps quiet
+  s.push.watch(s.anna, "dev-anna-1", "fake", path, "/w", true);
+  assert.equal(await s.push.settled(1), 0);
+});
+
+test("notify off: never pushed – not even while it was open on the phone", async (t) => {
+  const path = "/s/off.jsonl";
+  const s = await setup(t, { pi: stubPi({ hostId: "fake", sessionPath: path, cwd: "/w" }) });
+  s.push.subscribe(s.anna, SUB(1), "en");
+  s.meta.setSession(sessionKey("fake", path), { name: "Off", notify: "off" });
+  // watched, phone locked – the old rule would push here, "off" must not
+  s.push.watch(s.anna, "dev-anna-1", "fake", path, "/w", false);
+  assert.equal(await s.push.settled(1), 0);
+  assert.equal(s.sent.length, 0);
+});
+
+test("notify: the project decides, subprojects inherit, meta.project counts", async (t) => {
+  const s = await setup(t);
+  const proj = { id: "p1", name: "P", hostId: "fake", dir: "/w/proj", collapsed: false };
+  s.meta.setProject("p1", { ...proj, notify: "on" });
+  s.meta.setProject("p2", { ...proj, id: "p2", parentId: "p1", name: "Web" });
+  // one service with a stub Pi: every "session" registers its info here
+  const infos = new Map<number, { hostId: string; sessionPath: string | null; cwd: string }>();
+  const pi = { info: (h: number) => infos.get(h) } as unknown as PiManager;
+  const push2 = new PushService({ dataDir: s.dir, store: s.store, metas: s.metas, pi, sender: () => Promise.resolve() });
+  t.after(() => push2.stop());
+  push2.subscribe(s.anna, SUB(1), "en");
+  let handle = 0;
+  const session = (path: string, cwd: string, meta?: Record<string, unknown>) => {
+    if (meta) s.meta.setSession(sessionKey("fake", path), meta);
+    const h = ++handle;
+    infos.set(h, { hostId: "fake", sessionPath: path, cwd });
+    return h;
+  };
+  // in the project folder: the project's "on" pushes without a watch; a subproject inherits it
+  assert.equal(await push2.settled(session("/s/a.jsonl", "/w/proj")), 1);
+  assert.equal(await push2.settled(session("/s/b.jsonl", "/w/proj", { subproject: "p2" })), 1, "the subproject inherits");
+  // outside any folder: nothing set → the old "was open" rule applies
+  push2.watch(s.anna, "dev-anna-1", "fake", null, "/elsewhere", false);
+  assert.equal(await push2.settled(session("/s/c.jsonl", "/elsewhere")), 1);
+  // moved into the project (meta.project): the project's "on" counts, even without a watch there
+  assert.equal(await push2.settled(session("/s/d.jsonl", "/elsewhere", { project: "p1" })), 1);
+});
+
+test("notify: concurrent settles and a meta write keep the stores intact (concurrency)", async (t) => {
+  const k1 = "/s/c1.jsonl";
+  const k2 = "/s/c2.jsonl";
+  const infos = new Map<number, { hostId: string; sessionPath: string | null; cwd: string }>([
+    [1, { hostId: "fake", sessionPath: k1, cwd: "/w" }],
+    [2, { hostId: "fake", sessionPath: k2, cwd: "/w" }],
+  ]);
+  const pi = { info: (h: number) => infos.get(h) } as unknown as PiManager;
+  const s = await setup(t, { pi });
+  s.push.subscribe(s.anna, SUB(1), "en");
+  s.meta.setSession(sessionKey("fake", k1), { name: "C1", notify: "on" });
+  s.meta.setSession(sessionKey("fake", k2), { name: "C2", notify: "on", remindAt: Date.now() + 3600_000 });
+  // two settles at the same time while the meta store is written from "another device"
+  const [a, b] = await Promise.all([
+    s.push.settled(1),
+    s.push.settled(2).then((r) => {
+      s.meta.setSession(sessionKey("fake", k2), { name: "C2", notify: "on", color: "red" });
+      return r;
+    }),
+  ]);
+  assert.equal(a, 1);
+  assert.equal(b, 1);
+  assert.equal(s.sent.length, 2);
+  // the meta store survived the interleaved write, the subscription file still parses
+  assert.equal(s.meta.state.sessions[sessionKey("fake", k2)]?.value?.color, "red");
+  assert.equal(s.push.subscriptionsOf(s.anna.id).length, 1);
+  const file = JSON.parse(readFileSync(join(s.dir, "push.json"), "utf8")) as { subscriptions: unknown[] };
+  assert.equal(file.subscriptions.length, 1);
+});
+
+test("notify: a failing push keeps subscriptions, meta and push data intact (rollback)", async (t) => {
+  const path = "/s/rb.jsonl";
+  const s = await setup(t, { pi: stubPi({ hostId: "fake", sessionPath: path, cwd: "/w" }) });
+  // two devices of anna: the first accepts, the second fails mid-way with a server error
+  s.push.subscribe(s.anna, SUB(1), "en");
+  s.push.subscribe(s.anna, { ...SUB(2), endpoint: "https://push.apple.com/QK2abcdefghijklmnop" }, "en");
+  const sent: { endpoint: string; msg: PushMessage }[] = [];
+  const mixed: Sender = (sub, payload) => {
+    if (sub.endpoint.includes("QK2")) return Promise.reject(Object.assign(new Error("boom"), { statusCode: 500 }));
+    sent.push({ endpoint: sub.endpoint, msg: JSON.parse(payload) as PushMessage });
+    return Promise.resolve();
+  };
+  const push2 = new PushService({ dataDir: s.dir, store: s.store, metas: s.metas, pi: stubPi({ hostId: "fake", sessionPath: path, cwd: "/w" }), sender: mixed });
+  t.after(() => push2.stop());
+  s.meta.setSession(sessionKey("fake", path), { name: "RB", notify: "on" });
+  assert.equal(await push2.settled(1), 1, "the working device got it");
+  assert.equal(sent.length, 1);
+  // the failed device's subscription was not dropped, the meta and the files are intact
+  assert.equal(push2.subscriptionsOf(s.anna.id).length, 2);
+  assert.equal(s.meta.state.sessions[sessionKey("fake", path)]?.value?.name, "RB");
+  const file = JSON.parse(readFileSync(join(s.dir, "push.json"), "utf8")) as { subscriptions: unknown[] };
+  assert.equal(file.subscriptions.length, 2);
+});
+
+test("notify: a broken meta store reaches the caller of settled, no silent empty default (error propagation)", async (t) => {
+  const path = "/s/err.jsonl";
+  const s = await setup(t, { pi: stubPi({ hostId: "fake", sessionPath: path, cwd: "/w" }) });
+  s.push.subscribe(s.anna, SUB(1), "en");
+  s.meta.setSession(sessionKey("fake", path), { name: "E", notify: "on" });
+  // reading the user's store fails (e.g. a corrupt file): the rejection must reach settled()'s caller
+  const broken = Object.create(Object.getPrototypeOf(s.metas)) as UserMetaStores & { of(id: string): never };
+  broken.of = () => {
+    throw new Error("Corrupt meta file");
+  };
+  const push2 = new PushService({ dataDir: s.dir, store: s.store, metas: broken, pi: stubPi({ hostId: "fake", sessionPath: path, cwd: "/w" }) });
+  t.after(() => push2.stop());
+  await assert.rejects(() => push2.settled(1), /Corrupt meta file/);
+  // and the healthy store is untouched by the failure
+  assert.equal(s.meta.state.sessions[sessionKey("fake", path)]?.value?.name, "E");
 });
 
 test("reminders: due ones pushed once, a new time again, overdue ones at the first start silently", async (t) => {

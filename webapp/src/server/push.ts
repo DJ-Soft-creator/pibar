@@ -7,6 +7,8 @@
 //   reminders already notified ("<user id>|<session key>" → remindAt), so a restart does not notify twice.
 // - Which sessions a user "had open" is told by the client (push_watch): the open chat, refreshed while the page is
 //   visible. While a device shows that very chat, no push is sent for it (the user sees the answer anyway).
+// - Per session and project (spec 2.7, notifyRule.ts): "off" means never, "on" means also without a watch on the
+//   phone (still not while the chat is on a screen), unset keeps the "was open" rule above.
 // - Endpoints must be https on a known push service – the server POSTs to them, so no user can point it elsewhere.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -14,7 +16,8 @@ import { basename, join } from "node:path";
 import webpush from "web-push";
 import { canUseHost } from "./helpers.js";
 import type { PiManager } from "./host/pi.js";
-import { keyHost, sessionKey, type UserMetaStores } from "./meta.js";
+import { keyHost, sessionKey, type ProjectValue, type UserMetaStores } from "./meta.js";
+import { notifyFor, type NotifyProject } from "./notifyRule.js";
 import type { Store, UserRecord } from "./store.js";
 import { isRecord } from "./validation.js";
 
@@ -164,7 +167,11 @@ export class PushService {
       this.stops.push(
         pi.addListener({
           onEvent: (handle, _seq, event) => {
-            if (isRecord(event) && event.type === "agent_settled") void this.settled(handle);
+            // a failure of the check (a user's meta store gone, …) must be visible, not swallowed (rule 2b)
+            if (isRecord(event) && event.type === "agent_settled")
+              this.settled(handle).catch((e) =>
+                console.error(`[pibar-webapp] push check failed: ${e instanceof Error ? e.message : String(e)}`),
+              );
           },
           onExit: () => {},
         }),
@@ -277,7 +284,17 @@ export class PushService {
     return [...this.opts.store.users.values()].filter((u) => canUseHost(u, hostId) && this.subscriptionsOf(u.id).length > 0);
   }
 
-  /** Pi finished an answer: tell the users who had this session open and do not see it right now */
+  /** The user's live projects for the notification rule (notifyRule.ts) */
+  private userProjects(userId: string): NotifyProject[] {
+    const state = this.opts.metas?.of(userId).state;
+    return state ? Object.values(state.projects).map((e) => e.value).filter((p): p is ProjectValue => p !== null) : [];
+  }
+
+  /**
+   * Pi finished an answer: tell the users whose setting allows it and who do not see it right now. A failure while
+   * reading one user's meta (or looking up projects) does not stop the others but reaches the caller as a
+   * rejection (rule 2b: no silent empty default).
+   */
   async settled(handle: number): Promise<number> {
     const info = this.opts.pi?.info(handle);
     if (!info) return 0;
@@ -285,24 +302,36 @@ export class PushService {
     if (info.sessionPath) keys.push(watchKey(info.hostId, null, info.cwd));
     const now = this.now();
     let sent = 0;
+    const failures: unknown[] = [];
     for (const user of this.liveUsers(info.hostId)) {
-      const metaValue = info.sessionPath
-        ? this.opts.metas?.of(user.id).state.sessions[sessionKey(info.hostId, info.sessionPath)]?.value
-        : null;
-      const title = sessionTitle(metaValue, info.cwd);
-      const w = this.watches.get(user.id);
-      const watched = keys.some((k) => {
-        const at = w?.get(k);
-        return at !== undefined && now - at <= WATCH_MS;
-      });
-      if (!watched || this.onScreen(user.id, keys)) continue;
-      sent += await this.notifyUser(user.id, (lang) => ({
-        title: tr("done", lang),
-        body: title || tr("session", lang),
-        tag: `done:${keys[0]}`,
-        data: { hostId: info.hostId, path: info.sessionPath, cwd: info.cwd, title },
-      }));
+      try {
+        const metaValue = info.sessionPath
+          ? this.opts.metas?.of(user.id).state.sessions[sessionKey(info.hostId, info.sessionPath)]?.value
+          : null;
+        // spec 2.7: the session's setting, its user's project's (inherited), else nothing set
+        const setting = notifyFor(metaValue ?? undefined, this.userProjects(user.id), info.hostId, info.cwd);
+        if (setting === "off") continue;
+        const w = this.watches.get(user.id);
+        const watched = keys.some((k) => {
+          const at = w?.get(k);
+          return at !== undefined && now - at <= WATCH_MS;
+        });
+        // "on" pushes even without a watch; a chat on a screen still keeps every push away
+        if (this.onScreen(user.id, keys)) continue;
+        if (setting !== "on" && !watched) continue;
+        const title = sessionTitle(metaValue, info.cwd);
+        sent += await this.notifyUser(user.id, (lang) => ({
+          title: tr("done", lang),
+          body: title || tr("session", lang),
+          tag: `done:${keys[0]}`,
+          data: { hostId: info.hostId, path: info.sessionPath, cwd: info.cwd, title },
+        }));
+      } catch (e) {
+        failures.push(e);
+      }
     }
+    if (failures.length === 1) throw failures[0];
+    if (failures.length > 1) throw new AggregateError(failures, `the push check failed for ${failures.length} users`);
     return sent;
   }
 
