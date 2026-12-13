@@ -143,6 +143,59 @@ textarea {
   background: var(--q-hover);
   color: var(--q-text);
 }
+/* ⇄ switch to the alternative target (ui.bar.alternative, spec 2.3): only shown while one is set */
+.qswitch {
+  flex: none;
+  max-width: 150px;
+  border: none;
+  background: transparent;
+  color: var(--q-muted);
+  font-size: calc(12px * var(--fs));
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.qswitch:hover {
+  background: var(--q-hover);
+  color: var(--q-text);
+}
+.qswitch.on {
+  color: var(--q-accent);
+}
+/* night question inline in the bar (spec 2.2): shown only while it is due */
+.qnight {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 2px 44px;
+  padding: 5px 8px;
+  border: 1px solid var(--q-border);
+  border-radius: 10px;
+  background: var(--q-seg);
+  font-size: calc(12px * var(--fs));
+}
+.qnight-text {
+  flex: 1;
+  min-width: 0;
+}
+.qnight-btn {
+  flex: none;
+  border: 1px solid var(--q-border);
+  background: var(--q-bg);
+  color: var(--q-text);
+  border-radius: 7px;
+  padding: 2px 8px;
+  font-size: calc(12px * var(--fs));
+  cursor: pointer;
+}
+.qnight-btn:hover {
+  border-color: var(--q-accent);
+  color: var(--q-accent);
+}
 .qsend {
   flex: none;
   width: 40px;

@@ -51,6 +51,12 @@
           </svg>
         </button>
       </div>
+      <!-- night question (spec 2.2): continue yesterday's day session or start a new one for today -->
+      <div class="qnight" id="q-night" hidden>
+        <span class="qnight-text" id="q-night-text"></span>
+        <button type="button" id="q-night-keep" class="qnight-btn" data-i18n="Continue">Weiter</button>
+        <button type="button" id="q-night-new" class="qnight-btn" data-i18n="New">Neu</button>
+      </div>
       <div class="qfiles" id="q-files" hidden></div>
       <div class="qattach" id="q-attach" hidden>
         <img id="q-thumb" alt="Screenshot" />
@@ -75,6 +81,15 @@
       </div>
       <div class="qfoot" data-tauri-drag-region data-i18n-title="Drag at π or the edge to move">
         <select id="q-target" class="qtarget" data-i18n-title="Where does the message go?"></select>
+        <!-- ⇄ switch to the alternative target (ui.bar.alternative, spec 2.3); hidden while none is set -->
+        <button
+          type="button"
+          id="q-switch"
+          class="qswitch"
+          aria-pressed="false"
+          data-i18n-title="Switch between the standard target and the alternative one"
+          hidden
+        ></button>
         <span
           class="qhint"
           data-tauri-drag-region

@@ -152,7 +152,15 @@ flowchart LR
 
 | File | Responsibility | Key symbols |
 | --- | --- | --- |
-| [`quick/index.ts`](../src/quick/index.ts) | Input, target, preset or model/thinking, attached files, screenshot/OCR, send; the 📌 pin (`ui.bar.pinned`) and the focus rule that keeps a pinned bar open | [`submit`](../src/quick/index.ts), [`addFiles`](../src/quick/index.ts), [`keepSession`](../src/quick/index.ts), [`takeShot`](../src/quick/index.ts), [`runOcr`](../src/quick/index.ts), [`renderTargets`](../src/quick/index.ts), [`renderPresets`](../src/quick/index.ts), [`renderModels`](../src/quick/index.ts), [`fit`](../src/quick/index.ts), [`renderPin`](../src/quick/index.ts), [`stayOpen`](../src/quick/index.ts) |
+| [`quick/index.ts`](../src/quick/index.ts) | Wiring of the bar only: it builds the picker and the sender, draws the bar from the picker's plan ([`redraw`](../src/quick/index.ts)) and listens to `quick-show`, `main-active`, `quick-sent`, `quick-call` (P7), `theme-changed` and `language-changed`; the 📌 pin ([`renderPin`](../src/quick/index.ts), copy of `ui.bar.pinned`) and [`stayOpen`](../src/quick/index.ts) | [`redraw`](../src/quick/index.ts), [`open`](../src/quick/index.ts), [`hide`](../src/quick/index.ts), [`submit`](../src/quick/index.ts), [`send`](../src/quick/index.ts), [`renderPin`](../src/quick/index.ts), [`stayOpen`](../src/quick/index.ts) |
+| [`quick/pick.ts`](../src/quick/pick.ts) | The bar's choice (spec 2.3) and its night question (2.2) with the settings, session lists, device storage, clock and drawing injected: what an opening resets (a manual target lasts until the bar closes), the ⇄ switch and its way back to the standard target at the switch time, the stored night answer, the "last" target from `quick-sent` and [`plan`](../src/quick/pick.ts) – the one place that works out the target a send uses; every opening has its own generation, so an older one commits nothing (rule 2b); tested in [`pick.test.ts`](../src/quick/pick.test.ts) | [`createPicker`](../src/quick/pick.ts), [`PickPlan`](../src/quick/pick.ts), [`PickDeps`](../src/quick/pick.ts), [`Picker`](../src/quick/pick.ts) |
+| [`quick/send.ts`](../src/quick/send.ts) | The send of the bar: one latch so two Enters cannot send twice, the payload with the target and journal day from the plan, and the cleanup (clear the bar, hide it) only once the message is away – a failure is shown in the hint line and rethrown, nothing is half-sent; tested in [`send.test.ts`](../src/quick/send.test.ts) | [`createSender`](../src/quick/send.ts), [`SendDeps`](../src/quick/send.ts), [`SendParts`](../src/quick/send.ts), [`isSending`](../src/quick/send.ts) |
+| [`quick/targets.ts`](../src/quick/targets.ts) | Drawing the target row: the configured target on top (day session, session sent last, project or "choose in the bar") above the manual choices, the ⇄ switch (only with `ui.bar.alternative`), the night question inline and the send button with its reason | [`renderTarget`](../src/quick/targets.ts), [`renderSwitch`](../src/quick/targets.ts), [`renderNight`](../src/quick/targets.ts), [`renderSend`](../src/quick/targets.ts), [`wireTargets`](../src/quick/targets.ts) |
+| [`quick/models.ts`](../src/quick/models.ts) | Preset, model and thinking dropdowns of the bar with the model cache per host; an existing session keeps its model, the configured target (`kind: "bar"`) sends nothing until something is picked, and what is picked survives a change of the target (rule 2a) | [`renderPresets`](../src/quick/models.ts), [`renderModels`](../src/quick/models.ts), [`renderEffort`](../src/quick/models.ts), [`loadModels`](../src/quick/models.ts), [`keepSession`](../src/quick/models.ts), [`selectedModel`](../src/quick/models.ts), [`currentPreset`](../src/quick/models.ts), [`wireModels`](../src/quick/models.ts) |
+| [`quick/attach.ts`](../src/quick/attach.ts) | Screenshot (⌘⇧2, `capture_screen`), its OCR (`ocr_image`) and the attached files (pick, drop, paste) as chips; a failing capture or OCR shows its error instead of looking empty | [`takeShot`](../src/quick/attach.ts), [`runOcr`](../src/quick/attach.ts), [`setMode`](../src/quick/attach.ts), [`clearAttachment`](../src/quick/attach.ts), [`renderFiles`](../src/quick/attach.ts), [`addFiles`](../src/quick/attach.ts), [`wireAttach`](../src/quick/attach.ts) |
+| [`quick/state.ts`](../src/quick/state.ts) | The volatile state of the bar (settings, session lists, screenshot, files, 📌 copy, `sending`, the generation of the current opening and the choice: slot, manual target, night answer, last session); no DOM, so [`pick.ts`](../src/quick/pick.ts) is testable on it | [`state`](../src/quick/state.ts), [`freshState`](../src/quick/state.ts), [`beginOpen`](../src/quick/state.ts), [`isOpening`](../src/quick/state.ts), [`manualTarget`](../src/quick/state.ts), [`fallbackPlace`](../src/quick/state.ts) |
+| [`quick/dom.ts`](../src/quick/dom.ts) | The bar's window access: the elements of `quick.html`, the hint line (a note, an error in red, a kept reason) and localStorage – reading never throws, writing does ([`writeStore`](../src/quick/dom.ts)) | [`input`](../src/quick/dom.ts), [`target`](../src/quick/dom.ts), [`sendBtn`](../src/quick/dom.ts), [`switchBtn`](../src/quick/dom.ts), [`showError`](../src/quick/dom.ts), [`showHint`](../src/quick/dom.ts), [`setHint`](../src/quick/dom.ts), [`readStore`](../src/quick/dom.ts), [`writeStore`](../src/quick/dom.ts) |
+| [`quick/size.ts`](../src/quick/size.ts) | Growing the text field with its content and asking `resize_quick` for a new window height only when it really changes | [`fit`](../src/quick/size.ts) |
 | [`quick/focus.ts`](../src/quick/focus.ts) | When the bar closes because it lost the focus: pinned (`ui.bar.pinned`) or something running (`stayOpen`, P7 adds "a call is running") keeps it open; Esc and the shortcut hide it anyway; one generation counter drops an older, still waiting close | [`focusHandler`](../src/quick/focus.ts), [`hideOnBlur`](../src/quick/focus.ts), [`FocusState`](../src/quick/focus.ts) |
 | [`shared/api.ts`](../src/shared/api.ts) | Types and `invoke` calls into the Rust core | [`api`](../src/shared/api.ts), [`QuickSubmit`](../src/shared/api.ts), [`AppConfig`](../src/shared/api.ts), [`Reminder`](../src/shared/api.ts) |
 | [`shared/exitGuard.ts`](../src/shared/exitGuard.ts) | Guard for `pi-exit` events, pure logic: only the tab that still owns the handle (or its background run's handle) may be ended by the event – a restart drops the old handle first, so the late exit of the killed process is ignored; tested in `exitGuard.test.ts` | [`exitTargetsTab`](../src/shared/exitGuard.ts), [`ExitTarget`](../src/shared/exitGuard.ts) |
@@ -186,6 +194,7 @@ flowchart LR
 | [`shared/barTargetEdit.ts`](../src/shared/barTargetEdit.ts) | The "PiBar" settings section as pure logic (spec 2.3): [`checkBarSettings`](../src/shared/barTargetEdit.ts) checks the edited draft (a known mode, a project that exists, minutes 1 … 120) and [`saveBarSettings`](../src/shared/barTargetEdit.ts) writes it – a project a target points at gets the standard day settings when it has none, an existing `daily` is kept, a refused value writes nothing and a failed save puts the project back and lets the error reach the caller | [`checkBarSettings`](../src/shared/barTargetEdit.ts), [`saveBarSettings`](../src/shared/barTargetEdit.ts) |
 | [`shared/barTargetEdit.test.ts`](../src/shared/barTargetEdit.test.ts) | Tests of the bar target settings: the check (rule 2a – unknown mode, day without a project, a project that is gone, minutes outside 1 … 120) and the write (day settings added once, an existing `daily` kept, a refused value writes nothing, a failed save rolls the project back and propagates the error) | – |
 | [`shared/barTaps.ts`](../src/shared/barTaps.ts) | The two double-tap bindings of the settings (`ui.doubleTap`, `ui.bar.callTap`): which pair may be committed (a clash with the bar's key is refused before any command runs) and the commit itself, one after the other, so two dialogs cannot interleave; an error of the Rust command reaches its caller, nothing falls back to a default; tested in `barTaps.test.ts` | [`checkTapPair`](../src/shared/barTaps.ts), [`commitTaps`](../src/shared/barTaps.ts), [`TapPair`](../src/shared/barTaps.ts) |
+| [`shared/barPick.ts`](../src/shared/barPick.ts) | What the quick bar preselects and sends (spec 2.3) and which journal day its day session belongs to (2.2), pure logic: the target of a slot, when the ⇄ switch goes back to the standard target (`slotOnOpen`), the key of the stored night answer (`nightStoreKey`, the same format as the webapp's), the journal day with its name and ask flag (`journalDay`), whether yesterday's day session exists (`hasYesterdaySession`), the labels of a target, the dropdown values (`parseValue`) and the payload of a send (`barSend`: `kind: "bar"` plus the journal day); nothing here writes – the settings stay in `ui.bar` and the session is found or created by the main window; tested in `barPick.test.ts` | [`slotTarget`](../src/shared/barPick.ts), [`hasAlternative`](../src/shared/barPick.ts), [`slotOnOpen`](../src/shared/barPick.ts), [`barSwitchAt`](../src/shared/barPick.ts), [`journalDay`](../src/shared/barPick.ts), [`hasYesterdaySession`](../src/shared/barPick.ts), [`targetLabel`](../src/shared/barPick.ts), [`parseValue`](../src/shared/barPick.ts), [`barSend`](../src/shared/barPick.ts), [`placeOf`](../src/shared/barPick.ts) |
 | [`shared/collector.ts`](../src/shared/collector.ts) | The bar's collector, pure logic: collected notes with their time and target, the target key (`groupOfTarget`), adding and removing without touching what is stored, the groups that are due (X minutes after the **last** note of their target) and the one message they become; the storage and the timer belong to the caller (`src/main/collector.ts`); tested in `collector.test.ts` | [`newEntryId`](../src/shared/collector.ts), [`groupOfTarget`](../src/shared/collector.ts), [`cleanEntries`](../src/shared/collector.ts), [`addEntry`](../src/shared/collector.ts), [`removeEntry`](../src/shared/collector.ts), [`dueGroups`](../src/shared/collector.ts), [`nextDueAt`](../src/shared/collector.ts), [`composeCollected`](../src/shared/collector.ts) |
 | [`shared/sessionStartMeta.ts`](../src/shared/sessionStartMeta.ts) | Meta patch of the "New session" dialog: the group and colour chosen at the start go onto the session's key before the first message, and the notification hook stores its setting only while it deviates from the pre-filled value (spec 2.7); only chosen values, null = no meta write (tested in `sessionStartMeta.test.ts`) | [`startMetaPatch`](../src/shared/sessionStartMeta.ts), [`notifyPatch`](../src/shared/sessionStartMeta.ts) |
 | [`shared/pendingSessions.ts`](../src/shared/pendingSessions.ts) | Sessions without a file yet, pure logic: stable ids (`new-<time>-<random>`, survive a restart), pending-key recognition, placeholder entries of a host (meta with `cwd` + `createdAt`, no open tab), the meta migration to the file key; pending keys never take part in the webapp sync; tested in `pendingSessions.test.ts` | [`newPendingId`](../src/shared/pendingSessions.ts), [`isPendingKey`](../src/shared/pendingSessions.ts), [`isPlaceholder`](../src/shared/pendingSessions.ts), [`placeholdersOf`](../src/shared/pendingSessions.ts), [`migratedMeta`](../src/shared/pendingSessions.ts) |
@@ -402,21 +411,28 @@ open the session.
    window. The call's double tap goes to [`call_tap`](../src-tauri/src/quick.rs): [`show_quick`](../src-tauri/src/quick.rs)
    shows the bar without toggling and emits `quick-call` (the call itself comes with P7). The call tap and the 📌
    are stored by [`barcfg.rs`](../src-tauri/src/barcfg.rs).
-2. The bar loads targets ([`renderTargets`](../src/quick/index.ts)) and the target host's models
-   ([`models::list`](../src-tauri/src/models.rs)).
-3. While typing, [`fit`](../src/quick/index.ts) grows the text field and asks [`resize_quick`](../src-tauri/src/quick.rs)
+2. The bar opens ([`open`](../src/quick/index.ts) → [`Picker.open`](../src/quick/pick.ts)): it reads the settings,
+   resets the volatile choice (a manual target lasts until the bar closes, the ⇄ switch goes back to the standard
+   target once its switch time has passed, [`slotOnOpen`](../src/shared/barPick.ts)), reads the stored night answer
+   and loads the session lists. [`renderTarget`](../src/quick/targets.ts) draws them and the target host's models
+   ([`loadModels`](../src/quick/models.ts) → [`models::list`](../src-tauri/src/models.rs)). The night question is asked
+   inline while it is due ([`renderNight`](../src/quick/targets.ts), [`journalDay`](../src/shared/barPick.ts)); its
+   answer is stored on the device until the next switch time ([`nightStoreKey`](../src/shared/barPick.ts)).
+3. While typing, [`fit`](../src/quick/size.ts) grows the text field and asks [`resize_quick`](../src-tauri/src/quick.rs)
    for a new window height only when it really changes (resizing on every keystroke made typing stutter on macOS).
-4. Screenshot: [`takeShot`](../src/quick/index.ts) → [`capture`](../src-tauri/src/quick.rs) (`screencapture` on macOS);
-   OCR: [`runOcr`](../src/quick/index.ts) → [`ocr`](../src-tauri/src/quick.rs) (Apple Vision via
+4. Screenshot: [`takeShot`](../src/quick/attach.ts) → [`capture`](../src-tauri/src/quick.rs) (`screencapture` on macOS);
+   OCR: [`runOcr`](../src/quick/attach.ts) → [`ocr`](../src-tauri/src/quick.rs) (Apple Vision via
    [`mac_ocr_helper`](../src-tauri/src/quick.rs), otherwise `tesseract`).
-5. [`submit`](../src/quick/index.ts) emits `quick-submit`; [`handleQuick`](../src/main/quickBridge.ts) opens the target
+5. [`submit`](../src/quick/index.ts) ([`createSender`](../src/quick/send.ts)) emits `quick-submit`; [`handleQuick`](../src/main/quickBridge.ts) opens the target
    session, sets model/thinking and sends the message with image and OCR text ([`withScreenText`](../src/shared/format.ts)).
    With `kind: "bar"` the bar only says "standard or alternative" plus the journal day: [`planBar`](../src/main/barTargets.ts)
    resolves that against `ui.bar` (set in the "PiBar" section, [`barTargetEditor`](../src/main/barTargetSettings.ts)), and
    the day session is found or created here in the main window ([`ensureDailySession`](../src/main/barTargets.ts): open tabs
    and placeholders first, then `list_sessions`, otherwise [`openSession`](../src/main/sessions.ts) plus
    [`nameNewSession`](../src/main/sessions.ts) – behind one key, so two sends use one session). After the send the bar is
-   told the target that was really used (`quick-sent`); the bar UI itself comes with P6.
+   told the target that was really used (`quick-sent`), which is its "last" target
+   ([`Picker.noteSent`](../src/quick/pick.ts)). The journal day and the night answer travel with the message
+   ([`barSend`](../src/shared/barPick.ts)).
 6. Losing the focus: [`focusHandler`](../src/quick/focus.ts) hides the bar unless it is pinned (📌, [`renderPin`](../src/quick/index.ts)
    → `set_bar_pinned` in [`lib.rs`](../src-tauri/src/lib.rs)) or [`stayOpen`](../src/quick/index.ts) says something is running.
    Esc and the bar's shortcut hide it in any case.
@@ -428,7 +444,7 @@ Presets ([`ModelPreset`](../src/shared/api.ts), Rust: [`ModelPreset`](../src-tau
 [`renderToolbar`](../src/main/chatView.ts) shows the preset dropdown and hides model and thinking while a preset is
 chosen; "Custom" shows them again. Which preset a session shows: `SessionTab.presetId` if set, otherwise
 [`matchPreset`](../src/shared/presets.ts) against the session's model and thinking level. In the quick bar,
-[`renderPresets`](../src/quick/index.ts) does the same; [`submit`](../src/quick/index.ts) sends the preset's model and
+[`renderPresets`](../src/quick/models.ts) does the same; [`submit`](../src/quick/index.ts) sends the preset's model and
 thinking level plus its id, and [`handleQuick`](../src/main/quickBridge.ts) applies them.
 
 **The choice belongs to the session.** Model, thinking level and preset a session was given are kept in its
@@ -749,7 +765,7 @@ pre-selects that one, follows host and folder until one is clicked, and "Remembe
 the project or the host. The folder quick starts (`ui.sessionPresets`) below it only show when set and start with the
 picked preset; the quick bar shows it as "Model: default (…)". For an existing session the
 quick bar keeps the session's model ("Model: as in the session") unless something is picked in the bar right then
-([`keepSession`](../src/quick/index.ts)).
+([`keepSession`](../src/quick/models.ts)).
 
 ### Tool dock, attachments and tools
 
@@ -788,8 +804,7 @@ native window theme; [`setTheme`](../src/main/chatView.ts) saves it and emits `t
 ([`normalizeScale`](../src/shared/textScale.ts)) on `<html>` as `--fs`. Every `font-size` in
 [`styles.css`](../src/main/styles.css) and [`quick.css`](../src/quick/quick.css) is `calc(… * var(--fs))`, so the whole
 window scales without touching the panel widths; the terminal follows via `applyTermFont`
-([font size of xterm.js](../src/main/terminal.ts)), the quick bar reads the factor in `refresh`
-([`quick/index.ts`](../src/quick/index.ts)). Steps: [`stepScale`](../src/shared/textScale.ts) (⌘+ / ⌘−) and the
+([font size of xterm.js](../src/main/terminal.ts)), the quick bar reads the factor in [`applyLook`](../src/quick/index.ts). Steps: [`stepScale`](../src/shared/textScale.ts) (⌘+ / ⌘−) and the
 "Text size" row in the settings; ⌘0 is 100 %.
 
 ### Sessions: names, pins, colours, groups

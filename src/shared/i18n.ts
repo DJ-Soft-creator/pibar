@@ -276,6 +276,13 @@ const de = {
     "Die Tages-Session hat keinen Namen. Bitte das Muster im Projektdialog prüfen.",
   "Pi could not be started in {dir}": "Pi ließ sich nicht in {dir} starten",
   "This session is gone.": "Diese Session gibt es nicht mehr.",
+  // the quick bar's target, its ⇄ switch and the night question (spec 2.3 and 2.2)
+  Standard: "Standard",
+  "Switch between the standard target and the alternative one": "Zwischen Standard-Ziel und alternativem Ziel wechseln",
+  "Continue yesterday's session ({yesterday}) or start a new one for today ({today})?":
+    "Gestrige Session ({yesterday}) weiter nutzen oder neue für heute ({today})?",
+  Continue: "Weiter",
+  "The main window did not say where the message went.": "Das Hauptfenster hat nicht gesagt, wohin die Nachricht ging.",
   "Day sessions (journal)": "Tages-Sessions (Journal)",
   "Name of a day session": "Name einer Tages-Session",
   "Tokens YYYY, MM and DD are filled in with the date – today would be {example}.":
