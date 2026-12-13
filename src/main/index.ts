@@ -1,7 +1,7 @@
 // Entry point of the main window (index.html). Loads settings, wires the modules
 // and routes events from the Rust core to the right session.
 import "./styles.css";
-import { listen } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import { api, QuickSubmit } from "../shared/api";
 import type { PiEvent } from "../shared/piProtocol";
 import { exitTargetsTab } from "../shared/exitGuard";
@@ -14,7 +14,9 @@ import { wireFiles } from "./files";
 import { wireLayout } from "./layout";
 import { wireTerminal } from "./terminal";
 import { wireSessionSelect } from "./sessionSelect";
-import { broadcastActive, handleQuick } from "./quickBridge";
+import { hangUp, inCall, setBarCall } from "./callMode";
+import { broadcastActive, handleQuick, openBarTarget } from "./quickBridge";
+import { callSubmit, createQuickCall } from "./quickCall";
 import { startReminderClock } from "./reminders";
 import { wireSearch } from "./search";
 import { loadAllSessions, renderHosts, restoreLastSession } from "./sessions";
@@ -62,6 +64,17 @@ async function init() {
   // Quick bar
   await listen<QuickSubmit>("quick-submit", (e) => handleQuick(e.payload).catch((err) => toast(errMsg(err), "err")));
   await listen("quick-request-active", () => broadcastActive());
+  // The quick bar's call (P7): the bar runs its own CallController, this window answers it – the target is
+  // resolved here (openBarTarget), the text goes out without showMain and the answer travels back over tab.call
+  createQuickCall({
+    emit: (event, payload) => emit(event, payload),
+    listen: <T>(event: string, fn: (payload: T) => void) =>
+      listen<T>(event, (e) => fn(e.payload)).then(() => undefined),
+    open: (target) => openBarTarget(callSubmit(target, "")).then((opened) => opened.tab),
+    inCall,
+    hangUp,
+    setBarCall,
+  }).wire();
 
   startReminderClock();
   wireActivity();

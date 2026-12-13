@@ -142,8 +142,8 @@ pub fn toggle_quick(app: &AppHandle) {
     show_quick(app);
 }
 
-/// The call's double tap (spec 2.5): show the bar and ask it to start or stop a call. This package only
-/// opens the bar and emits `quick-call`; starting the call itself comes with P7.
+/// The call's double tap (spec 2.5): show the bar and ask it to start or stop a call. [`show_quick`] brings the
+/// bar up and emits `quick-call`; the bar answers with its call lifecycle (src/quick/call.ts, package P7).
 pub fn call_tap(app: &AppHandle) {
     show_quick(app);
     let _ = app.emit_to(QUICK, "quick-call", ());

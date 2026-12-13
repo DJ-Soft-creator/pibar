@@ -1,7 +1,9 @@
 // Quick launcher: the floating input bar (window "quick", opened by hotkey from src-tauri/src/quick.rs). This file
 // only wires: it creates the picker (pick.ts), draws the bar from its plan (targets.ts, models.ts) and sends.
 // The target and the night question are worked out in pick.ts with src/shared/barPick.ts, the elements and the
-// hint line live in dom.ts, the sizing in size.ts and the screenshot/OCR/files in attach.ts.
+// hint line live in dom.ts, the sizing in size.ts and the screenshot/OCR/files in attach.ts. The call in the bar
+// (P7, spec 2.4/2.5) is wired here too: call.ts holds its lifecycle, callUi.ts its surfaces, and the 📞 button,
+// the quick-call event and the fallback button all lead to callStart below.
 //
 // A send carries `kind: "bar"` with the journal day (spec 2.3): the main window knows the open tabs, the
 // placeholders and the settings and resolves it there (src/main/quickBridge.ts). The latch in `submit` keeps two
@@ -14,14 +16,27 @@ import { api, type Theme } from "../shared/api";
 import type { QuickSent } from "../main/quickBridge";
 import { cleanBar } from "../shared/barTarget";
 import { errMsg } from "../shared/dom";
-import { setLang, t, translateDom } from "../shared/i18n";
+import { getLang, setLang, t, translateDom } from "../shared/i18n";
 import { splitModelKey } from "../shared/presets";
+import { appendDraft } from "../shared/quickCall";
 import { applyTheme } from "../shared/theme";
 import { normalizeScale } from "../shared/textScale";
-import { isRecording, showVoiceButtons, wireVoice } from "../shared/voice";
+import {
+  isRecording,
+  pauseSpeaking,
+  resumeSpeaking,
+  showVoiceButtons,
+  speak,
+  stopSpeaking,
+  wireVoice,
+} from "../shared/voice";
 import { clearAttachment, renderFiles, runOcr, takeShot, wireAttach } from "./attach";
+import { createBarCall } from "./call";
+import { createCallSurface, renderCallBtn, renderCallFallback, wireCallKeys } from "./callUi";
 import {
   RECENT_MODELS,
+  callBtn,
+  callGoBtn,
   effortSel,
   input,
   improveBtn,
@@ -30,6 +45,7 @@ import {
   readStore,
   sendBtn,
   showError,
+  showHint,
   writeStore,
 } from "./dom";
 import { focusHandler } from "./focus";
@@ -53,6 +69,7 @@ function redraw() {
   renderSend(plan);
   renderPresets(plan);
   renderPin(cleanBar(state.config?.ui.bar).pinned);
+  renderCallBtn(call.running());
   loadModels(plan);
   // the night question and the files change the height of the bar, so it is measured again
   fit();
@@ -79,13 +96,30 @@ const picker = createPicker({
 });
 
 /** The bar opens: everything of the previous opening is refreshed; a failure is shown and reaches the caller */
-async function open() {
+async function doOpen(): Promise<boolean> {
   try {
-    await picker.open();
+    return await picker.open();
   } catch (e) {
     showError(errMsg(e)); // rule 2b: a settings or session list that cannot be read is never a silent "empty"
     throw e;
   }
+}
+
+/** The opening that is on its way (null = none): the quick-call event can arrive while the bar opened by
+ * quick-show is still loading the settings – Rust emits quick-show and quick-call together */
+let opening: Promise<boolean> | null = null;
+
+/** Open, or wait for the opening that is already on its way */
+function open(): Promise<boolean> {
+  opening ??= doOpen().finally(() => (opening = null));
+  return opening;
+}
+
+/** The call start needs the settings and the journal day: wait for the opening, start one when none is due */
+async function ensureOpen(): Promise<boolean> {
+  if (opening) return opening;
+  if (state.config) return true;
+  return open();
 }
 
 /** Hide the bar; a broken `quick_hide` is shown, not swallowed */
@@ -163,6 +197,91 @@ async function send() {
   }
 }
 
+// ---------- Call (P7, spec 2.4/2.5) ----------
+
+/**
+ * The call of the bar: its target is the picker's `plan().send` – the one place that works the target out –
+ * frozen at the start (the call keeps it until hang up, also across the switch time). The words that were heard
+ * go into the input as a draft; the main window answers over the quick-call-* bridge (src/main/quickCall.ts).
+ */
+const call = createBarCall({
+  target: () => picker.plan().send,
+  callCfg: () => state.config?.voice?.call,
+  emit: (event, payload) => emit(event, payload),
+  listen: <T>(event: string, fn: (payload: T) => void) => listen<T>(event, (e) => fn(e.payload)).then(() => undefined),
+  transcribe: (data, mime) => api.transcribe(data, mime),
+  speak: (text) => speak(state.config?.voice, text, getLang()),
+  stopSpeaking,
+  pauseSpeaking,
+  resumeSpeaking,
+  draft: (text) => {
+    // the draft joins what is there (rule 2a: the input keeps whatever the user typed); a broken input throws
+    // and the words stay in the call, so it can hand them over again
+    input.value = appendDraft(input.value, text);
+    fit();
+    input.focus();
+  },
+  surface: (ctrl, onHangUp) => createCallSurface(ctrl, onHangUp),
+  place: (el) => {
+    // the call bar sits above the input row, like the composer's in the main window; CallBar.dispose() takes
+    // the element out again, so place(null) only refits the window
+    const anchor = document.querySelector<HTMLElement>(".qrow");
+    if (el && anchor) anchor.before(el);
+    fit();
+  },
+  fallback: renderCallFallback,
+  changed: () => {
+    renderCallBtn(call.running());
+    fit();
+  },
+  error: showError,
+});
+
+/** 📞 pressed or the quick-call event (spec 2.5): hang up while a call runs or starts – the tap ends it – else
+ * start one. The night question comes first when it is due, and a blocked target is reported instead of calling
+ * somewhere else (rule 2b). */
+async function callStart(): Promise<void> {
+  try {
+    await ensureOpen();
+  } catch (e) {
+    // open showed the error itself; the log keeps the rejection from becoming an unhandled one
+    console.warn("quick bar open failed", e);
+    return; // without settings there is no target and no call
+  }
+  if (call.running()) {
+    try {
+      await call.hangUp();
+    } catch (e) {
+      showError(errMsg(e));
+    }
+    return;
+  }
+  const plan = picker.plan();
+  if (plan.ask) {
+    // the night question comes before the call (spec 2.5): the row is inline in the bar, its answer decides the day
+    redraw();
+    showHint(t("Answer the night question first."));
+    return;
+  }
+  if (plan.blocked) {
+    showError(plan.blocked);
+    return;
+  }
+  try {
+    await call.start();
+  } catch (e) {
+    showError(errMsg(e));
+  }
+}
+
+call.wire();
+callBtn.addEventListener("click", () => void callStart());
+callGoBtn.addEventListener("click", () => void call.start().catch((e) => showError(errMsg(e))));
+wireCallKeys(
+  () => call.blocked(),
+  () => void call.start().catch((e) => showError(errMsg(e))),
+);
+
 // ---------- Wiring ----------
 
 input.addEventListener("input", fit);
@@ -216,14 +335,17 @@ wireTargets({
 });
 
 // The call's double tap (spec 2.5): Rust showed the bar and asked for a call. P7 starts or stops the call here –
-// its target comes from `picker.plan().send`, the one place that works the target out.
+// its target comes from `picker.plan().send`, the one place that works the target out, and the night question
+// comes first when it is due.
 listen("quick-call", () => {
   input.focus();
-  console.info("quick-call received – the call itself comes with P7");
+  // callStart showed every error itself; the log keeps the rejection from becoming an unhandled one
+  void callStart().catch((e) => console.warn("quick call start failed", e));
 });
 
 listen("quick-show", () => {
   state.touched = false;
+  call.dismissed(); // a leftover "Start call" button from an earlier opening is cleared
   retryModels();
   input.focus();
   input.select();
@@ -253,12 +375,15 @@ function renderPin(value: boolean) {
 }
 
 /**
- * Does the bar have to stay open? A screenshot, the file dialog, an open dropdown or a recording says so –
- * P7 adds "a call or a recording is running" here (spec 2.5).
+ * Does the bar have to stay open? A screenshot, the file dialog, an open dropdown, a recording or a running call
+ * says so – during a call the bar never closes on a lost focus, even pinned (spec 2.5). Esc and the shortcut
+ * hide it in any case; the call keeps running and the 🎙 stays (the main window sets it, quickCall.ts).
  */
 function stayOpen(): boolean {
   const selectOpen = () => document.activeElement?.tagName === "SELECT";
-  return state.busy || state.picking || selectOpen() || isRecording() || micBtn.classList.contains("busy");
+  return (
+    state.busy || state.picking || selectOpen() || isRecording() || micBtn.classList.contains("busy") || call.running()
+  );
 }
 
 /** The focus handler of src/quick/focus.ts: a pinned bar stays open, Esc and the shortcut still hide it */

@@ -20,6 +20,11 @@ export const presetSel = $<HTMLSelectElement>("q-preset");
 export const micBtn = $<HTMLButtonElement>("q-mic");
 export const pinBtn = $<HTMLButtonElement>("q-pin");
 export const improveBtn = $<HTMLButtonElement>("q-improve");
+/** 📞 call button (spec 2.4/2.5): only shown when dictation is set up (see callUi.ts) */
+export const callBtn = $<HTMLButtonElement>("q-call");
+/** the "Start call" fallback row: a start WKWebView blocks without a user gesture (spec 2.5) */
+export const callStartRow = $("q-call-start");
+export const callGoBtn = $<HTMLButtonElement>("q-call-go");
 export const filesRow = $("q-files");
 /** The night question inline in the bar (spec 2.2): the text plus the two answers */
 export const nightRow = $("q-night");

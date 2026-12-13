@@ -2,13 +2,17 @@
 // on screen (src/shared/call.ts) and shows its bar above the input (src/shared/callBar.ts). The call stays with that
 // session until it is hung up or the session is closed; the answer is read aloud instead of "Read answers aloud".
 // Wired here: ⏸/▶ while reading, the words that were heard as a draft in the input of the session, the question after
-// 30 minutes in the bar, and 🎙 in the menu bar while a call runs.
+// 30 minutes in the bar, and 🎙 in the menu bar while a call runs. One call app-wide (spec 2.4): the quick bar's
+// call (src/quick/call.ts via src/main/quickCall.ts) ends a running call here, and this window's own start ends
+// the bar's call – quickCall.ts sets the `barCallOn` flag with setBarCall, so the 🎙 covers both surfaces.
+import { emitTo } from "@tauri-apps/api/event";
 import { api } from "../shared/api";
 import { CallController, type AskAnswer } from "../shared/call";
 import { CallBar } from "../shared/callBar";
 import { errMsg, toast } from "../shared/dom";
 import { getLang, t } from "../shared/i18n";
 import { soundVolume } from "../shared/notifySound";
+import { QuickCallEvent } from "../shared/quickCall";
 import { pauseSpeaking, resumeSpeaking, speak, stopSpeaking } from "../shared/voice";
 import type { SessionTab } from "./sessionTab";
 import { state } from "./state";
@@ -19,15 +23,23 @@ export type PutDraft = (text: string) => void;
 let current: { tab: SessionTab; ctrl: CallController; bar: CallBar; ending: boolean } | null = null;
 let button: HTMLButtonElement | null = null;
 let putDraft: PutDraft | null = null;
+/** The quick bar's call runs (quickCall.ts): the 🎙 covers it too, and this window's start ends it (spec 2.4) */
+let barCallOn = false;
 
 function render() {
   button?.classList.toggle("on", !!current);
   if (button) button.title = current ? t("Hang up") : t("Call mode: talk with this session");
 }
 
-/** 🎙 in the menu bar while a call runs – the shared indicator, next to "🖥 Pi" (src-tauri/src/lib.rs) */
-function callMark(on: boolean) {
-  void api.indicator("call", on).catch((e: unknown) => console.warn("call indicator failed", e));
+/** 🎙 in the menu bar while ANY call runs – the shared indicator, next to "🖥 Pi" (src-tauri/src/lib.rs) */
+function callMark() {
+  void api.indicator("call", !!current || barCallOn).catch((e: unknown) => console.warn("call indicator failed", e));
+}
+
+/** The quick bar's call started or ended (quickCall.ts): the flag and the 🎙 follow it (one call app-wide) */
+export function setBarCall(on: boolean) {
+  barCallOn = on;
+  callMark();
 }
 
 /** Show the phone button when dictation is set up (no call can run without it) */
@@ -45,20 +57,30 @@ export function hangUp() {
   const c = current;
   if (!c || c.ending) return;
   c.ending = true;
+  // only the tab hook of THIS call goes away: a newer call of the same session (the quick bar's, quickCall.ts)
+  // may have taken it over while the draft is being transcribed
+  const hook = c.tab.call;
   void c.ctrl.hangUp().then((ended) => {
     c.ending = false;
     // the app refused the draft: the call stays alive (the reason is shown) and can be ended again
     if (!ended) return;
     if (current === c) current = null;
-    if (c.tab.call) c.tab.call = null;
+    if (c.tab.call === hook) c.tab.call = null;
     c.bar.dispose();
-    callMark(false);
+    callMark();
     render();
   });
 }
 
 async function startCall(tab: SessionTab, composer: HTMLElement) {
   if (!tab.alive) return toast(t("Pi has stopped."), "err");
+  // one call app-wide (spec 2.4): the bar's call ends before this one starts. quick-call-stop reaches the bar
+  // exactly once – the flag goes away with its quick-call-end, and the bar never answers with a stop of its own.
+  if (barCallOn) {
+    await emitTo("quick", QuickCallEvent.stop).catch((e: unknown) =>
+      toast(`${t("Call mode")}: ${errMsg(e)}`, "err", 8000),
+    );
+  }
   const voice = state.config.voice;
   let bar: CallBar | null = null;
   const ctrl: CallController = new CallController(voice?.call, {
@@ -98,12 +120,12 @@ async function startCall(tab: SessionTab, composer: HTMLElement) {
   };
   composer.before(barEl.el);
   render();
-  callMark(true);
+  callMark();
   try {
     await ctrl.start();
   } catch (e) {
     hangUp();
-    callMark(false);
+    callMark();
     toast(
       `${t("No access to the microphone (System Settings → Privacy & Security → Microphone).")} ${errMsg(e)}`,
       "err",

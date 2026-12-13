@@ -1,7 +1,8 @@
 // Link between the quick launcher window (src/quick/index.ts) and the main window. The bar only picks "standard
 // or alternative" plus the journal day; this file knows the open tabs, the placeholder sessions and the settings,
 // so it resolves a `kind: "bar"` message into one concrete session here (spec 2.3, section 1) and then sends.
-// The planning and the find-or-create of a day session live in barTargets.ts.
+// The planning and the find-or-create of a day session live in barTargets.ts. The resolution is exported
+// (openBarTarget) so the call bridge (quickCall.ts, P7) sends a call into the same session a normal send would.
 import { emit } from "@tauri-apps/api/event";
 import { api, QuickSubmit } from "../shared/api";
 import { cleanBar } from "../shared/barTarget";
@@ -163,61 +164,9 @@ export async function handleQuick(q: QuickSubmit) {
   let tab: SessionTab;
   let sent: QuickSent | null = null;
   if (q.target.kind === "bar") {
-    const slot: BarSlot = q.target.slot === "alternative" ? "alternative" : "standard";
-    const mode = (slot === "alternative" ? bar.alternative?.mode : bar.standard.mode) ?? "last";
-    const plan = planBar(barRequest(q));
-    if (plan.action === "error") throw new Error(planErrorText(plan.code));
-    if (plan.action === "day") {
-      const found = await daySession(plan);
-      tab = await dayTab(found);
-      if (!tab.alive) throw notAlive(tab);
-      sent = {
-        slot,
-        mode,
-        hostId: splitKey(found.key).hostId,
-        path: found.path,
-        key: found.key,
-        name: found.name,
-        projectId: plan.project.id,
-        created: !found.path,
-      };
-    } else if (plan.action === "new") {
-      tab = await openSession(plan.hostId, null, plan.cwd, plan.title, plan.preset, plan.subproject);
-      sent = {
-        slot,
-        mode,
-        hostId: plan.hostId,
-        path: tab.sessionPath ?? "",
-        key: tab.key,
-        name: tab.title,
-        projectId: plan.projectId,
-        created: true,
-      };
-    } else if (plan.action === "tab") {
-      tab = await tabSession(plan.key);
-      sent = {
-        slot,
-        mode,
-        hostId: plan.hostId,
-        path: splitKey(plan.key).path,
-        key: plan.key,
-        name: metaOf(plan.key).name ?? tab.title,
-        projectId: plan.projectId,
-        created: false,
-      };
-    } else {
-      tab = await chosenSession(plan);
-      sent = {
-        slot,
-        mode,
-        hostId: plan.hostId,
-        path: plan.path,
-        key: tab.key,
-        name: tab.title,
-        projectId: plan.projectId,
-        created: false,
-      };
-    }
+    const opened = await openBarTarget(q);
+    tab = opened.tab;
+    sent = opened.sent;
   } else if (q.target.kind === "tab" && q.target.key) {
     tab = await tabSession(q.target.key);
   } else if (q.target.kind === "active" && state.active) {
@@ -265,4 +214,78 @@ export async function handleQuick(q: QuickSubmit) {
     created: false,
   };
   emit("quick-sent", result).catch((e) => console.warn("quick-sent failed", e));
+}
+
+/** The session a `kind: "bar"` target points at, and where a message sent there went */
+export interface BarTargetOpen {
+  tab: SessionTab;
+  /** The target that was really used (the bar's "last" mode learns it from `quick-sent`) */
+  sent: QuickSent;
+}
+
+/**
+ * Open (or find) the session a `kind: "bar"` message points at (spec 2.3): the planning, the find-or-create of
+ * the day session and the tab all live here, so the normal send (handleQuick) and the call bridge (quickCall.ts)
+ * resolve the same target the same way. A step that fails throws – never a silent fallback to another session.
+ */
+export async function openBarTarget(q: QuickSubmit): Promise<BarTargetOpen> {
+  const bar = cleanBar(state.config.ui.bar);
+  const slot: BarSlot = q.target.slot === "alternative" ? "alternative" : "standard";
+  const mode = (slot === "alternative" ? bar.alternative?.mode : bar.standard.mode) ?? "last";
+  const plan = planBar(barRequest(q));
+  if (plan.action === "error") throw new Error(planErrorText(plan.code));
+  let tab: SessionTab;
+  let sent: QuickSent;
+  if (plan.action === "day") {
+    const found = await daySession(plan);
+    tab = await dayTab(found);
+    sent = {
+      slot,
+      mode,
+      hostId: splitKey(found.key).hostId,
+      path: found.path,
+      key: found.key,
+      name: found.name,
+      projectId: plan.project.id,
+      created: !found.path,
+    };
+  } else if (plan.action === "new") {
+    tab = await openSession(plan.hostId, null, plan.cwd, plan.title, plan.preset, plan.subproject);
+    sent = {
+      slot,
+      mode,
+      hostId: plan.hostId,
+      path: tab.sessionPath ?? "",
+      key: tab.key,
+      name: tab.title,
+      projectId: plan.projectId,
+      created: true,
+    };
+  } else if (plan.action === "tab") {
+    tab = await tabSession(plan.key);
+    sent = {
+      slot,
+      mode,
+      hostId: plan.hostId,
+      path: splitKey(plan.key).path,
+      key: plan.key,
+      name: metaOf(plan.key).name ?? tab.title,
+      projectId: plan.projectId,
+      created: false,
+    };
+  } else {
+    tab = await chosenSession(plan);
+    sent = {
+      slot,
+      mode,
+      hostId: plan.hostId,
+      path: plan.path,
+      key: tab.key,
+      name: tab.title,
+      projectId: plan.projectId,
+      created: false,
+    };
+  }
+  if (!tab.alive) throw notAlive(tab);
+  return { tab, sent };
 }

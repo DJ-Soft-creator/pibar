@@ -1013,6 +1013,12 @@ const de = {
     "Die Frage zur laufenden Aufnahme wurde nicht beantwortet.",
   "The input of the session is not available.": "Das Eingabefeld dieser Session ist nicht verfügbar.",
   "Pi could not answer.": "Pi konnte nicht antworten.",
+  // call in the quick bar (P7: src/quick/call.ts, callUi.ts, src/main/quickCall.ts); "Start call" already exists
+  // further down (the bar target settings) and is reused here
+  "Call: talk with the target session": "Anruf: mit der Ziel-Session sprechen",
+  "Answer the night question first.": "Beantworte zuerst die Nacht-Frage.",
+  "The quick bar's call is not running.": "Der Anruf der Quick-Bar läuft nicht.",
+  "The quick bar's call has no target.": "Der Anruf der Quick-Bar hat kein Ziel.",
   "Talk with the open session: the phone button next to the microphone starts it. Needs dictation.":
     "Mit der offenen Session sprechen: Der Telefon-Button neben dem Mikrofon startet den Anruf. Braucht Diktieren.",
   Listening: "Zuhören",
