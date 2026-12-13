@@ -207,6 +207,35 @@ export interface VoiceCfg {
   call?: CallCfg;
 }
 
+/** Where the bar sends: "day" the day session of a project, "last" the session the bar used last, "new" a new
+ * session every time, "pick" choose in the bar (Rust: BarTargetCfg in config.rs) */
+export interface BarTarget {
+  mode: "day" | "last" | "new" | "pick";
+  /** Project (also a subproject) the target uses; "day" needs one, "new" falls back to the first host's folder */
+  projectId?: string;
+  /** Preset for the new sessions of this target; empty = the project's, then the settings (presetForNewSession) */
+  preset?: string;
+}
+
+/** Settings of the quick bar, `ui.bar` (Rust: BarCfg in config.rs, every field `#[serde(default)]`) */
+export interface BarCfg {
+  /** Where a message goes; the default { mode: "last" } is the behaviour of 2.0.0 */
+  standard: BarTarget;
+  /** Second target with its own ⇄ switch; null or absent = off (no switch in the bar) */
+  alternative?: BarTarget | null;
+  /** Collect notes and send them as one message after `minutes` of quiet */
+  collect: { enabled: boolean; minutes: number };
+  /** A normal send shows the main window (default on, as before); calls and collected sends never do */
+  showMain: boolean;
+  /** The bar stays open when it loses the focus (Esc and its shortcut still hide it) */
+  pinned: boolean;
+  /** Double tap that starts a call: a TapKey name of doubletap.rs, "off" = none */
+  callTap: string;
+}
+
+/** Notification of a session or a project: "on" = notify even unseen, "off" = never; empty = as before */
+export type NotifySetting = "on" | "off";
+
 /** Name, pin, colour and group of a session */
 export interface SessionMeta {
   name?: string;
@@ -272,6 +301,11 @@ export interface SessionMeta {
   createdAt?: number;
   /** Last change of this entry (ms), for the webapp sync (src/shared/metaSync.ts); 0/absent = not stamped yet */
   updatedAt?: number;
+  /**
+   * Notify when this session is done: "on" = also while it was never open on the phone, "off" = no notification and
+   * no sound; empty = the project's (subprojects inherit it, see PROJECT_SETTINGS), then ui.notifyDone
+   */
+  notify?: NotifySetting;
 }
 
 export interface SessionGroup {
@@ -349,6 +383,10 @@ export interface Project {
   order?: number;
   /** Last change (ms), for the webapp sync (src/shared/metaSync.ts) */
   updatedAt?: number;
+  /** Day sessions of this project (src/shared/daily.ts); absent = no journal here. Not inherited by subprojects */
+  daily?: DailyCfg;
+  /** Notify when a session of this project is done; subprojects inherit it (PROJECT_SETTINGS), unset = the settings */
+  notify?: NotifySetting;
 }
 
 /**
@@ -365,6 +403,16 @@ export interface SyncTombstones {
 export interface SessionPreset {
   name: string;
   dir: string;
+}
+
+/** How a project names its day sessions (Project.daily, src/shared/daily.ts); defaults: see DEFAULT_DAILY_* there */
+export interface DailyCfg {
+  /** Name of a day session; tokens YYYY, MM, DD, e.g. "YYYY-MM-DD_Journal" */
+  pattern: string;
+  /** Local time the journal day changes, "HH:MM" (00:00 … switchAt still belongs to the previous day) */
+  switchAt: string;
+  /** 00:00 … switchAt: "ask" once per night, "keep" yesterday's day session, "new" a session of today */
+  night: "ask" | "keep" | "new";
 }
 
 export interface AppConfig {
@@ -467,6 +515,8 @@ export interface AppConfig {
     sessionNaming?: "manual" | "timestamp";
     /** Text size of the whole window as a factor (1 = 100 %), see src/main/layout.ts */
     fontScale?: number;
+    /** The quick bar: its target, the collector, pinning and the call double tap; absent = the defaults (cleanBar) */
+    bar?: BarCfg;
   };
 }
 
@@ -580,11 +630,21 @@ export interface PiResponse {
 }
 
 export interface QuickTarget {
-  kind: "active" | "new" | "session";
+  /** "bar": resolve the target from ui.bar (src/main/quickBridge.ts) · "tab": the session of a key in sessionMeta,
+   * also one without a file yet · "active": the session in the foreground · "new": a new session · "session": a file */
+  kind: "active" | "new" | "session" | "bar" | "tab";
   hostId?: string;
   path?: string;
   cwd?: string;
   title?: string;
+  /** "bar": which of the two targets of ui.bar sends */
+  slot?: "standard" | "alternative";
+  /** "bar" with the mode "day": the journal day the message belongs to ("YYYY-MM-DD", local) */
+  date?: string;
+  /** "bar" with the mode "day": the night answer in effect that night ("keep"/"new"); absent = none stored */
+  night?: "keep" | "new";
+  /** "tab": key of the session in AppConfig.sessionMeta ("<hostId>|<path>" or a pending "<hostId>|new-…") */
+  key?: string;
 }
 
 export interface ModelInfo {

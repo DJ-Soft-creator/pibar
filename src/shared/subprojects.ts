@@ -7,10 +7,19 @@
 import type { Project, SessionMeta } from "./api";
 import { projectAt } from "./projects";
 
-/** Settings a subproject inherits or keeps for itself */
-export type ProjectSetting = "preset" | "view" | "contextMode" | "systemPrompt" | "spec" | "colors";
+/** Settings a subproject inherits or keeps for itself. "daily" is deliberately not one of them: a day session lies
+ * in the folder of the main project, so only the main project has journal settings. */
+export type ProjectSetting = "preset" | "view" | "contextMode" | "systemPrompt" | "spec" | "colors" | "notify";
 
-export const PROJECT_SETTINGS: ProjectSetting[] = ["preset", "view", "contextMode", "systemPrompt", "spec", "colors"];
+export const PROJECT_SETTINGS: ProjectSetting[] = [
+  "preset",
+  "view",
+  "contextMode",
+  "systemPrompt",
+  "spec",
+  "colors",
+  "notify",
+];
 
 /** One project specification of a chain, with the dotted name of its project */
 export interface SpecPart {
@@ -119,6 +128,7 @@ export function resolveProject(list: Project[], p: Project): ResolvedProject {
     systemPrompt: prompt.systemPrompt,
     customPrompt: prompt.customPrompt,
     colorLabels: owner("colors").colorLabels,
+    notify: owner("notify").notify,
     specs: specsUpTo(chain.length - 1),
   };
 }

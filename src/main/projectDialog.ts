@@ -178,6 +178,8 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
       colors.setDisabled(off);
       if (off) colors.set(cleanColorLabels(inherited?.colorLabels));
     },
+    // "notify" has no switch here yet (the session menu and the settings decide it), so there is nothing to lock
+    notify: () => {},
   };
   const inheritRow = (s: ProjectSetting) => {
     if (!sub) return null;
@@ -203,6 +205,8 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
   inDir.addEventListener("input", () => (follow = false));
   const done = () => {
     const owns = (s: ProjectSetting) => !sub || !inherit.get(s)?.checked;
+    // only the settings this dialog shows a switch for: a setting without one stays inherited
+    const kept = (s: ProjectSetting) => inherit.has(s) && owns(s);
     const dir = sub ? (main?.dir ?? "") : inDir.value.trim();
     if (!dir) return toast(t("Choose a folder for the project."), "err");
     const system = owns("systemPrompt") && isSystemPromptChoice(selSystem.value) ? selSystem.value : undefined;
@@ -228,7 +232,7 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
       colorLabels: Object.keys(labels).length ? labels : undefined,
       color: selColor.value || undefined,
       parentId: up?.id,
-      own: sub ? PROJECT_SETTINGS.filter(owns) : undefined,
+      own: sub ? PROJECT_SETTINGS.filter(kept) : undefined,
       updatedAt: Date.now(),
     };
     if (existing) {

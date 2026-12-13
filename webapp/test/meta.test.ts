@@ -148,3 +148,36 @@ test("meta commands: host rights on session keys and projects; every user has an
   const cfg = (await run("app_config_get", {})) as { presets: unknown[] };
   assert.deepEqual(cfg.presets, []);
 });
+
+test("the journal fields of a project and of a session travel unchanged (P1 of the journal bar)", (t) => {
+  const dir = tmp(t);
+  const metas = new UserMetaStores(dir);
+  const store = metas.of("u1");
+  const daily = { pattern: "YYYY-MM-DD_Journal", switchAt: "05:30", night: "keep" };
+  store.setProject("p1", { id: "p1", name: "P", hostId: "h1", dir: "~/p", collapsed: false, daily, notify: "on" }, 100);
+  store.setSession(sessionKey("h1", "/s/a.jsonl"), { name: "2026-12-11_Journal", notify: "off" }, 100);
+  // a restart reads the same file back
+  const again = new UserMetaStores(dir).of("u1");
+  const view = again.view(() => true);
+  assert.deepEqual(view.projects[0]?.daily, daily);
+  assert.equal(view.projects[0]?.notify, "on");
+  assert.equal(view.sessionMeta["h1|/s/a.jsonl"]?.notify, "off");
+  // an older entry does not overwrite them; a newer one wins as a whole entry (last writer wins), so a caller that
+  // edits a project has to carry `daily` along – the desktop and the webapp dialog both do (P1 keeps the field)
+  const older = emptyState();
+  older.projects.p1 = { value: { id: "p1", name: "P", hostId: "h1", dir: "~/p", collapsed: false }, updatedAt: 50 };
+  older.sessions["h1|/s/a.jsonl"] = { value: { name: "older" }, updatedAt: 50 };
+  assert.equal(again.merge(older), false);
+  const newer = emptyState();
+  newer.projects.p1 = {
+    value: { id: "p1", name: "P", hostId: "h1", dir: "~/p", collapsed: false, daily, notify: "off" },
+    updatedAt: 500,
+  };
+  newer.sessions["h1|/s/a.jsonl"] = { value: { name: "2026-12-11_Journal", notify: "on" }, updatedAt: 500 };
+  assert.equal(again.merge(newer), true);
+  const moved = again.view(() => true);
+  assert.equal(moved.projects[0]?.notify, "off");
+  assert.deepEqual(moved.projects[0]?.daily, daily);
+  assert.equal(moved.sessionMeta["h1|/s/a.jsonl"]?.notify, "on");
+  assert.equal(moved.sessionMeta["h1|/s/a.jsonl"]?.name, "2026-12-11_Journal");
+});
