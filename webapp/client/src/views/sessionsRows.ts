@@ -10,6 +10,7 @@ import { getLang, t } from "@shared/i18n";
 import { projectAt } from "@shared/projects";
 import { colorLabel } from "@shared/sessionColors";
 import { rowTime, sectionRows, sortRows, type OrderRow } from "@shared/sessionOrder";
+import { arranging, sessionGrip } from "./sessionsArrange";
 import { openChat, state } from "../state";
 import {
   data,
@@ -57,6 +58,7 @@ export function hostRows(hostId: string): ListRow[] {
       running: data.working.has(key) || !!m.backgroundAt,
       unread: !!m.unread || data.unseen.has(key),
       color: m.color ?? "",
+      order: m.order ?? 0,
     };
   });
 }
@@ -222,6 +224,8 @@ export function sessionRow(r: ListRow, act: RowActions, versions?: { root: strin
         ),
   );
   if (!selecting) onLongPress(el, () => act.sheet(r));
+  // "Own order": a grip in front, drag the row up or down (sessionsArrange.ts)
+  if (!selecting && arranging()) el.prepend(sessionGrip(el, r.key, cleanTitle(r.title)));
   return el;
 }
 
@@ -257,7 +261,9 @@ function head(id: string, label: string, rows: ListRow[], extra: (HTMLElement | 
  * groups and sections apart from the other blocks; while searching everything stays flat.
  */
 export function sessionSections(rows: ListRow[], block: string, act: RowActions, searching: boolean): HTMLElement[] {
-  const { sort, sections: by } = prefs();
+  const { sort, sections } = prefs();
+  // arranged by hand: no sections (like the desktop)
+  const by = sort === "own" ? "none" : sections;
   const versions = searching ? new Map<string, { root: string; older: ListRow[] }>() : versionMap(rows);
   const older = new Set([...versions.values()].flatMap((v) => v.older.map((r) => r.key)));
   const mains = rows.filter((r) => !older.has(r.key));

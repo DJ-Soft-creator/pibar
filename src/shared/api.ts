@@ -1,4 +1,5 @@
 // Interface to the Rust core: types and all invoke() calls (counterpart: src-tauri/src/lib.rs)
+import type { CallCfg } from "./callVad";
 import { invoke } from "@tauri-apps/api/core";
 import type { PiResult } from "./piProtocol";
 import type { SessionOutline } from "./branches";
@@ -162,6 +163,8 @@ export interface QuickAction {
   /** "command": message/slash command to Pi · "shell": script in a new terminal tab */
   kind: "command" | "shell";
   text: string;
+  /** Optional icon instead of the label (keys of QA_ICONS in shared/quickActions.ts); the name becomes the tooltip */
+  icon?: string;
 }
 
 export type Theme = "auto" | "light" | "dark";
@@ -200,7 +203,38 @@ export interface VoiceCfg {
     /** empty = default prompt */
     prompt: string;
   };
+  /** Call mode (src/shared/call.ts); missing in older settings */
+  call?: CallCfg;
 }
+
+/** Where the bar sends: "day" the day session of a project, "last" the session the bar used last, "new" a new
+ * session every time, "pick" choose in the bar (Rust: BarTargetCfg in config.rs) */
+export interface BarTarget {
+  mode: "day" | "last" | "new" | "pick";
+  /** Project (also a subproject) the target uses; "day" needs one, "new" falls back to the first host's folder */
+  projectId?: string;
+  /** Preset for the new sessions of this target; empty = the project's, then the settings (presetForNewSession) */
+  preset?: string;
+}
+
+/** Settings of the quick bar, `ui.bar` (Rust: BarCfg in config.rs, every field `#[serde(default)]`) */
+export interface BarCfg {
+  /** Where a message goes; the default { mode: "last" } is the behaviour of 2.0.0 */
+  standard: BarTarget;
+  /** Second target with its own ⇄ switch; null or absent = off (no switch in the bar) */
+  alternative?: BarTarget | null;
+  /** Collect notes and send them as one message after `minutes` of quiet */
+  collect: { enabled: boolean; minutes: number };
+  /** A normal send shows the main window (default on, as before); calls and collected sends never do */
+  showMain: boolean;
+  /** The bar stays open when it loses the focus (Esc and its shortcut still hide it) */
+  pinned: boolean;
+  /** Double tap that starts a call: a TapKey name of doubletap.rs, "off" = none */
+  callTap: string;
+}
+
+/** Notification of a session or a project: "on" = notify even unseen, "off" = never; empty = as before */
+export type NotifySetting = "on" | "off";
 
 /** Name, pin, colour and group of a session */
 export interface SessionMeta {
@@ -267,6 +301,11 @@ export interface SessionMeta {
   createdAt?: number;
   /** Last change of this entry (ms), for the webapp sync (src/shared/metaSync.ts); 0/absent = not stamped yet */
   updatedAt?: number;
+  /**
+   * Notify when this session is done: "on" = also while it was never open on the phone, "off" = no notification and
+   * no sound; empty = the project's (subprojects inherit it, see PROJECT_SETTINGS), then ui.notifyDone
+   */
+  notify?: NotifySetting;
 }
 
 export interface SessionGroup {
@@ -336,8 +375,18 @@ export interface Project {
    * without one keeps the name of the settings (ui.sessionColorLabels)
    */
   colorLabels?: Record<string, string>;
+  /** Colour of the project in the session list (a name of COLORS in src/shared/sessionColors.ts); unset = none */
+  color?: string;
+  /** Project folder a main project is filed in (src/shared/projects.ts projectUnits); unset = loose. Subprojects follow their main project */
+  folder?: string;
+  /** Position in the list (synced with the webapp; src/shared/projects.ts sortProjects); unset = after the arranged ones */
+  order?: number;
   /** Last change (ms), for the webapp sync (src/shared/metaSync.ts) */
   updatedAt?: number;
+  /** Day sessions of this project (src/shared/daily.ts); absent = no journal here. Not inherited by subprojects */
+  daily?: DailyCfg;
+  /** Notify when a session of this project is done; subprojects inherit it (PROJECT_SETTINGS), unset = the settings */
+  notify?: NotifySetting;
 }
 
 /**
@@ -354,6 +403,16 @@ export interface SyncTombstones {
 export interface SessionPreset {
   name: string;
   dir: string;
+}
+
+/** How a project names its day sessions (Project.daily, src/shared/daily.ts); defaults: see DEFAULT_DAILY_* there */
+export interface DailyCfg {
+  /** Name of a day session; tokens YYYY, MM, DD, e.g. "YYYY-MM-DD_Journal" */
+  pattern: string;
+  /** Local time the journal day changes, "HH:MM" (00:00 … switchAt still belongs to the previous day) */
+  switchAt: string;
+  /** 00:00 … switchAt: "ask" once per night, "keep" yesterday's day session, "new" a session of today */
+  night: "ask" | "keep" | "new";
 }
 
 export interface AppConfig {
@@ -456,6 +515,8 @@ export interface AppConfig {
     sessionNaming?: "manual" | "timestamp";
     /** Text size of the whole window as a factor (1 = 100 %), see src/main/layout.ts */
     fontScale?: number;
+    /** The quick bar: its target, the collector, pinning and the call double tap; absent = the defaults (cleanBar) */
+    bar?: BarCfg;
   };
 }
 
@@ -569,11 +630,21 @@ export interface PiResponse {
 }
 
 export interface QuickTarget {
-  kind: "active" | "new" | "session";
+  /** "bar": resolve the target from ui.bar (src/main/quickBridge.ts) · "tab": the session of a key in sessionMeta,
+   * also one without a file yet · "active": the session in the foreground · "new": a new session · "session": a file */
+  kind: "active" | "new" | "session" | "bar" | "tab";
   hostId?: string;
   path?: string;
   cwd?: string;
   title?: string;
+  /** "bar": which of the two targets of ui.bar sends */
+  slot?: "standard" | "alternative";
+  /** "bar" with the mode "day": the journal day the message belongs to ("YYYY-MM-DD", local) */
+  date?: string;
+  /** "bar" with the mode "day": the night answer in effect that night ("keep"/"new"); absent = none stored */
+  night?: "keep" | "new";
+  /** "tab": key of the session in AppConfig.sessionMeta ("<hostId>|<path>" or a pending "<hostId>|new-…") */
+  key?: string;
 }
 
 export interface ModelInfo {
@@ -596,6 +667,12 @@ export interface QuickSubmit {
   /** Attached text files (go into the message as tagged blocks, format.ts withFiles) */
   files: { name: string; text: string }[];
   ocr: string | null;
+  /**
+   * Ids of collected notes that went with this message (collect.ts withCollected). The main window removes them
+   * from the collector only after the send succeeded – `emit` is fire-and-forget, so the bar must never remove
+   * them itself (rules 2a/2c).
+   */
+  taken?: string[];
 }
 
 /** Status of the double-tap listener (src-tauri/src/doubletap.rs) */
@@ -613,9 +690,16 @@ export const api = {
   setHotkey: (accel: string) => invoke<void>("set_hotkey", { accel }),
   /** Shortcut of the quick bar and why it could not be registered (null = registered) */
   hotkeyStatus: () => invoke<{ accel: string; error: string | null }>("hotkey_status"),
-  /** Returns the status code, see DoubleTapStatus */
+  /** Double tap of the bar (`ui.doubleTap`); returns the status code, see DoubleTapStatus */
   setDoubleTap: (key: string) => invoke<DoubleTapStatus>("set_double_tap", { key }),
   doubleTapStatus: () => invoke<DoubleTapStatus>("double_tap_status"),
+  /**
+   * Double tap that starts a call (`ui.bar.callTap`): validated and saved by Rust, which refuses a key the bar
+   * already uses. Returns the stored key; a rejection reaches the caller instead of a default.
+   */
+  setCallTap: (key: string) => invoke<string>("set_call_tap", { key }),
+  /** 📌 of the bar (`ui.bar.pinned`); returns the stored value */
+  setBarPinned: (pinned: boolean) => invoke<boolean>("set_bar_pinned", { pinned }),
   /** Tell the Rust core the UI language (for its messages and the tray menu) */
   setLanguage: (lang: string) => invoke<void>("set_language", { lang }),
   quickResetPos: () => invoke<void>("quick_reset_pos"),
@@ -680,8 +764,8 @@ export const api = {
     invoke<ScreenShot>("screen_act", { action, hide, showAfter }),
   /** Bring PiBar back after it hid itself for screen actions */
   screenShow: () => invoke<void>("screen_show"),
-  /** "🖥 Pi" in the menu bar while a session may see the screen */
-  screenIndicator: (active: boolean) => invoke<void>("screen_indicator", { active }),
+  /** Mark in the menu bar: "screen" = "🖥 Pi" while a session may see the screen, "call" = "🎙" while a call runs */
+  indicator: (kind: "screen" | "call", active: boolean) => invoke<void>("indicator_set", { kind, active }),
   /** What a Pi process wrote to stderr (tail) */
   piStderr: (handle: number) => invoke<string>("pi_stderr", { handle }),
   /** Diagnosis report for a host (Pi, environment, model config, reachability), see src-tauri/src/diag.rs */
@@ -798,7 +882,7 @@ export const api = {
   transcribe: (data: string, mime: string) => invoke<string>("transcribe_audio", { data, mime }),
   /** Text → improved text by the second LLM */
   improveText: (text: string, prompt: string) => invoke<string>("improve_text", { text, prompt }),
-  /** Text → speech (mp3, base64) through the API */
+  /** Text → speech (WAV or what the server sends, base64) through the API */
   speakText: (text: string) => invoke<{ data: string; mimeType: string }>("speak_text", { text }),
   /** POST to a desktop endpoint of the PiBar webapp through the Rust core (src-tauri/src/webapp.rs): status + body */
   webappRequest: (base: string, path: string, token: string, body?: string) =>

@@ -117,7 +117,7 @@ function updateIndicator() {
   const on = [...state.tabs.values()].some((x) => x.screenMode !== "off");
   if (on === indicatorOn) return;
   indicatorOn = on;
-  void api.screenIndicator(on).catch(() => {});
+  void api.indicator("screen", on).catch((e: unknown) => console.warn("screen indicator failed", e));
 }
 
 // ---------- Mode ----------

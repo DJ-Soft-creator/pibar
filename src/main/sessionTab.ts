@@ -1,4 +1,5 @@
 // One open session: a Pi process (via the Rust core) plus the chat rendering of its events
+import { addSpeedSample, emptySpeed, promptTokens, type SpeedStats } from "../shared/speed";
 import { rememberLevels } from "../shared/thinkingLevels";
 import { api, ChatMode, PiCommand, PiModel, type PromptFiles } from "../shared/api";
 import { isChatMode } from "../shared/chatViews";
@@ -38,7 +39,6 @@ import {
   shortModel,
   splitScreenText,
   stripAnswerStyle,
-  tokensPerSecond,
   withAnswerStyle,
 } from "../shared/format";
 import { getLang, t } from "../shared/i18n";
@@ -129,7 +129,7 @@ export interface TabCallbacks {
 const MAX_RESULT = 20000;
 
 /** Token counters of a session (shown in the header, see usageStats.ts) */
-export interface TabStats {
+export interface TabStats extends SpeedStats {
   responses: number;
   input: number;
   output: number;
@@ -141,13 +141,6 @@ export interface TabStats {
   lastContext: number;
   /** Output tokens of the last answer */
   lastOutput: number;
-  /** Output tokens per second of the last live answer */
-  lastTps: number | null;
-  /** Time to first token of the last live answer (ms) */
-  lastTtft: number | null;
-  /** Sum of live generation time (ms) and its output tokens, for the average speed */
-  genMs: number;
-  genTokens: number;
 }
 
 function emptyStats(): TabStats {
@@ -161,10 +154,7 @@ function emptyStats(): TabStats {
     cost: 0,
     lastContext: 0,
     lastOutput: 0,
-    lastTps: null,
-    lastTtft: null,
-    genMs: 0,
-    genTokens: 0,
+    ...emptySpeed(),
   };
 }
 
@@ -279,6 +269,8 @@ export class SessionTab {
   activity = "";
   /** Read the next answer aloud (message came from the quick bar) */
   readNext = false;
+  /** A running call (callMode.ts): hears the answer instead of the read-aloud setting, ends when the tab closes */
+  call: { answered(answer: string, failed: boolean): void; closed(): void } | null = null;
   /** Name given in "New session", saved as own name once the session has a file */
   pendingName = "";
   /** Message being written for this session (kept when switching to another session and back) */
@@ -629,6 +621,7 @@ export class SessionTab {
 
   /** Stop the Pi process. The session file stays and can be reopened. */
   close() {
+    this.call?.closed();
     if (this.tempTimer !== undefined) window.clearTimeout(this.tempTimer);
     if (this.followTimer !== undefined) window.clearTimeout(this.followTimer);
     this.readOnly = null;
@@ -1365,7 +1358,10 @@ export class SessionTab {
         this.streaming = false;
         this.activity = "";
         this.questions = findQuestions(this.lastText);
-        this.autoRead();
+        if (this.call) {
+          this.readNext = false;
+          this.call.answered(this.lastText, this.failed);
+        } else this.autoRead();
         this.flush();
         this.cb.onSettled(this);
         break;
@@ -1525,7 +1521,7 @@ export class SessionTab {
       for (const c of content) {
         if (c.type === "image" && c.data) {
           const src = `data:${c.mimeType || "image/png"};base64,${c.data}`;
-          imgs.push(h("img", { class: "msg-img", src, onclick: () => window.open(src) }));
+          imgs.push(h("img", { class: "msg-img", src }));
         }
       }
     }
@@ -2004,7 +2000,7 @@ export class SessionTab {
           .filter((c): c is ImagePart => c.type === "image" && !!c.data)
           .map((c) => {
             const src = `data:${c.mimeType || "image/png"};base64,${c.data}`;
-            return h("img", { class: "msg-img", src, onclick: () => window.open(src) });
+            return h("img", { class: "msg-img", src });
           })
       : [];
     card.result.replaceChildren(
@@ -2038,17 +2034,12 @@ export class SessionTab {
     this.cb.onStateChange(this);
   }
 
-  /** Speed of a live answer: output tokens from the first token to message_end */
+  /** Speed of a live answer: generation from the first token to message_end, prefill up to the first token */
   measure(msg?: AssistantMessage) {
     const output = msg?.usage?.output ?? 0;
     if (!this.firstToken || !output) return;
     const now = performance.now();
-    const ms = now - this.firstToken;
-    const s = this.stats;
-    s.lastTps = tokensPerSecond(output, ms);
-    s.lastTtft = this.reqStart ? this.firstToken - this.reqStart : null;
-    s.genMs += ms;
-    s.genTokens += output;
+    addSpeedSample(this.stats, this.reqStart, this.firstToken, now, promptTokens(msg?.usage), output);
     this.firstToken = 0;
     this.reqStart = now;
   }

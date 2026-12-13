@@ -3,8 +3,9 @@
 // the preset it starts with (project preset, else the user's last choice) and the name (own name or date and time,
 // src/shared/sessionNames.ts). Then the chat opens;
 // Pi creates the session file with the first message. Used by the session list ("+", projects) and the chat.
-import { api, type DirListing, type Project } from "@shared/api";
-import { errMsg, h, openModal } from "@shared/dom";
+import { api, type DirListing, type NotifySetting, type Project, type SessionGroup } from "@shared/api";
+import { notifyFor } from "@shared/barTarget";
+import { errMsg, h, openModal, toast } from "@shared/dom";
 import { shortModel, thinkingLabel } from "@shared/format";
 import { t } from "@shared/i18n";
 import { presetForNewSession } from "@shared/presets";
@@ -14,6 +15,9 @@ import { button } from "../ui";
 import "./chat.css";
 import { mainOf, resolveProject } from "@shared/subprojects";
 import { setStartOptions } from "./chatSession";
+import { COLOR_NAMES, COLORS } from "@shared/sessionColors";
+import { notifyPatch, startMetaPatch } from "@shared/sessionStartMeta";
+import { invoke } from "../bridge";
 import { chatSettings, loadMeta, saveChatSettings, sharedConfig } from "./chatStore";
 
 export interface NewSessionOptions {
@@ -100,7 +104,16 @@ export function pickFolder(hostId: string, start: string): Promise<string | null
 
 export function startNewSession(o: NewSessionOptions) {
   void (async () => {
-    const [shared, meta] = await Promise.all([sharedConfig(), loadMeta().catch(() => ({ sessionMeta: {}, projects: [] as Project[] }))]);
+    const emptyMeta = { sessionMeta: {}, projects: [] as Project[], groups: [] as SessionGroup[] };
+    const [shared, meta] = await Promise.all([
+      sharedConfig(),
+      // a read failure is told to the user (spec rule 2b): the project pre-fill then counts as unset, not as a
+      // silently empty project list
+      loadMeta().catch((e) => {
+        toast(`${t("New session")}: ${errMsg(e)}`, "err");
+        return emptyMeta;
+      }),
+    ]);
     // a subproject (@shared/subprojects): folder of its main project, its inherited preset, the session goes into it
     const chosen = o.projectId ? meta.projects.find((p) => p.id === o.projectId) : undefined;
     const project = chosen ? resolveProject(meta.projects, chosen) : undefined;
@@ -169,12 +182,67 @@ export function startNewSession(o: NewSessionOptions) {
       );
     };
     renderPresets();
+    // started from a project: the picked preset can become the project's default (like the desktop)
+    const remember = h("input", { type: "checkbox" });
+    const rememberRow = chosen
+      ? h("label", { class: "check" }, remember, ` ${t("Remember as default preset for project {project}", { project: chosen.name })}`)
+      : null;
+    const syncRemember = () => {
+      const same = preset === (project?.preset ?? "");
+      remember.disabled = same;
+      if (same) remember.checked = false;
+    };
+    presetBox.addEventListener("click", () => setTimeout(syncRemember, 0));
+    syncRemember();
+    // group and colour right away, like the desktop's dialog (@shared/sessionStartMeta)
+    const groupSel = h(
+      "select",
+      { "aria-label": t("Group") },
+      h("option", { value: "" }, t("No group")),
+      ...meta.groups.map((g) => h("option", { value: g.id }, g.name)),
+    );
+    let color = "";
+    const colorBox = h("div", { class: "sl-swatches" });
+    const renderColors = () =>
+      colorBox.replaceChildren(
+        ...["", ...COLORS].map((c) =>
+          h(
+            "button",
+            {
+              type: "button",
+              class: `sl-swatch ${c ? `c-${c}` : "none"} ${c === color ? "on" : ""}`,
+              title: t(COLOR_NAMES[c] ?? "No colour"),
+              "aria-label": t(COLOR_NAMES[c] ?? "No colour"),
+              onclick: () => {
+                color = c;
+                renderColors();
+              },
+            },
+            c === color ? "✓" : "",
+          ),
+        ),
+      );
+    renderColors();
+    // Notification hook (spec 2.7): pre-filled from the project (subprojects inherit via resolveProject) else the
+    // standard – today's webapp rule pushes by default, so nothing set means "on" here; the hook stores only the
+    // deviation (notifyPatch), so an untouched sheet leaves the existing flows unchanged.
+    const notifyPrefill: NotifySetting = notifyFor(undefined, project, meta.projects, "on") ?? "on";
+    const notifyBox = h("input", { type: "checkbox" });
+    notifyBox.checked = notifyPrefill === "on";
     const start = () => {
       const cwd = folder.value.trim() || "~";
       close();
       const title = newSessionName(naming, name.value);
       const target: ChatTarget = { hostId: o.hostId, hostName: o.hostName, path: null, cwd, title };
-      setStartOptions(target, { preset: preset || undefined, meta: subproject ? { name: title, subproject } : { name: title } });
+      const extra = { ...(startMetaPatch(groupSel.value, color) ?? {}), ...(notifyPatch(notifyPrefill, notifyBox.checked) ?? {}) };
+      setStartOptions(target, {
+        preset: preset || undefined,
+        meta: subproject ? { name: title, subproject, ...extra } : { name: title, ...extra },
+      });
+      if (chosen && remember.checked && !remember.disabled) {
+        const own = chosen.parentId && !(chosen.own ?? []).includes("preset") ? [...(chosen.own ?? []), "preset"] : chosen.own;
+        void invoke("meta_save_project", { project: { ...chosen, preset, own } }).catch(() => {});
+      }
       // the last choice is the default of the next new session (a project's preset does not count as a choice)
       if (!project?.preset && preset !== (chatSettings().defaultPreset ?? "")) void saveChatSettings({ defaultPreset: preset });
       openChat(target);
@@ -201,7 +269,11 @@ export function startNewSession(o: NewSessionOptions) {
           ),
         ),
         shared.presets.length ? h("div", { class: "field" }, h("span", { class: "field-label" }, t("Preset")), presetBox) : null,
+        rememberRow,
         h("div", { class: "field" }, h("span", { class: "field-label" }, t("Name")), namingSwitch, name),
+        meta.groups.length ? h("label", { class: "field" }, h("span", { class: "field-label" }, t("Group")), groupSel) : null,
+        h("div", { class: "field" }, h("span", { class: "field-label" }, t("Colour")), colorBox),
+        h("label", { class: "check" }, notifyBox, ` ${t("Notify when Pi is done")}`),
       ),
       [button(t("Cancel"), () => close()), button(t("Start"), start, "primary")],
     );

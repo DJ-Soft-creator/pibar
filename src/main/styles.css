@@ -734,24 +734,108 @@ button.ghost:hover {
   font-weight: 700;
   letter-spacing: 0.01em;
 }
+/* the sessions start right of the project's name (grip + chevron), so they read as its children */
 .block.proj .block-body {
   position: relative;
-  padding: 4px 4px 8px 18px;
+  padding: 4px 4px 8px 44px;
 }
-/* the rail ties the sessions to the project above them */
+/* the rail ties the sessions to the project above them, under the chevron */
 .block.proj .block-body::before {
   content: "";
   position: absolute;
-  left: 11px;
+  left: 35px;
   top: 4px;
   bottom: 10px;
   width: 2px;
   border-radius: 1px;
-  background: color-mix(in srgb, var(--accent) 25%, var(--border));
+  background: color-mix(in srgb, var(--pc, var(--accent)) 30%, var(--border));
   pointer-events: none;
 }
 .block.proj .block-body .sess {
-  padding-left: 8px;
+  padding-left: 12px;
+}
+.block.proj.sub .block-body {
+  padding-left: 28px;
+}
+.block.proj.sub .block-body::before {
+  left: 21px;
+}
+/* own colour of a project (menu or dialog): rail, band of the heading and the tree rail in that colour */
+.pc-red {
+  --pc: var(--c-red);
+}
+.pc-orange {
+  --pc: var(--c-orange);
+}
+.pc-yellow {
+  --pc: var(--c-yellow);
+}
+.pc-green {
+  --pc: var(--c-green);
+}
+.pc-teal {
+  --pc: var(--c-teal);
+}
+.pc-blue {
+  --pc: var(--c-blue);
+}
+.pc-purple {
+  --pc: var(--c-purple);
+}
+.pc-pink {
+  --pc: var(--c-pink);
+}
+.block.proj.pc {
+  border-left: 4px solid var(--pc);
+}
+.block.proj.pc > .block-head {
+  background: color-mix(in srgb, var(--pc) 13%, var(--bg-elev));
+}
+.block.proj.pc > .block-head .host-name {
+  color: color-mix(in srgb, var(--pc) 70%, var(--text));
+}
+/* Project folders (src/main/projectFolders.ts): a plain container around project cards */
+.block.pfolder {
+  background: transparent;
+  border-style: dashed;
+  box-shadow: none;
+}
+.block.pfolder > .block-head {
+  background: transparent;
+}
+.block.pfolder > .block-head .host-name {
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: calc(11.5px * var(--fs));
+  color: var(--muted);
+}
+.pfolder-icon {
+  flex: none;
+  color: var(--muted);
+}
+.block.pfolder > .block-body {
+  padding: 0 6px 6px 14px;
+}
+.block.pfolder > .block-body > .block:first-child {
+  margin-top: 4px;
+}
+.new-proj-row {
+  display: flex;
+  gap: 6px;
+  margin: 4px 6px 0;
+}
+.new-proj-row .new-proj {
+  flex: 1;
+  width: auto;
+  margin: 0;
+}
+.folder-pick {
+  display: grid;
+  gap: 4px;
+  max-height: 240px;
+  overflow: auto;
+  margin: 2px 0 8px;
 }
 /* Subprojects (src/main/projects.ts): nested cards inside their parent's body, a thinner rail, the parents' part of
    the dotted name muted */
@@ -1263,15 +1347,55 @@ details.card[open] > summary::before {
 }
 
 /* ---------- Eingabe ---------- */
+/* grid: [+] [input, full width] [send] · below the input the status line with the context pills,
+   then the tool buttons (journal, dictation, call) and the quick actions */
 .composer {
   position: relative;
-  display: flex;
-  gap: 10px;
-  align-items: flex-end;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "dock input send"
+    ". meta meta"
+    ". tools tools";
+  column-gap: 10px;
+  row-gap: 2px;
+  align-items: end;
   max-width: 860px;
   width: 100%;
   margin: 0 auto;
-  padding: 10px 24px 4px;
+  padding: 10px 24px 8px;
+}
+.composer > .dock {
+  grid-area: dock;
+}
+.composer > .input-wrap {
+  grid-area: input;
+}
+.composer > .send-btn {
+  grid-area: send;
+}
+.composer-meta {
+  grid-area: meta;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 22px;
+}
+.composer-side {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.composer-tools {
+  grid-area: tools;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  margin-left: -6px; /* icons line up with the edge of the input */
 }
 .composer textarea {
   flex: 1;
@@ -1284,10 +1408,6 @@ details.card[open] > summary::before {
 }
 .composer textarea:focus {
   border-color: var(--accent);
-}
-.composer-actions {
-  display: flex;
-  gap: 8px;
 }
 
 /* ---------- Terminal below the chat (terminal.ts) ---------- */
@@ -1716,6 +1836,9 @@ body.resizing-v .term-split::after {
   margin: 2px 0 6px;
   cursor: zoom-in;
   border: 1px solid var(--border);
+}
+.md img {
+  cursor: zoom-in;
 }
 /* Settings → chat colours (src/main/colorSettings.ts) */
 .color-head {
@@ -2298,15 +2421,13 @@ body.resizing-v .term-split::after {
 /* Status line under the input, like Pi's footer */
 .status-line {
   position: relative;
+  flex: 1;
   display: flex;
-  justify-content: space-between;
   align-items: center;
   gap: 12px;
-  max-width: 860px;
-  width: 100%;
+  min-width: 0;
   min-height: 18px;
-  margin: 0 auto;
-  padding: 0 24px 10px 66px;
+  padding: 0 2px;
   font-size: calc(11.5px * var(--fs));
   line-height: 1.4;
   font-family: var(--mono);
@@ -2364,6 +2485,10 @@ body.resizing-v .term-split::after {
   opacity: 0.6;
   font-weight: 600;
 }
+.qa-icon {
+  display: inline-grid;
+  place-items: center;
+}
 /* Settings: one row per quick action button */
 .qa-list {
   display: flex;
@@ -2398,7 +2523,7 @@ body.resizing-v .term-split::after {
   display: none;
   position: absolute;
   bottom: calc(100% + 6px);
-  left: 60px;
+  left: 0;
   line-height: 1.45;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", "Helvetica Neue", sans-serif;
   z-index: 40;
@@ -2896,6 +3021,14 @@ body.resizing-v {
   font-variant-numeric: tabular-nums;
   color: var(--danger);
   white-space: nowrap;
+}
+.call-btn.on {
+  color: #fff;
+  background: var(--danger);
+}
+.call-btn.on:hover:not(:disabled) {
+  color: #fff;
+  background: var(--danger);
 }
 .voice-btn.busy {
   opacity: 1 !important;
@@ -3737,9 +3870,6 @@ button.ghost.danger-text {
 }
 .bg-pill svg {
   flex: none;
-}
-.composer-actions {
-  align-items: center;
 }
 
 /* Folder picker (folderPicker.ts) */

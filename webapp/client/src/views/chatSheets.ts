@@ -1,6 +1,7 @@
 // Bottom sheets of the chat: model and presets (presets as big buttons first, then the host's models by provider
 // with a filter, then the thinking level), the session options behind "⋯" (plan/build, view, answer style, context
 // mode, temperature, background, name, subagent, diagnosis), and the details of the status line (usageStats.ts).
+import { speedRows } from "@shared/speed";
 import type { ChatMode } from "@shared/api";
 import { VIEWS } from "@shared/chatViews";
 import { CONTEXT_SECTIONS } from "@shared/contextMode";
@@ -363,6 +364,9 @@ export async function statsSheet(s: ChatSession) {
     row(t("Cache write"), num(tok.cacheWrite ?? l.cacheWrite)),
     row(t("Total"), num(tok.total ?? l.input + l.output + l.cacheRead + l.cacheWrite)),
     row(t("Cost"), `$${(typeof pi?.cost === "number" ? pi.cost : l.cost).toFixed(4)}`),
+    h("h4", {}, t("Speed")),
+    ...speedRows(s.speed.stats).map(([label, value]) => row(label, value)),
+    h("p", { class: "small muted" }, t("Speed is measured live in this window. Prefill: prompt tokens up to the first token (incl. network).")),
     h("h4", {}, t("Context")),
     row(t("Used"), used ? (win ? `${num(used)} / ${num(win)}` : num(used)) : "–"),
     pct !== null ? h("div", { class: "us-bar" }, h("div", { class: `us-fill ${pct > 80 ? "hot" : ""}`, style: `width:${pct}%` })) : null,

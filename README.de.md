@@ -4,7 +4,7 @@ Desktop-Oberfläche für den [Pi Coding Agent](https://pi.dev): Sessions links, 
 rechts, dazu eine Quick-Leiste, die man von überall per Doppeltipp öffnet.
 Gebaut mit Tauri 2 (Rust-Kern + Web-Oberfläche), läuft auf macOS, Linux und Windows.
 
-**Version 2.0.0** · [English](README.md) · [Mitarbeiten (englisch)](CONTRIBUTING.md) · [Codemap](docs/CODEMAP.md) ·
+**Version 2.0.1** · [English](README.md) · [Mitarbeiten (englisch)](CONTRIBUTING.md) · [Codemap](docs/CODEMAP.md) ·
 MIT-Lizenz
 
 > Stand: Prototyp. Hauptziel ist macOS; Linux und Windows bauen, Doppeltipp, Bereichs-Screenshot und OCR gibt es bisher
@@ -134,6 +134,9 @@ MIT-Lizenz
   Knopf oder automatisch nach dem Diktat
 - **Vorlesen**: Lautsprecher-Knopf an jeder Antwort, Systemstimme oder API; auf Wunsch automatisch für alle Antworten
   oder nur für Antworten auf Nachrichten aus der Quick-Leiste
+- **Anruf-Modus**: Der Telefon-Knopf neben dem Mikrofon startet ein Gespräch mit der offenen Session (Hauptfenster und
+  Webapp): zuhören, das Gesagte senden, die Antwort vorlesen und wieder zuhören; automatisch (eine Pause sendet) oder
+  Push-to-Talk (Knopf oder Leertaste halten), auf Wunsch die Antwort durch Sprechen unterbrechen
 
 ### Sessions
 
@@ -269,6 +272,31 @@ MIT-Lizenz
 
 Noch nicht drin: Kurzantwort direkt in der Leiste, J-Tracker, herdr.
 
+### Journal
+
+Macht die Quick-Leiste zum eigenständigen Journal: Text, Diktat oder ein Anruf tagsüber landen in einer Tages-Session
+je Projekt – am Desktop und in der Webapp.
+
+- **Tages-Session als Ziel der Leiste**: eine Session je Projekt und Journal-Tag (z. B. `2026-12-11_Journal`), die
+  erst mit der ersten Nachricht des Tages entsteht, nie leer. Die Leiste hat ein Standard-Ziel und optional ein
+  Alternativ-Ziel (`⇄`, zur Wechselzeit zurück auf Standard); der Ziel-Modus ist Tages-Session, letzte Session, neue
+  Session oder selbst wählen – eingestellt in den Einstellungen (Einstellungen → PiBar) und im Projektdialog
+- **Nacht-Regel**: Zwischen Mitternacht und der Wechselzeit (Standard 06:00) fragt PiBar einmal pro Nacht, ob die
+  gestrige Tages-Session weitergeführt oder eine neue begonnen wird – nur wenn es die gestrige gibt
+- **Telefon-Steuerung** (Hauptfenster, Quick-Leiste und Webapp): ⏸/▶ Pause und Play in jeder Phase eines Anrufs,
+  🔒 rastet Push-to-Talk ein, lange Aufnahmen werden in Abschnitte geschnitten und der Reihe nach transkribiert, und
+  Auflegen während der Aufnahme macht das Gesagte zum Entwurf im Eingabefeld; nach 30 Minuten Aufnahme fragt PiBar,
+  ob man noch dran ist
+- **Anruf per Doppeltipp + Anheften**: ein zweiter Doppeltipp-Taster (Standard 2× ⌥ rechts) öffnet die Leiste und
+  startet den Anruf; erneut drücken legt auf. 📌 heftet die Leiste an; das Hauptfenster bleibt beim Anruf hinten
+- **Sammelspeicher**: Mit der Einstellung legt Enter den Text als Notiz ab statt ihn zu senden; X Minuten nach der
+  letzten Notiz geht alles dieses Ziels als eine Nachricht weg (⌘Enter sendet sofort). Der Speicher überlebt einen
+  Neustart und behält die Notizen, wenn ein Senden fehlschlägt
+- **Benachrichtigung pro Session und Projekt**: „An" meldet sich auch, wenn die Session am Handy nie offen war,
+  „Aus" stummt Mitteilung und Ton – Desktop und Web-Push gleichermaßen; Unterprojekte erben die Einstellung
+- **Journal-Button in der Webapp**: Für Projekte mit Tages-Sessions öffnet der Knopf die Session des Tages (und legt
+  sie an, falls sie noch nicht existiert); 📞 startet den Anruf gleich mit
+
 ## KI und Datenschutz
 
 PiBar selbst schickt keine Daten irgendwohin: Es spricht nur mit Pi auf deinen eigenen Rechnern, lokal oder per SSH.
@@ -308,6 +336,7 @@ Zahnrad → **Sprache & Audio**. Jeder Teil ist optional.
 | Diktieren | Aus · OpenAI-kompatible API (Basis-URL, Schlüssel, Modell z. B. `whisper-1`, Sprache) · lokaler Befehl mit `{file}` |
 | Vorlesen | Systemstimme (optional Stimmenname) · OpenAI-kompatible API (Modell z. B. `gpt-4o-mini-tts`, Stimme) |
 | Textverbesserung | Basis-URL, Schlüssel, Modell und Prompt (leer = eingebauter Prompt); „automatisch nach dem Diktat verbessern“ |
+| Anruf-Modus | Zuhören automatisch oder Push-to-Talk · Pause bis zum Senden (ms) · Antwort durch Sprechen unterbrechen |
 
 API-Schlüssel liegen nur in der lokalen Einstellungsdatei der App, nie im Repository. Anfragen laufen über `curl`; der
 Schlüssel wird über stdin übergeben, nicht auf der Kommandozeile.

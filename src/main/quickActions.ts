@@ -3,9 +3,25 @@
 import type { QuickAction } from "../shared/api";
 import { $, h, errMsg, toast } from "../shared/dom";
 import { t } from "../shared/i18n";
-import { cleanQuickActions } from "../shared/quickActions";
+import { cleanQuickActions, quickActionIconSvg } from "../shared/quickActions";
 import { state } from "./state";
 import { openTab } from "./terminal";
+
+/** Labels of the icons in the settings (keys of QA_ICONS) */
+const ICON_LABELS = () =>
+  [
+    ["power", t("Icon: power")],
+    ["restart", t("Icon: restart")],
+    ["sleep", t("Icon: sleep")],
+    ["play", t("Icon: play")],
+    ["stop", t("Icon: stop")],
+    ["terminal", t("Icon: terminal")],
+    ["check", t("Icon: check")],
+    ["upload", t("Icon: upload")],
+    ["download", t("Icon: download")],
+    ["trash", t("Icon: trash")],
+    ["bolt", t("Icon: bolt")],
+  ] as const;
 
 /** Host and folder for a shell action: the active session, otherwise the selected or first host */
 function target(): { hostId: string; cwd: string } {
@@ -40,19 +56,28 @@ export function renderQuickActions() {
   const actions = cleanQuickActions(state.config.quickActions);
   el.hidden = !actions.length;
   el.replaceChildren(
-    ...actions.map((a) =>
-      h(
-        "button",
-        {
+    ...actions.map((a) => {
+      const how = `${a.kind === "shell" ? t("Run in the terminal") : t("Send to Pi")}:\n${a.text}`;
+      const svg = quickActionIconSvg(a.icon);
+      if (svg) {
+        // icon only: the name goes into the tooltip
+        const btn = h("button", {
           type: "button",
-          class: "qa-btn",
-          title: `${a.kind === "shell" ? t("Run in the terminal") : t("Send to Pi")}:\n${a.text}`,
+          class: "icon-btn qa-icon",
+          title: `${a.name}\n${how}`,
+          "aria-label": a.name,
           onclick: () => void runQuickAction(a),
-        },
+        });
+        btn.innerHTML = svg;
+        return btn;
+      }
+      return h(
+        "button",
+        { type: "button", class: "qa-btn", title: how, onclick: () => void runQuickAction(a) },
         h("span", { class: "qa-kind" }, a.kind === "shell" ? "$" : "/"),
         a.name,
-      ),
-    ),
+      );
+    }),
   );
 }
 
@@ -82,6 +107,16 @@ export function quickActionsEditor(): { el: HTMLElement; get: () => QuickAction[
         }) as HTMLTextAreaElement;
         text.value = a.text;
         text.addEventListener("input", () => (a.text = text.value));
+        const icon = h(
+          "select",
+          { title: t("No icon (show the name)") },
+          h("option", { value: "", selected: !a.icon }, t("No icon (show the name)")),
+          ...ICON_LABELS().map(([k, label]) => h("option", { value: k, selected: a.icon === k }, label)),
+        ) as HTMLSelectElement;
+        icon.addEventListener("change", () => {
+          if (icon.value) a.icon = icon.value;
+          else delete a.icon;
+        });
         const move = (delta: number) => {
           const j = idx + delta;
           if (j < 0 || j >= draft.length) return;
@@ -96,6 +131,7 @@ export function quickActionsEditor(): { el: HTMLElement; get: () => QuickAction[
             { class: "qa-row-top" },
             name,
             kind,
+            icon,
             h("button", { class: "ghost", title: t("Move up"), onclick: () => move(-1) }, "↑"),
             h("button", { class: "ghost", title: t("Move down"), onclick: () => move(1) }, "↓"),
             h("button", { class: "ghost", title: t("Remove"), onclick: () => (draft.splice(idx, 1), render()) }, "×"),

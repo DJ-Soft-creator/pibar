@@ -11,6 +11,15 @@
   touch-action: none;
 }
 
+.vi-call {
+  font-size: 1.15rem;
+}
+
+.vi-call.on {
+  background: var(--danger);
+  color: #fff;
+}
+
 .vi-mic.rec {
   background: var(--danger);
   color: #fff;

@@ -1,15 +1,20 @@
 #![cfg_attr(not(target_os = "macos"), allow(dead_code))]
-//! Double tap on a modifier key (e.g. ⌥ ⌥) as a global hotkey.
-//! Detection is platform independent; listening to the keyboard is macOS only (CGEventTap).
+//! Double tap on a modifier key (e.g. ⌥ ⌥) as a global hotkey: the detection ([`Detector`], [`TapKey`]) and the
+//! macOS keyboard thread (CGEventTap) live here; which of the two bindings a double tap belongs to (bar or call)
+//! and the key state behind one lock live in [`bindings`]. Detection is platform independent and per binding;
+//! listening to the keyboard is macOS only (CGEventTap).
 
-use std::sync::atomic::{AtomicU8, Ordering};
+mod bindings;
+
+pub use bindings::{keys, set_key, set_pair, Binding};
+
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-const MASK_SHIFT: u64 = 0x0002_0000;
-const MASK_CONTROL: u64 = 0x0004_0000;
-const MASK_OPTION: u64 = 0x0008_0000;
-const MASK_COMMAND: u64 = 0x0010_0000;
+pub(crate) const MASK_SHIFT: u64 = 0x0002_0000;
+pub(crate) const MASK_CONTROL: u64 = 0x0004_0000;
+pub(crate) const MASK_OPTION: u64 = 0x0008_0000;
+pub(crate) const MASK_COMMAND: u64 = 0x0010_0000;
 const ALL_MODS: u64 = MASK_SHIFT | MASK_CONTROL | MASK_OPTION | MASK_COMMAND;
 
 /// Longest time a key may be held to count as a "tap"
@@ -41,18 +46,6 @@ impl TapKey {
             _ => TapKey::Off,
         }
     }
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-    fn from_u8(v: u8) -> TapKey {
-        match v {
-            1 => TapKey::Option,
-            2 => TapKey::RightOption,
-            3 => TapKey::Command,
-            4 => TapKey::RightCommand,
-            5 => TapKey::Control,
-            6 => TapKey::Shift,
-            _ => TapKey::Off,
-        }
-    }
     /// macOS key codes and flag mask
     fn codes_and_mask(self) -> (&'static [i64], u64) {
         match self {
@@ -67,11 +60,10 @@ impl TapKey {
     }
 }
 
-static CURRENT: AtomicU8 = AtomicU8::new(0);
 static STATUS: Mutex<&'static str> = Mutex::new("off");
 
-pub fn set_key(key: TapKey) {
-    CURRENT.store(key as u8, Ordering::SeqCst);
+pub(crate) fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 pub fn status() -> &'static str {
@@ -158,9 +150,10 @@ mod mac {
         fn CGRequestListenEventAccess() -> bool;
     }
 
-    pub fn start<F: Fn() + Send + 'static>(on_double_tap: F) {
+    pub fn start<F: Fn(Binding) + Send + 'static>(on_double_tap: F) {
         std::thread::spawn(move || {
-            let detector = Mutex::new(Detector::default());
+            // one detector per binding: a half-done sequence on one key must not count on the other
+            let detectors = [Mutex::new(Detector::default()), Mutex::new(Detector::default())];
             let mut asked = false;
             loop {
                 // without "Input Monitoring" macOS delivers no keyboard events
@@ -179,17 +172,23 @@ mod mac {
                     CGEventTapOptions::ListenOnly,
                     vec![CGEventType::FlagsChanged, CGEventType::KeyDown],
                     |_proxy, etype, event| {
-                        let key = TapKey::from_u8(CURRENT.load(Ordering::SeqCst));
-                        let mut d = detector.lock().unwrap_or_else(|e| e.into_inner());
+                        let bound = super::keys();
                         match etype {
                             CGEventType::FlagsChanged => {
                                 let code = event.get_integer_value_field(EventField::KEYBOARD_EVENT_KEYCODE);
                                 let flags = event.get_flags().bits();
-                                if d.on_flags(key, code, flags, Instant::now()) {
-                                    on_double_tap();
+                                for binding in Binding::ALL {
+                                    let mut d = detectors[binding.index()].lock().unwrap_or_else(|e| e.into_inner());
+                                    if d.on_flags(bound[binding.index()], code, flags, Instant::now()) {
+                                        on_double_tap(binding);
+                                    }
                                 }
                             }
-                            CGEventType::KeyDown => d.on_key(),
+                            CGEventType::KeyDown => {
+                                for d in detectors.iter() {
+                                    d.lock().unwrap_or_else(|e| e.into_inner()).on_key();
+                                }
+                            }
                             _ => {}
                         }
                         None
@@ -217,8 +216,8 @@ mod mac {
     }
 }
 
-/// Start listening (macOS only). The callback runs on the keyboard thread.
-pub fn start<F: Fn() + Send + 'static>(on_double_tap: F) {
+/// Start listening (macOS only). The callback runs on the keyboard thread and says which binding fired.
+pub fn start<F: Fn(Binding) + Send + 'static>(on_double_tap: F) {
     #[cfg(target_os = "macos")]
     mac::start(on_double_tap);
     #[cfg(not(target_os = "macos"))]
@@ -304,4 +303,6 @@ mod tests {
         d.on_flags(k, 61, MASK_OPTION, ms(t, 300));
         assert!(d.on_flags(k, 61, 0, ms(t, 350)));
     }
+
+    // The binding tests (two bindings, one key per binding, the pair written under one lock) live in bindings.rs.
 }

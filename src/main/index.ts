@@ -1,20 +1,25 @@
 // Entry point of the main window (index.html). Loads settings, wires the modules
 // and routes events from the Rust core to the right session.
 import "./styles.css";
-import { listen } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import { api, QuickSubmit } from "../shared/api";
 import type { PiEvent } from "../shared/piProtocol";
 import { exitTargetsTab } from "../shared/exitGuard";
+import { cleanBar } from "../shared/barTarget";
 import { errMsg, toast } from "../shared/dom";
 import { getLang, setLang, t, translateDom } from "../shared/i18n";
 import { applyTheme } from "../shared/theme";
 import { applyChatColors, wireChatColors } from "./colors";
+import { createCollector } from "./collector";
 import { applyUiPrefs, wireChatView } from "./chatView";
 import { wireFiles } from "./files";
 import { wireLayout } from "./layout";
 import { wireTerminal } from "./terminal";
 import { wireSessionSelect } from "./sessionSelect";
-import { broadcastActive, handleQuick } from "./quickBridge";
+import { hangUp, inCall, setBarCall } from "./callMode";
+import { broadcastActive, handleQuick, openBarTarget } from "./quickBridge";
+import { callSubmit, createQuickCall } from "./quickCall";
+import { onConfigSaved } from "./configSync";
 import { startReminderClock } from "./reminders";
 import { wireSearch } from "./search";
 import { loadAllSessions, renderHosts, restoreLastSession } from "./sessions";
@@ -60,8 +65,46 @@ async function init() {
   });
 
   // Quick bar
-  await listen<QuickSubmit>("quick-submit", (e) => handleQuick(e.payload).catch((err) => toast(errMsg(err), "err")));
+  await listen<QuickSubmit>("quick-submit", (e) =>
+    handleQuick(e.payload)
+      // the notes the message carried leave the store only now that it really went out (rule 2a/2c: the bar's
+      // emit is fire-and-forget, so it never removes them itself); a failed removal keeps them for the next try
+      .then(() => collector.dropTaken(e.payload.taken))
+      .catch((err) => toast(errMsg(err), "err")),
+  );
   await listen("quick-request-active", () => broadcastActive());
+  // The quick bar's call (P7): the bar runs its own CallController, this window answers it – the target is
+  // resolved here (openBarTarget), the text goes out without showMain and the answer travels back over tab.call
+  createQuickCall({
+    emit: (event, payload) => emit(event, payload),
+    listen: <T>(event: string, fn: (payload: T) => void) =>
+      listen<T>(event, (e) => fn(e.payload)).then(() => undefined),
+    open: (target) => openBarTarget(callSubmit(target, "")).then((opened) => opened.tab),
+    inCall,
+    hangUp,
+    setBarCall,
+  }).wire();
+
+  // The quick bar's collector (P8, spec 2.6): the notes live in THIS window's localStorage, the timer sends
+  // what is due through the bar target resolution (openBarTarget) without showMain, and the bar only draws
+  // what collector-state says. A failed send keeps every entry and is tried again every minute.
+  const collector = createCollector({
+    bar: () => cleanBar(state.config.ui.bar),
+    emit: (event, payload) => emit(event, payload),
+    listen: <T>(event: string, fn: (payload: T) => void) =>
+      listen<T>(event, (e) => fn(e.payload)).then(() => undefined),
+    // the same target resolution a normal bar send uses, without pulling the main window to the front
+    send: async (target, text) => {
+      const { tab } = await openBarTarget(callSubmit(target, text));
+      tab.readNext = true; // "answers to quick bar messages", like a normal send from the bar
+      await tab.send(text);
+    },
+    note: (msg) => toast(msg, "err", 20000),
+  });
+  collector.wire();
+  await collector.onStart();
+  // the minutes to wait are read from the settings: the bar's countdown follows a change right away
+  onConfigSaved(() => void collector.refresh().catch((e) => console.warn("collector refresh failed", e)));
 
   startReminderClock();
   wireActivity();

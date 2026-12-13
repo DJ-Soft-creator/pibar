@@ -15,12 +15,15 @@ import { ARCHIVE } from "./cleanup";
 import {
   api,
   type HostCfg,
+  type NotifySetting,
   type Project,
   type SearchHit,
   type SessionInfo,
   type SessionMeta,
   type SessionPreset,
 } from "../shared/api";
+import { notifyFor } from "../shared/barTarget";
+import { sessionProject } from "../shared/subprojects";
 import { $, h, copyText, errMsg, openModal, toast } from "../shared/dom";
 import { icon, IconName } from "../shared/icons";
 import { cleanTitle, relTime, shortPath, splitScreenText, stripAnswerStyle } from "../shared/format";
@@ -48,7 +51,7 @@ import { openMenu, type MenuEntry } from "./menu";
 import { presetOptions, presetPicker } from "../shared/presetPicker";
 import { configExchangeItems } from "./configExchangeMenu";
 import { COLORS, colorTitle, mergedColorLabels } from "../shared/sessionColors";
-import { startMetaPatch } from "../shared/sessionStartMeta";
+import { notifyPatch, startMetaPatch } from "../shared/sessionStartMeta";
 import { isPendingKey, migratedMeta, placeholdersOf } from "../shared/pendingSessions";
 import { getLang, t, type Msg } from "../shared/i18n";
 import { fillInput, renderToolbar, showEmpty, showTab } from "./chatView";
@@ -1180,8 +1183,12 @@ async function onUserAction(tab: SessionTab, index: number, action: UserAction, 
   }
 }
 
-/** Name for a session that has no file yet: Pi stores it (set_session_name), PiBar keeps it as own name right away */
-async function nameNewSession(tab: SessionTab, name: string) {
+/**
+ * Name for a session that has no file yet: Pi stores it (set_session_name), PiBar keeps it as own name right
+ * away (a placeholder row keeps the name over a restart). Exported for the quick bar's day session
+ * (src/main/quickBridge.ts), which names a session it creates the same way as this dialog does.
+ */
+export async function nameNewSession(tab: SessionTab, name: string) {
   tab.title = name;
   tab.pendingName = name;
   // the name belongs to the session from the start, so a placeholder row keeps it over a restart
@@ -1646,9 +1653,26 @@ export function newSessionDialog(
     );
   };
   renderColorPick();
-  const applyGroupAndColor = (tab: SessionTab) => {
-    const patch = startMetaPatch(groupSel.value, colorPick);
-    if (patch) setMeta(tab.key, patch);
+  // Notification hook (spec 2.7): pre-filled from the project the session starts in (subprojects inherit), else
+  // the standard (ui.notifyDone); the hook stores only the deviation from that pre-fill (notifyPatch).
+  const notifyOf = (hostId: string, dir: string): NotifySetting => {
+    const proj = sessionProject(projects(), hostId, dir, subproject ? { subproject } : undefined);
+    return notifyFor(undefined, proj, projects(), state.config.ui.notifyDone !== false ? "on" : "off") ?? "on";
+  };
+  const notifyBox = h("input", { type: "checkbox", style: "width:auto" }) as HTMLInputElement;
+  let notifyTouched = false;
+  const syncNotify = () => {
+    if (!notifyTouched) notifyBox.checked = notifyOf(selHost.value, inDir.value.trim() || "~") === "on";
+  };
+  selHost.addEventListener("change", syncNotify);
+  inDir.addEventListener("change", syncNotify);
+  notifyBox.addEventListener("change", () => (notifyTouched = true));
+  syncNotify();
+  const applyGroupAndColor = (tab: SessionTab, dir: string) => {
+    const patch: SessionMeta = { ...(startMetaPatch(groupSel.value, colorPick) ?? {}) };
+    const np = notifyPatch(notifyOf(selHost.value, dir), notifyBox.checked);
+    if (np) patch.notify = np.notify;
+    if (Object.keys(patch).length) setMeta(tab.key, patch);
   };
   let started = false;
   // Quick start: up to 4 presets at the top, each with its own fixed folder — a click starts right away
@@ -1661,7 +1685,7 @@ export function newSessionDialog(
     const name = p.name.trim();
     savePresetDefault();
     const tab = await openSession(host.id, null, p.dir.trim() || "~", name || t("New session"), presetPick);
-    applyGroupAndColor(tab);
+    applyGroupAndColor(tab, p.dir.trim() || "~");
     if (name) await nameNewSession(tab, name);
   };
   // folder quick starts (Settings → Quick start): only the ones that are set; the picked model preset applies too
@@ -1694,7 +1718,7 @@ export function newSessionDialog(
     savePresetDefault();
     const name = newSessionName(naming, inName.value);
     const tab = await openSession(selHost.value, null, inDir.value.trim() || "~", name, presetPick, subproject);
-    applyGroupAndColor(tab);
+    applyGroupAndColor(tab, inDir.value.trim() || "~");
     await nameNewSession(tab, name);
   };
   for (const i of [inName, inDir, selHost] as HTMLElement[])
@@ -1723,6 +1747,12 @@ export function newSessionDialog(
       h("div", { class: "row" }, h("label", {}, t("Host")), selHost),
       h("div", { class: "row" }, h("label", {}, t("Group")), groupSel),
       h("div", { class: "row" }, h("label", {}, t("Colour")), colorRow),
+      h(
+        "div",
+        { class: "row" },
+        h("label", {}, ""),
+        h("label", { class: "check" }, notifyBox, ` ${t("Notify when Pi is done")}`),
+      ),
       h(
         "div",
         { class: "row" },

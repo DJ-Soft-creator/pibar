@@ -1,7 +1,10 @@
 // Voice in both windows: record (microphone) → text (Rust: voice.rs), optional improvement by a second LLM,
 // and reading answers aloud (system voice or API). The settings live in AppConfig.voice.
 import { api, VoiceCfg } from "./api";
+import { toast, errMsg } from "./dom";
 import { t } from "./i18n";
+import { PauseMark, sentenceStart } from "./speechPause";
+import { toWav } from "./wav";
 
 /** Prompt for the text improvement when none is set */
 export const DEFAULT_IMPROVE_PROMPT =
@@ -59,11 +62,13 @@ export function stopRecording(): Promise<{ data: string; mime: string } | null> 
     rec.onstop = async () => {
       const mime = rec.mimeType || "audio/mp4";
       release();
-      const blob = new Blob(chunks, { type: mime });
+      const raw = new Blob(chunks, { type: mime });
       chunks = [];
-      if (blob.size < 800) return resolve(null);
+      if (raw.size < 800) return resolve(null);
       try {
-        resolve({ data: await toBase64(blob), mime });
+        // as WAV: whisper.cpp and similar servers read nothing else
+        const blob = await toWav(raw);
+        resolve({ data: await toBase64(blob), mime: blob.type || mime });
       } catch (e) {
         reject(e);
       }
@@ -103,16 +108,65 @@ export function improve(voice: VoiceCfg | undefined, text: string): Promise<stri
 
 let audio: HTMLAudioElement | null = null;
 let speakingId = 0;
+/** ⏸ holds the reading: a pause we asked for is not the end of the reading (see speak) */
+const held = new PauseMark();
+/** The resolving function of the reading that runs (stopSpeaking and a finished sentence use it) */
+let finishSpeak: (() => void) | null = null;
+/** The utterance that is spoken now: an older one was superseded by a restart */
+let utterance: SpeechSynthesisUtterance | null = null;
+/** What the system voice reads: the text, its language, the voice, and the character it is at */
+let spoken = { text: "", lang: "en", voice: "" };
+let spokenAt = 0;
 
 export function isSpeaking(): boolean {
   return !!audio || (typeof speechSynthesis !== "undefined" && speechSynthesis.speaking);
 }
 
+/** True while the reading is held by ⏸ */
+export function isSpeechPaused(): boolean {
+  if (audio) return audio.paused;
+  return typeof speechSynthesis !== "undefined" && speechSynthesis.paused;
+}
+
+/** ⏸: the reading holds where it is – the audio element or speechSynthesis, and the call knows it is not finished */
+export function pauseSpeaking() {
+  if (!isSpeaking()) return;
+  held.pause();
+  // only the voice that reads is paused: the system voice and the audio element are not both running
+  if (audio) audio.pause();
+  else if (typeof speechSynthesis !== "undefined") speechSynthesis.pause();
+}
+
+/** ▶: the reading goes on where it held. WebKit often ignores resume(), so the sentence is read again (known flaw) */
+export function resumeSpeaking() {
+  held.resume();
+  if (audio) {
+    void audio.play().catch((e: unknown) => {
+      stopSpeaking();
+      toast(`${t("Read aloud")}: ${errMsg(e)}`, "err");
+    });
+    return;
+  }
+  if (typeof speechSynthesis === "undefined") return;
+  const id = speakingId;
+  speechSynthesis.resume();
+  setTimeout(() => {
+    if (id !== speakingId || !speechSynthesis.paused) return;
+    speechSynthesis.cancel(); // the paused utterance is dropped and its sentence read again
+    speakSentence(sentenceStart(spoken.text, spokenAt), id);
+  }, 300);
+}
+
 export function stopSpeaking() {
   speakingId++;
+  held.onEnd();
+  const done = finishSpeak;
+  finishSpeak = null;
+  utterance = null;
   audio?.pause();
   audio = null;
   if (typeof speechSynthesis !== "undefined") speechSynthesis.cancel();
+  done?.();
 }
 
 /** Plain text for speech: no code blocks, no Markdown symbols */
@@ -127,7 +181,7 @@ export function speakableText(md: string): string {
     .trim();
 }
 
-/** Read a text aloud; resolves when it has finished or was stopped */
+/** Read a text aloud; resolves when it has finished or was stopped (⏸ holds it and does not finish it) */
 export async function speak(voice: VoiceCfg | undefined, text: string, lang = "en"): Promise<void> {
   stopSpeaking();
   const id = speakingId;
@@ -136,27 +190,54 @@ export async function speak(voice: VoiceCfg | undefined, text: string, lang = "e
   if (voice?.tts.provider === "api") {
     const a = await api.speakText(say);
     if (id !== speakingId) return;
-    audio = new Audio(`data:${a.mimeType};base64,${a.data}`);
-    const el = audio;
+    const el = new Audio(`data:${a.mimeType};base64,${a.data}`);
+    audio = el;
+    if (held.paused) el.pause(); // ⏸ came while the voice was asked for
     await new Promise<void>((resolve) => {
-      el.onended = el.onerror = el.onpause = () => resolve();
-      el.play().catch(() => resolve());
+      el.onended = el.onerror = () => resolve();
+      // a pause we asked for (⏸) is not the end of the reading – only another one is
+      el.onpause = () => {
+        if (!held.onPause()) resolve();
+      };
+      void el.play().catch((e: unknown) => {
+        toast(`${t("Read aloud")}: ${errMsg(e)}`, "err");
+        resolve();
+      });
     });
     if (audio === el) audio = null;
     return;
   }
   if (typeof speechSynthesis === "undefined") throw new Error(t("No system voice available."));
-  const u = new SpeechSynthesisUtterance(say);
-  u.lang = lang;
-  const name = voice?.tts.voice.trim();
+  spoken = { text: say, lang, voice: voice?.tts.voice.trim() ?? "" };
+  spokenAt = 0;
+  await new Promise<void>((resolve) => {
+    finishSpeak = resolve;
+    speakSentence(0, id);
+  });
+}
+
+/** Read the rest of the text with the system voice; the sentence it starts at is kept for the WebKit restart */
+function speakSentence(from: number, id: number) {
+  const u = new SpeechSynthesisUtterance(spoken.text.slice(from));
+  utterance = u;
+  u.lang = spoken.lang;
+  const name = spoken.voice.toLowerCase();
   if (name) {
-    const v = speechSynthesis.getVoices().find((x) => x.name.toLowerCase().includes(name.toLowerCase()));
+    const v = speechSynthesis.getVoices().find((x) => x.name.toLowerCase().includes(name));
     if (v) u.voice = v;
   }
-  await new Promise<void>((resolve) => {
-    u.onend = u.onerror = () => resolve();
-    speechSynthesis.speak(u);
-  });
+  u.onboundary = (e) => {
+    if (id === speakingId) spokenAt = from + (e.charIndex ?? 0);
+  };
+  u.onend = u.onerror = () => {
+    // an older utterance (a restart replaced it) and a stopped reading finish nothing
+    if (id !== speakingId || utterance !== u) return;
+    utterance = null;
+    const done = finishSpeak;
+    finishSpeak = null;
+    done?.();
+  };
+  speechSynthesis.speak(u);
 }
 
 // ---------- Buttons (main window and quick bar) ----------
@@ -170,6 +251,9 @@ export interface VoiceUi {
   onError: (msg: string) => void;
   /** Called after the input text changed (resize etc.) */
   onText?: () => void;
+  /** The dictation ended and its text is in the input: the quick bar turns the whole input into one collected
+   * note (spec 2.6). A recording that transcribed nothing does not call it. */
+  onDictated?: () => void;
 }
 
 function setBusy(btn: HTMLButtonElement, busy: boolean) {
@@ -232,7 +316,10 @@ export function wireVoice(ui: VoiceUi) {
           ui.onError(`${t("Text improvement")}: ${e instanceof Error ? e.message : String(e)}`);
         }
       }
-      if (text) insertText(ui.input, text);
+      if (text) {
+        insertText(ui.input, text);
+        ui.onDictated?.();
+      }
       ui.onText?.();
     } catch (e) {
       ui.onError(`${t("Dictation")}: ${e instanceof Error ? e.message : String(e)}`);

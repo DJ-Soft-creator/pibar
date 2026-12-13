@@ -195,16 +195,32 @@ pub fn improve(cfg: &ImproveCfg, prompt: &str, text: &str) -> Result<String, Str
     parse_chat(&v).filter(|s| !s.is_empty()).ok_or_else(|| tr("Empty answer", "Leere Antwort"))
 }
 
-/// Text → speech (mp3)
+/// MIME type of audio by its first bytes (servers do not always send what was asked for)
+pub fn sniff_audio(bytes: &[u8]) -> &'static str {
+    match bytes {
+        [b'R', b'I', b'F', b'F', ..] => "audio/wav",
+        [b'O', b'g', b'g', b'S', ..] => "audio/ogg",
+        [b'f', b'L', b'a', b'C', ..] => "audio/flac",
+        [b'I', b'D', b'3', ..] => "audio/mpeg",
+        [0xff, b, ..] if b & 0xe0 == 0xe0 => "audio/mpeg",
+        _ => "audio/wav",
+    }
+}
+
+/// Text → speech (WAV: every server and browser handles it; mlx-audio stays silent without the field)
 pub fn speak(cfg: &TtsCfg, text: &str) -> Result<Audio, String> {
     let body = json!({
         "model": if cfg.model.trim().is_empty() { "gpt-4o-mini-tts" } else { cfg.model.trim() },
         "voice": if cfg.voice.trim().is_empty() { "alloy" } else { cfg.voice.trim() },
         "input": text,
-        "response_format": "mp3",
+        "response_format": "wav",
     });
     let bytes = post_json(&api_url(&cfg.base_url, "audio/speech"), &cfg.api_key, &body)?;
-    Ok(Audio { data: base64::engine::general_purpose::STANDARD.encode(bytes), mime_type: "audio/mpeg".into() })
+    if bytes.len() < 64 {
+        return Err(tr("The voice service sent no audio", "Der Sprachdienst hat kein Audio geliefert"));
+    }
+    let mime_type = sniff_audio(&bytes).into();
+    Ok(Audio { data: base64::engine::general_purpose::STANDARD.encode(bytes), mime_type })
 }
 
 #[cfg(test)]
@@ -236,6 +252,14 @@ mod tests {
         assert_eq!(parse_transcript(b"plain text\n"), "plain text");
         let v: Value = serde_json::from_str(r#"{"choices":[{"message":{"content":"Better."}}]}"#).unwrap();
         assert_eq!(parse_chat(&v).as_deref(), Some("Better."));
+    }
+
+    #[test]
+    fn sniffs_audio() {
+        assert_eq!(sniff_audio(b"RIFF\0\0\0\0WAVE"), "audio/wav");
+        assert_eq!(sniff_audio(b"ID3\x04"), "audio/mpeg");
+        assert_eq!(sniff_audio(&[0xff, 0xfb, 0x90]), "audio/mpeg");
+        assert_eq!(sniff_audio(b"OggS"), "audio/ogg");
     }
 
     #[test]

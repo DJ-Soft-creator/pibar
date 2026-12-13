@@ -1,4 +1,5 @@
 mod agents;
+mod barcfg;
 mod bg;
 mod config;
 mod diag;
@@ -25,10 +26,15 @@ mod webapp;
 use config::AppConfig;
 use pi::PiManager;
 use serde_json::Value;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, RunEvent, State, WindowEvent};
 use terminal::TermManager;
+
+/// What the menu bar shows: a screen session ("🖥 Pi") and a running call ("🎙")
+static SCREEN_MARK: AtomicBool = AtomicBool::new(false);
+static CALL_MARK: AtomicBool = AtomicBool::new(false);
 
 // ---------- Settings ----------
 
@@ -39,8 +45,12 @@ fn get_config(app: AppHandle) -> AppConfig {
 
 #[tauri::command]
 fn save_config(app: AppHandle, mut cfg: AppConfig) -> Result<(), String> {
-    // only the Rust core manages the quick bar position
-    cfg.ui.quick_pos = config::load(&app).ui.quick_pos;
+    // Owner protection (rule 2c): behind the bar's lock, the fields the Rust core owns (quick bar position,
+    // ui.bar.pinned, ui.bar.call_tap) are taken from the stored settings, so a window with a stale copy can
+    // never overwrite them (barcfg::keep_owned)
+    let _guard = barcfg::lock();
+    let stored = config::load(&app);
+    barcfg::keep_owned(&stored, &mut cfg);
     config::save(&app, &cfg)
 }
 
@@ -349,20 +359,53 @@ fn screen_show(app: AppHandle) {
     screen::show(&app)
 }
 
-/// Mark in the menu bar that a session may see or operate the screen
+/// Mark in the menu bar that something runs: "screen" = a session may see or operate the screen ("🖥 Pi"),
+/// "call" = a call is running ("🎙"). Both can be on at the same time; the title shows what is on.
 #[tauri::command]
-fn screen_indicator(app: AppHandle, active: bool) {
-    use i18n::tr;
-    if let Some(tray) = app.tray_by_id("pibar") {
-        #[cfg(target_os = "macos")]
-        let _ = tray.set_title(if active { Some("🖥 Pi") } else { None });
-        let tip = if active {
-            tr("PiBar – Pi may see your screen", "PiBar – Pi darf deinen Bildschirm sehen")
-        } else {
-            "PiBar".into()
-        };
-        let _ = tray.set_tooltip(Some(tip));
+fn indicator_set(app: AppHandle, kind: String, active: bool) -> Result<(), String> {
+    match kind.as_str() {
+        "screen" => SCREEN_MARK.store(active, Ordering::SeqCst),
+        "call" => CALL_MARK.store(active, Ordering::SeqCst),
+        other => return Err(format!("unknown indicator: {other}")),
     }
+    indicator(&app);
+    Ok(())
+}
+
+/// The menu bar title and tip for the marks that are on (pure, so both languages can be tested)
+fn indicator_text(screen: bool, call: bool, german: bool) -> (String, String) {
+    let pick = |en: &str, de: &str| if german { de.to_string() } else { en.to_string() };
+    let mut title = String::new();
+    if call {
+        title.push('🎙');
+    }
+    if screen {
+        if !title.is_empty() {
+            title.push(' ');
+        }
+        title.push_str("🖥 Pi");
+    }
+    let mut tips: Vec<String> = Vec::new();
+    if call {
+        tips.push(pick("PiBar – a call is running", "PiBar – ein Anruf läuft"));
+    }
+    if screen {
+        tips.push(pick("PiBar – Pi may see your screen", "PiBar – Pi darf deinen Bildschirm sehen"));
+    }
+    (title, if tips.is_empty() { "PiBar".to_string() } else { tips.join(" · ") })
+}
+
+/// Set the menu bar title and tip from the marks that are on
+fn indicator(app: &AppHandle) {
+    let screen = SCREEN_MARK.load(Ordering::SeqCst);
+    let call = CALL_MARK.load(Ordering::SeqCst);
+    let Some(tray) = app.tray_by_id("pibar") else { return };
+    let (title, tip) = indicator_text(screen, call, i18n::is_german());
+    #[cfg(target_os = "macos")]
+    let _ = tray.set_title(Some(title));
+    #[cfg(not(target_os = "macos"))]
+    let _ = title;
+    let _ = tray.set_tooltip(Some(tip));
 }
 
 /// Install the subsession extension on a host (Pi loads it on the next start of a session)
@@ -730,8 +773,21 @@ fn hotkey_status() -> serde_json::Value {
 
 #[tauri::command]
 fn set_double_tap(key: String) -> String {
-    doubletap::set_key(doubletap::TapKey::parse(&key));
+    doubletap::set_key(doubletap::Binding::Bar, doubletap::TapKey::parse(&key));
     doubletap::status().to_string()
+}
+
+/// The double tap that starts a call (`ui.bar.call_tap`): validated, saved and armed – an error reaches the
+/// caller instead of falling back to a default (the settings dialog shows it).
+#[tauri::command]
+fn set_call_tap(app: AppHandle, key: String) -> Result<String, String> {
+    barcfg::set_call_tap(&app, &key)
+}
+
+/// 📌 of the bar: pinned keeps it open when it loses the focus (Esc and its shortcut still hide it)
+#[tauri::command]
+fn set_bar_pinned(app: AppHandle, pinned: bool) -> Result<bool, String> {
+    barcfg::set_bar_pinned(&app, pinned)
 }
 
 #[tauri::command]
@@ -794,12 +850,18 @@ pub fn run() {
             if let Err(e) = quick::register_hotkey(&handle, &cfg.ui.quick_hotkey) {
                 eprintln!("{e}");
             }
-            // double tap (macOS): its own keyboard thread
-            doubletap::set_key(doubletap::TapKey::parse(&cfg.ui.double_tap));
+            // double tap (macOS): its own keyboard thread, one binding for the bar and one for the call
+            doubletap::set_pair(
+                doubletap::TapKey::parse(&cfg.ui.double_tap),
+                doubletap::TapKey::parse(&cfg.ui.bar.call_tap),
+            );
             let h2 = handle.clone();
-            doubletap::start(move || {
+            doubletap::start(move |binding| {
                 let h3 = h2.clone();
-                let _ = h2.run_on_main_thread(move || quick::toggle_quick(&h3));
+                let _ = h2.run_on_main_thread(move || match binding {
+                    doubletap::Binding::Call => quick::call_tap(&h3),
+                    doubletap::Binding::Bar => quick::toggle_quick(&h3),
+                });
             });
             if let Err(e) = setup_tray(&handle) {
                 eprintln!("Tray: {e}");
@@ -846,7 +908,7 @@ pub fn run() {
             screen_install,
             screen_act,
             screen_show,
-            screen_indicator,
+            indicator_set,
             bg_follow,
             bg_running,
             bg_stop,
@@ -881,6 +943,8 @@ pub fn run() {
             show_main,
             set_hotkey,
             set_double_tap,
+            set_call_tap,
+            set_bar_pinned,
             hotkey_status,
             double_tap_status,
             capture_screen,
@@ -904,4 +968,30 @@ pub fn run() {
         RunEvent::Reopen { .. } => quick::show_main(handle),
         _ => {}
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::indicator_text;
+
+    /// The menu bar shows what runs: a call, a screen session, or both at once
+    #[test]
+    fn indicator_shows_call_and_screen() {
+        assert_eq!(indicator_text(false, false, false).0, "");
+        assert_eq!(indicator_text(false, true, false).0, "🎙");
+        assert_eq!(indicator_text(true, false, false).0, "🖥 Pi");
+        assert_eq!(indicator_text(true, true, false).0, "🎙 🖥 Pi");
+    }
+
+    /// The tip names every mark that is on, in the active language
+    #[test]
+    fn indicator_tip_names_every_mark() {
+        assert_eq!(indicator_text(false, false, true).1, "PiBar");
+        let (title, tip) = indicator_text(true, true, true);
+        assert_eq!(title, "🎙 🖥 Pi");
+        assert!(tip.contains("ein Anruf läuft"), "{tip}");
+        assert!(tip.contains("Bildschirm sehen"), "{tip}");
+        let (_, tip_en) = indicator_text(false, true, false);
+        assert_eq!(tip_en, "PiBar – a call is running");
+    }
 }

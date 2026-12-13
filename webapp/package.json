@@ -9,7 +9,7 @@
     "build": "tsc -p tsconfig.build.json && vite build",
     "typecheck": "tsc --noEmit && tsc --noEmit -p client/tsconfig.json",
     "start": "node dist/server.js",
-    "test": "tsx --test --test-timeout=60000 test/*.test.ts",
+    "test": "tsx --test --test-force-exit --test-timeout=60000 test/*.test.ts",
     "check": "npm run typecheck && npm test && npm run build"
   },
   "dependencies": {

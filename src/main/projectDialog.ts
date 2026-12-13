@@ -1,6 +1,8 @@
 // Dialog to create or edit a project or subproject (AppConfig.projects): name, host and folder (main projects only),
-// preset, view, context mode, Pi's system prompt (default, own, none), the project specification and the colour
-// names. A subproject inherits each setting from its parent unless "Inherit" is cleared (src/shared/subprojects.ts).
+// preset, view, context mode, Pi's system prompt (default, own, none), the project specification, the colour names
+// and the day sessions of a main project (projectDaily.ts, spec 2.2/2.3).
+// A subproject inherits each setting from its parent unless "Inherit" is cleared (src/shared/subprojects.ts);
+// the day sessions are not inherited – only a main project has them.
 // The project list itself is drawn in projects.ts.
 import { type Project } from "../shared/api";
 import { VIEWS, isChatMode } from "../shared/chatViews";
@@ -9,7 +11,7 @@ import { h, openModal, toast } from "../shared/dom";
 import { baseName, shortPath } from "../shared/format";
 import { t } from "../shared/i18n";
 import { isSystemPromptChoice, SYSTEM_PROMPTS, systemPromptLabel } from "../shared/projectPrompt";
-import { cleanColorLabels } from "../shared/sessionColors";
+import { cleanColorLabels, COLOR_NAMES, COLORS } from "../shared/sessionColors";
 import {
   descendants,
   mainOf,
@@ -19,6 +21,7 @@ import {
   type ProjectSetting,
 } from "../shared/subprojects";
 import { folderField } from "./folderPicker";
+import { dailyFields } from "./projectDaily";
 import { sessionColorEditor } from "./sessionColorSettings";
 import { defaultHostId, renderHosts } from "./sessions";
 import { saveConfig, state } from "./state";
@@ -93,6 +96,30 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
     ],
     isContextMode(mode) ? mode : "",
   );
+  // notification for the sessions here (spec 2.7): standard (session → project → ui.notifyDone), on or off;
+  // a subproject inherits it like the preset unless it keeps its own (PROJECT_SETTINGS)
+  const notifyNow = from("notify")?.notify;
+  const selNotify = h(
+    "select",
+    {},
+    h("option", { value: "", selected: notifyNow !== "on" && notifyNow !== "off" }, t("Default")),
+    h("option", { value: "on", selected: notifyNow === "on" }, t("On")),
+    h("option", { value: "off", selected: notifyNow === "off" }, t("Off")),
+  ) as HTMLSelectElement;
+  const row = (label: string, el: HTMLElement) => h("div", { class: "row" }, h("label", {}, label), el);
+  const hint = (text: string) => h("p", { class: "hint" }, text);
+  // day sessions (journal) of a main project (spec 2.2/2.3): a switch, then the pattern, the switch time, the
+  // night rule and the name for today (projectDaily.ts). A subproject has none of its own – the main project's
+  // day session is used.
+  const daily = dailyFields(existing, sub);
+
+  // own colour of the project in the session list (rail and heading band)
+  const selColor = h(
+    "select",
+    {},
+    h("option", { value: "", selected: !existing?.color }, t("No colour")),
+    ...COLORS.map((c) => h("option", { value: c, selected: c === existing?.color }, t(COLOR_NAMES[c] ?? "No colour"))),
+  ) as HTMLSelectElement;
   // Pi's own system prompt: kept (the specification is appended), replaced by the project's own one, or none
   const promptFrom = from("systemPrompt");
   const current: string =
@@ -171,6 +198,10 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
       colors.setDisabled(off);
       if (off) colors.set(cleanColorLabels(inherited?.colorLabels));
     },
+    notify: (off) => {
+      selNotify.disabled = off;
+      if (off) selNotify.value = notifyNow ?? "";
+    },
   };
   const inheritRow = (s: ProjectSetting) => {
     if (!sub) return null;
@@ -196,14 +227,23 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
   inDir.addEventListener("input", () => (follow = false));
   const done = () => {
     const owns = (s: ProjectSetting) => !sub || !inherit.get(s)?.checked;
+    // only the settings this dialog shows a switch for: a setting without one stays inherited
+    const kept = (s: ProjectSetting) => inherit.has(s) && owns(s);
     const dir = sub ? (main?.dir ?? "") : inDir.value.trim();
     if (!dir) return toast(t("Choose a folder for the project."), "err");
     const system = owns("systemPrompt") && isSystemPromptChoice(selSystem.value) ? selSystem.value : undefined;
+    // only the two real values are stored; anything else (an emptied select) counts as "standard"
+    const notify =
+      owns("notify") && (selNotify.value === "on" || selNotify.value === "off") ? selNotify.value : undefined;
     const custom = owns("systemPrompt") ? inCustom.value.trim() : "";
     if (system === "custom" && !custom) {
       inCustom.focus();
       return toast(t("Enter the own system prompt or choose another option."), "err");
     }
+    // day sessions of a main project (a subproject has none); the fields are only read while the switch is on
+    const day = daily.value();
+    // the switch time was refused: the toast said why and nothing is written (rule 2a)
+    if (day && "invalid" in day) return;
     const name = inName.value.trim() || (sub ? "" : baseName(dir)) || t("Project");
     const labels = owns("colors") ? colors.get() : {};
     const fields: Omit<Project, "id" | "collapsed"> = {
@@ -219,8 +259,11 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
       customPrompt: custom,
       spec: inSpec.value.trim(),
       colorLabels: Object.keys(labels).length ? labels : undefined,
+      notify,
+      daily: day,
+      color: selColor.value || undefined,
       parentId: up?.id,
-      own: sub ? PROJECT_SETTINGS.filter(owns) : undefined,
+      own: sub ? PROJECT_SETTINGS.filter(kept) : undefined,
       updatedAt: Date.now(),
     };
     if (existing) {
@@ -246,8 +289,6 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
     i.addEventListener("keydown", (e: KeyboardEvent) => {
       if (e.key === "Enter" && !e.isComposing) done();
     });
-  const row = (label: string, el: HTMLElement) => h("div", { class: "row" }, h("label", {}, label), el);
-  const hint = (text: string) => h("p", { class: "hint" }, text);
   const title = sub
     ? existing
       ? t("Edit subproject")
@@ -280,6 +321,11 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
               () => (follow = false),
             ),
           ),
+      row(t("Colour"), selColor),
+      row(t("Session notifications"), selNotify),
+      inheritRow("notify"),
+      daily.checkRow,
+      daily.box,
       row(t("Inference preset"), selPreset),
       inheritRow("preset"),
       row(t("View"), selView),

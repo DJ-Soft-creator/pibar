@@ -121,6 +121,10 @@ textarea {
 .qicon.on {
   color: var(--q-accent);
 }
+/* 📌 pin of the bar: pinned, it stays open when it loses the focus (ui.bar.pinned, spec 2.5) */
+.qpin.on {
+  background: var(--q-hover);
+}
 /* target session: first item in the footer, so the input row keeps its width */
 .qtarget {
   flex: 0 1 auto;
@@ -138,6 +142,149 @@ textarea {
 .qtarget:hover {
   background: var(--q-hover);
   color: var(--q-text);
+}
+/* ⇄ switch to the alternative target (ui.bar.alternative, spec 2.3): only shown while one is set */
+.qswitch {
+  flex: none;
+  max-width: 150px;
+  border: none;
+  background: transparent;
+  color: var(--q-muted);
+  font-size: calc(12px * var(--fs));
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.qswitch:hover {
+  background: var(--q-hover);
+  color: var(--q-text);
+}
+.qswitch.on {
+  color: var(--q-accent);
+}
+/* night question inline in the bar (spec 2.2): shown only while it is due */
+.qnight {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 2px 44px;
+  padding: 5px 8px;
+  border: 1px solid var(--q-border);
+  border-radius: 10px;
+  background: var(--q-seg);
+  font-size: calc(12px * var(--fs));
+}
+.qnight-text {
+  flex: 1;
+  min-width: 0;
+}
+.qnight-btn {
+  flex: none;
+  border: 1px solid var(--q-border);
+  background: var(--q-bg);
+  color: var(--q-text);
+  border-radius: 7px;
+  padding: 2px 8px;
+  font-size: calc(12px * var(--fs));
+  cursor: pointer;
+}
+.qnight-btn:hover {
+  border-color: var(--q-accent);
+  color: var(--q-accent);
+}
+/* collector (spec 2.6): one discreet line with the countdown, "Send now" and the list of the notes */
+.qcollect {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 0 44px;
+  font-size: calc(11.5px * var(--fs));
+  color: var(--q-muted);
+}
+.qcollect-line {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.qcollect-btn {
+  flex: none;
+  border: none;
+  background: transparent;
+  color: var(--q-muted);
+  font-size: calc(11.5px * var(--fs));
+  padding: 1px 4px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.qcollect-btn:hover {
+  background: var(--q-hover);
+  color: var(--q-accent);
+}
+.qcollect-list {
+  margin: 2px 0 0 44px;
+  max-height: 132px;
+  overflow-y: auto;
+  font-size: calc(11.5px * var(--fs));
+  color: var(--q-muted);
+}
+.qcollect-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 0;
+}
+.qcollect-time {
+  flex: none;
+}
+.qcollect-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.qcollect-drop {
+  flex: none;
+  border: none;
+  background: transparent;
+  color: var(--q-muted);
+  cursor: pointer;
+  font-size: calc(12px * var(--fs));
+}
+.qcollect-drop:hover {
+  color: #d9443a;
+}
+/* fallback "Start call" button: a start WKWebView blocks without a user gesture (spec 2.5) */
+.qcall-start {
+  display: flex;
+  justify-content: center;
+  margin: 8px 0 2px 44px;
+}
+.qcall-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: none;
+  border-radius: 12px;
+  background: var(--q-accent);
+  color: #fff;
+  font-size: calc(15px * var(--fs));
+  font-weight: 600;
+  padding: 9px 22px;
+  cursor: pointer;
+}
+.qcall-go:focus-visible {
+  outline: 2px solid var(--q-accent);
+  outline-offset: 2px;
+}
+.qcall-go-icon {
+  font-size: calc(16px * var(--fs));
 }
 .qsend {
   flex: none;

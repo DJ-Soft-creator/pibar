@@ -8,7 +8,7 @@ import { h } from "../shared/dom";
 import { shortPath } from "../shared/format";
 import { icon } from "../shared/icons";
 import { t } from "../shared/i18n";
-import { projectAt } from "../shared/projects";
+import { moveProject as moveIn, projectAt, projectUnits, sortProjects } from "../shared/projects";
 import { systemPromptMode } from "../shared/projectPrompt";
 import {
   childrenOf,
@@ -20,9 +20,11 @@ import {
   type ProjectSetting,
 } from "../shared/subprojects";
 import { activityOfRows, marks } from "./activity";
-import { blockDrop, blockGrip } from "./blockDrag";
+import { blockDrop, blockGrip, type BlockKind } from "./blockDrag";
 import { openMenu, type MenuEntry } from "./menu";
 import { projectDialog, systemPromptName } from "./projectDialog";
+import { folderBlock, folderMenuEntries, moveFolderTo, newFolderDialog } from "./projectFolders";
+import { colorName } from "./sessionGroups";
 import { metaOf, refKey } from "./sessionGroups";
 import { dropTarget } from "./sessionSelect";
 import { deleteProject, familyRoot, moveToProject } from "./subprojects";
@@ -38,7 +40,7 @@ import { saveConfig, state } from "./state";
 
 /** User-defined projects (AppConfig.projects) */
 export function projects(): Project[] {
-  return (state.config.projects ??= []);
+  return sortProjects((state.config.projects ??= []));
 }
 
 /** Project a session belongs to (matching by host and folder, see projectAt); undefined = no project */
@@ -46,20 +48,10 @@ export function projectOf(hostId: string, cwd: string): Project | undefined {
   return projectAt(projects(), hostId, cwd);
 }
 
-/** Move a project before or after another one (drag by the grip; subprojects only among their siblings) */
+/** Move a project before or after another one (drag by the grip; subprojects only among their siblings; a main
+ * project dropped on one in another folder moves into that folder) */
 function moveProject(fromId: string, toId: string, after: boolean) {
-  const list = projects();
-  const from = list.findIndex((x) => x.id === fromId);
-  if (from < 0 || fromId === toId) return;
-  if ((list[from].parentId ?? "") !== (list.find((x) => x.id === toId)?.parentId ?? "")) return;
-  const [moved] = list.splice(from, 1);
-  let to = list.findIndex((x) => x.id === toId);
-  if (to < 0) {
-    list.splice(from, 0, moved);
-    return;
-  }
-  if (after) to += 1;
-  list.splice(to, 0, moved);
+  if (!moveIn(projects(), fromId, toId, after).length) return;
   saveConfig();
   renderHosts();
 }
@@ -162,6 +154,17 @@ export function projectMenu(anchor: HTMLElement, p: Project, at?: { x: number; y
         onSelect: () => projectDialog(undefined, undefined, "name", p),
       },
       { separator: true },
+      {
+        colors: true,
+        current: p.color ?? "",
+        title: (c: string) => (c ? colorName(c) : t("No colour")),
+        onPick: (c: string) => {
+          p.color = c || undefined;
+          saveConfig();
+          renderHosts();
+        },
+      },
+      ...(sub ? [] : folderMenuEntries(p)),
       { label: t("Rename …"), onSelect: () => projectDialog(p, undefined, "name") },
       ...(sub ? [] : [{ label: t("Change folder …"), onSelect: () => projectDialog(p, undefined, "dir") }]),
       ...settings,
@@ -295,7 +298,11 @@ function projectBlock(p: Project, split: Map<string, ListRow[]>, trimmed: boolea
   dropTarget(head, (keys) => moveToProject(keys, p));
   const box = h(
     "div",
-    { class: `block proj ${sub ? "sub" : ""} ${p.collapsed ? "collapsed" : ""} ${act.working ? "working" : ""}` },
+    {
+      class: `block proj ${sub ? "sub" : ""} ${p.collapsed ? "collapsed" : ""} ${act.working ? "working" : ""} ${
+        p.color ? `pc pc-${p.color}` : ""
+      }`,
+    },
     head,
     p.collapsed
       ? null
@@ -310,7 +317,11 @@ function projectBlock(p: Project, split: Map<string, ListRow[]>, trimmed: boolea
           ...children,
         ),
   );
-  blockDrop(box, sub ? "subproject" : "project", p.id, (fromId, after) => moveProject(fromId, p.id, after));
+  // a loose main project also takes a dragged folder (it moves before or after the project)
+  const kinds: BlockKind[] = sub ? ["subproject"] : p.folder?.trim() ? ["project"] : ["project", "folder"];
+  blockDrop(box, kinds, p.id, (fromId, after, kind) =>
+    kind === "folder" ? moveFolderTo(fromId, { projectId: p.id }, after) : moveProject(fromId, p.id, after),
+  );
   return box;
 }
 
@@ -330,13 +341,24 @@ export function renderProjects(shown: Project[], rowsOf: (p: Project) => ListRow
     },
     `＋ ${t("New project …")}`,
   );
+  const addFolder = h(
+    "button",
+    { class: "new-proj", title: t("New project folder …"), onclick: () => newFolderDialog() },
+    `＋ ${t("New project folder …")}`,
+  );
+  const block = (p: Project) => projectBlock(p, rowsBySubproject(p, rowsOf(p)), trimmed);
+  // loose projects and project folders in the saved order (src/shared/projects.ts projectUnits)
+  const shownIds = new Set(shown.map((p) => p.id));
+  const units = projectUnits(projects())
+    .map((u) => ({ ...u, projects: u.projects.filter((p) => shownIds.has(p.id)) }))
+    .filter((u) => u.projects.length);
   return [
     h(
       "div",
       { class: "proj-rubric" },
       h("div", { class: "sec-head proj-head" }, t("Projects")),
-      ...shown.map((p) => projectBlock(p, rowsBySubproject(p, rowsOf(p)), trimmed)),
-      add,
+      ...units.map((u) => (u.folder ? folderBlock(u, block, trimmed) : block(u.projects[0]!))),
+      h("div", { class: "new-proj-row" }, add, addFolder),
     ),
   ];
 }

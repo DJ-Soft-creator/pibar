@@ -4,7 +4,7 @@ import { emit } from "@tauri-apps/api/event";
 import { api } from "../shared/api";
 import type { AnswerMode, ChatMode, Theme } from "../shared/api";
 import { VIEWS } from "../shared/chatViews";
-import { $, h, errMsg, toast, wireCardToggle } from "../shared/dom";
+import { $, h, errMsg, toast, wireCardToggle, wireImageZoom } from "../shared/dom";
 import { cleanTitle, shortPath, stripAnswerStyle, thinkingLabel, withContext, withFiles } from "../shared/format";
 import { hasAttachments, renderDock, swapAttachments, takeAttachments, wireComposerTools } from "./composerTools";
 import { Msg, t } from "../shared/i18n";
@@ -15,6 +15,7 @@ import { TEMP_MAX, TEMP_MIN, TEMP_NEUTRAL, TEMP_STEP, formatTemp, tempHint } fro
 import { applyTheme, nextTheme } from "../shared/theme";
 import { iconSvg } from "../shared/icons";
 import { showVoiceButtons, wireVoice } from "../shared/voice";
+import { showCallButton, wireCallButton } from "./callMode";
 import { keepScroll, scrollModeItems, showEnd, wireAutoScroll } from "./autoScroll";
 import { applyChatColors } from "./colors";
 import { wireShortcuts } from "./shortcuts";
@@ -121,6 +122,7 @@ const elActivity = $("activity");
 const elSlash = $("btn-slash") as HTMLButtonElement;
 const elMic = $("btn-mic") as HTMLButtonElement;
 const elImprove = $("btn-improve") as HTMLButtonElement;
+const elCall = $("btn-call") as HTMLButtonElement;
 const elUsage = $("usage");
 const elUsageModel = $("usage-model");
 const elDefault = $("btn-default") as HTMLButtonElement;
@@ -332,6 +334,7 @@ export function applyUiPrefs() {
   ddLabel(elAnswer, ANSWERS, answer);
   elAnswer.classList.toggle("set", answer !== "normal");
   showVoiceButtons({ mic: elMic, improveBtn: elImprove }, state.config.voice);
+  showCallButton(elCall);
   const theme = ui.theme ?? "auto";
   elTheme.innerHTML = THEME_ICON[theme];
   elTheme.title = `${t("Colour scheme")}: ${t(THEME_NAME[theme])} (${t("click to change")})`;
@@ -624,6 +627,12 @@ export function fillInput(text: string) {
   elInput.setSelectionRange(text.length, text.length);
 }
 
+/** Add a text behind what is in the input (the words a call heard, callMode.ts) – never sent by itself */
+export function appendToInput(text: string) {
+  const cur = elInput.value;
+  fillInput(cur && !/\s$/.test(cur) ? `${cur} ${text}` : cur + text);
+}
+
 async function sendInput(when: QueueWhen | "background" | "queue" = "followUp") {
   const tab = state.active;
   const text = elInput.value.trim();
@@ -714,6 +723,7 @@ export function wireChatView() {
   wireAutoScroll();
   wireScreenButton(renderToolbar);
   wireCardToggle();
+  wireImageZoom();
   onSendQueue(() => renderQueue(state.active));
   $("composer").addEventListener("submit", (e) => {
     e.preventDefault();
@@ -887,6 +897,7 @@ export function wireChatView() {
     onError: (msg) => toast(msg, "err", 8000),
     onText: autoGrow,
   });
+  wireCallButton(elCall, $("composer"), appendToInput);
   wireUsage($("usage-wrap"), $("usage-pop"));
 
   $("btn-settings").addEventListener("click", settingsDialog);

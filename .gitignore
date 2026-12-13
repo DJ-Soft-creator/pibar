@@ -58,6 +58,10 @@ config.local.json
 sessions/
 notes/
 
+# Plane-/Task-Dokumente der Journal-Bar bleiben lokal (nicht hochladen)
+journal-bar-plan.md
+JOURNAL_BAR_TASKS.md
+
 # Laufzeitdaten der Webapp (Users, Tokens, Config) — nie committen
 webapp/data/
 # SSH key of the webapp container (webapp/README.md) – never commit

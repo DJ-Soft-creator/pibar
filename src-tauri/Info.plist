@@ -4,6 +4,9 @@
   <dict>
     <key>NSMicrophoneUsageDescription</key>
     <string>PiBar records your voice for dictation (speech to text).</string>
+    <!-- no App Nap: a call (src/shared/call.ts) keeps listening and Pi keeps streaming while the window is hidden -->
+    <key>NSAppSleepDisabled</key>
+    <true/>
     <key>NSLocalNetworkUsageDescription</key>
     <string>PiBar starts Pi, which talks to model servers and hosts in your local network.</string>
   </dict>

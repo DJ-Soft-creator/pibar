@@ -143,6 +143,7 @@ export function renderQuickActions(root: HTMLElement, settings: AdminSettings, s
     name: String(a.name ?? ""),
     kind: a.kind === "shell" ? "shell" : "command",
     text: String(a.text ?? ""),
+    ...(typeof a.icon === "string" && a.icon ? { icon: a.icon } : {}),
   }));
   const list = h("div", { class: "cfg-list" });
 

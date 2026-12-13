@@ -86,6 +86,99 @@ pub struct SessionPreset {
     pub dir: String,
 }
 
+fn default_off() -> String {
+    "off".into()
+}
+
+fn default_bar_mode() -> String {
+    "last".into()
+}
+
+/// Where one target of the quick bar sends (cleaned in src/shared/barTarget.ts): the day session of a project,
+/// the session the bar used last, a new session every time, or the one chosen in the bar
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BarTargetCfg {
+    /// "day", "last", "new" or "pick"; the default is the behaviour of 2.0.0
+    #[serde(default = "default_bar_mode")]
+    pub mode: String,
+    /// Project (also a subproject) the target uses; empty = the default folder of the first host
+    #[serde(default)]
+    pub project_id: String,
+    /// Model preset for the new sessions of this target; empty = the project's, then the settings
+    #[serde(default)]
+    pub preset: String,
+}
+
+impl Default for BarTargetCfg {
+    fn default() -> Self {
+        BarTargetCfg { mode: default_bar_mode(), project_id: String::new(), preset: String::new() }
+    }
+}
+
+/// Collector of the quick bar: notes pile up and go as one message after `minutes` of quiet
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CollectCfg {
+    /// Off until the user turns it on (off = the behaviour of 2.0.0)
+    #[serde(default)]
+    pub enabled: bool,
+    /// Minutes to wait after the last note of a target, 1 … 120
+    #[serde(default = "default_collect_minutes")]
+    pub minutes: u32,
+}
+
+fn default_collect_minutes() -> u32 {
+    10
+}
+
+impl Default for CollectCfg {
+    fn default() -> Self {
+        CollectCfg { enabled: false, minutes: default_collect_minutes() }
+    }
+}
+
+/// The quick bar (src/quick/): where it sends, the collector, pinning and the double tap that starts a call
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BarCfg {
+    /// Where a message goes; the default keeps the behaviour of 2.0.0
+    #[serde(default)]
+    pub standard: BarTargetCfg,
+    /// Second target with its own switch; None or absent = off (no switch in the bar)
+    #[serde(default)]
+    pub alternative: Option<BarTargetCfg>,
+    #[serde(default)]
+    pub collect: CollectCfg,
+    /// A normal send shows the main window (on = as before; calls and collected sends never do)
+    #[serde(default = "yes")]
+    pub show_main: bool,
+    /// The bar stays open when it loses the focus
+    #[serde(default)]
+    pub pinned: bool,
+    /// Double tap that starts a call: a TapKey name of doubletap.rs, "off" = none
+    #[serde(default = "default_off")]
+    pub call_tap: String,
+    /// Fields a newer version of the UI writes that this struct does not know yet: kept as they are, so a save
+    /// here does not drop them (UiPrefs itself has no `extra`)
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
+}
+
+impl Default for BarCfg {
+    fn default() -> Self {
+        BarCfg {
+            standard: BarTargetCfg::default(),
+            alternative: None,
+            collect: CollectCfg::default(),
+            show_main: true,
+            pinned: false,
+            call_tap: default_off(),
+            extra: serde_json::Map::new(),
+        }
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct UiPrefs {
@@ -221,6 +314,11 @@ pub struct UiPrefs {
     /// Text size of the whole window as a factor (1 = 100 %, see `FONT_SCALES` in src/main/layout.ts)
     #[serde(default = "one")]
     pub font_scale: f64,
+    /// The quick bar: its target, the collector, pinning and the double tap for a call. Missing in older config
+    /// files; every field of it has a default too (`UiPrefs` has no `extra`, so a field left out here would be
+    /// lost by the next save)
+    #[serde(default)]
+    pub bar: BarCfg,
 }
 
 pub fn default_auto_scroll() -> String {
@@ -328,6 +426,7 @@ impl Default for UiPrefs {
             session_presets: vec![],
             session_naming: String::new(),
             font_scale: 1.0,
+            bar: BarCfg::default(),
         }
     }
 }
@@ -344,6 +443,9 @@ pub struct QuickActionCfg {
     pub kind: String,
     /// The slash command/message or the script text
     pub text: String,
+    /// Optional icon instead of the label (keys of QA_ICONS in src/shared/quickActions.ts)
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub icon: String,
 }
 
 /// Name, pin, colour and group of a session (managed by the UI, src/main/sessionGroups.ts)
@@ -563,12 +665,31 @@ impl Default for ImproveCfg {
     }
 }
 
+/// Call mode: spoken conversation with the open session (src/shared/call.ts)
+#[derive(Clone, Serialize, Deserialize, Debug)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CallCfg {
+    /// "auto" (a pause ends what was said) or "ptt" (push-to-talk)
+    pub listen: String,
+    /// Speaking while an answer is read aloud interrupts it
+    pub barge_in: bool,
+    /// Pause in ms that ends what was said
+    pub silence_ms: u32,
+}
+
+impl Default for CallCfg {
+    fn default() -> Self {
+        CallCfg { listen: "auto".into(), barge_in: false, silence_ms: 1200 }
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize, Debug, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct VoiceCfg {
     pub stt: SttCfg,
     pub tts: TtsCfg,
     pub improve: ImproveCfg,
+    pub call: CallCfg,
 }
 
 /// Background and text colour of one part of the chat (empty = theme default)
@@ -831,6 +952,89 @@ mod tests {
         // older files without the sync fields still load
         let old: AppConfig = serde_json::from_str(r#"{"hosts":[]}"#).unwrap();
         assert!(old.sync_deleted.sessions.is_empty());
+    }
+
+    /// An older config file has no `ui.bar`: it loads with the defaults of spec 2.1 and nothing else changes
+    #[test]
+    fn old_config_without_bar_gets_the_defaults() {
+        let json = r#"{"hosts":[{"id":"local","name":"Lokal","kind":"local"}],"ui":{"showTools":false}}"#;
+        let cfg: AppConfig = serde_json::from_str(json).unwrap();
+        assert!(!cfg.ui.show_tools);
+        assert_eq!(cfg.ui.bar, BarCfg::default());
+        assert_eq!(cfg.ui.bar.standard.mode, "last");
+        assert!(cfg.ui.bar.standard.project_id.is_empty());
+        assert!(cfg.ui.bar.alternative.is_none());
+        assert!(!cfg.ui.bar.collect.enabled);
+        assert_eq!(cfg.ui.bar.collect.minutes, 10);
+        assert!(cfg.ui.bar.show_main);
+        assert!(!cfg.ui.bar.pinned);
+        assert_eq!(cfg.ui.bar.call_tap, "off");
+    }
+
+    /// Every field of `ui.bar` has a default of its own: a part of it is enough, the rest stays usable
+    #[test]
+    fn partial_bar_config_loads() {
+        let json = r#"{"hosts":[],"ui":{"bar":{"standard":{"mode":"day","projectId":"p1"},"collect":{"minutes":30}}}}"#;
+        let cfg: AppConfig = serde_json::from_str(json).unwrap();
+        assert_eq!(cfg.ui.bar.standard.mode, "day");
+        assert_eq!(cfg.ui.bar.standard.project_id, "p1");
+        assert!(cfg.ui.bar.standard.preset.is_empty());
+        assert!(cfg.ui.bar.alternative.is_none());
+        assert!(!cfg.ui.bar.collect.enabled);
+        assert_eq!(cfg.ui.bar.collect.minutes, 30);
+        assert!(cfg.ui.bar.show_main && !cfg.ui.bar.pinned);
+        assert_eq!(cfg.ui.bar.call_tap, "off");
+        // a field of a newer UI is kept inside `bar` and does not break the load
+        let newer: AppConfig =
+            serde_json::from_str(r#"{"hosts":[],"ui":{"bar":{"standard":{"mode":"last"},"later":{"a":1}}}}"#).unwrap();
+        assert_eq!(newer.ui.bar.standard.mode, "last");
+        assert_eq!(newer.ui.bar.extra["later"]["a"], 1);
+    }
+
+    /// What the bar settings say has to come back out of `save()`: the fields survive a round trip
+    #[test]
+    fn bar_fields_survive_a_save() {
+        let json = r#"{"hosts":[],"ui":{"bar":{"standard":{"mode":"day","projectId":"p1","preset":"fast"},
+            "alternative":{"mode":"new"},"collect":{"enabled":true,"minutes":45},
+            "showMain":false,"pinned":true,"callTap":"rightOption"}}}"#;
+        let cfg: AppConfig = serde_json::from_str(json).unwrap();
+        let written = serde_json::to_value(&cfg).unwrap(); // what save() writes
+        let bar = &written["ui"]["bar"];
+        assert_eq!(bar["standard"]["mode"], "day");
+        assert_eq!(bar["standard"]["projectId"], "p1");
+        assert_eq!(bar["standard"]["preset"], "fast");
+        assert_eq!(bar["alternative"]["mode"], "new");
+        assert_eq!(bar["collect"]["enabled"], true);
+        assert_eq!(bar["collect"]["minutes"], 45);
+        assert_eq!(bar["showMain"], false);
+        assert_eq!(bar["pinned"], true);
+        assert_eq!(bar["callTap"], "rightOption");
+        let again: AppConfig = serde_json::from_value(written).unwrap();
+        assert_eq!(again.ui.bar, cfg.ui.bar);
+        // an off alternative is written as null and reads back as off
+        let off: AppConfig = serde_json::from_str(r#"{"hosts":[],"ui":{"bar":{"alternative":null}}}"#).unwrap();
+        assert!(off.ui.bar.alternative.is_none());
+        assert_eq!(serde_json::to_value(&off.ui.bar).unwrap()["alternative"], serde_json::Value::Null);
+    }
+
+    /// `Project.daily`/`notify` and `SessionMeta.notify` are unknown here: they travel through `extra` unchanged
+    #[test]
+    fn journal_fields_survive_a_save() {
+        let json = r#"{"hosts":[],
+            "projects":[{"id":"p","name":"P","hostId":"h","dir":"~","updatedAt":6,
+              "daily":{"pattern":"YYYY-MM-DD_Journal","switchAt":"05:30","night":"keep"},"notify":"on"}],
+            "sessionMeta":{"h|/s.jsonl":{"name":"2026-12-11_Journal","notify":"off","updatedAt":7}}}"#;
+        let cfg: AppConfig = serde_json::from_str(json).unwrap();
+        let written = serde_json::to_value(&cfg).unwrap();
+        let p = &written["projects"][0];
+        assert_eq!(p["daily"]["pattern"], "YYYY-MM-DD_Journal");
+        assert_eq!(p["daily"]["switchAt"], "05:30");
+        assert_eq!(p["daily"]["night"], "keep");
+        assert_eq!(p["notify"], "on");
+        assert_eq!(written["sessionMeta"]["h|/s.jsonl"]["notify"], "off");
+        assert_eq!(written["sessionMeta"]["h|/s.jsonl"]["name"], "2026-12-11_Journal");
+        let again: AppConfig = serde_json::from_value(written.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&again).unwrap(), written);
     }
 
     #[test]

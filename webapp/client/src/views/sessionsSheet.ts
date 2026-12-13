@@ -21,6 +21,7 @@ import {
   splitKey,
   titleOf,
 } from "./sessionsData";
+import { arranging, stepSession } from "./sessionsArrange";
 import { copySessionDialog } from "./sessionsCopy";
 import { exportDialog } from "./sessionsExport";
 import { projectDialog } from "./sessionsProjectDialog";
@@ -90,6 +91,19 @@ export function groupPicker(keys: string[]) {
 export function colorPicker(keys: string[]) {
   const colors = new Set(keys.map((k) => metaOf(k).color ?? ""));
   colorSheet(t("Colour"), colors.size === 1 ? ([...colors][0] ?? "") : "-", (color) => setMetaMany(keys, { color }), labelsOfKeys(keys));
+}
+
+/**
+ * "Notify" of a session (spec 2.7): standard clears the override (the project decides again), on pushes even
+ * without a watch on the phone, off means no notification at all.
+ */
+function notifyPicker(r: ListRow) {
+  const cur = metaOf(r.key).notify;
+  actionSheet(t("Notify"), [
+    { label: t("Default"), selected: !cur, onSelect: () => setMeta(r.key, { notify: undefined }) },
+    { label: t("On"), selected: cur === "on", onSelect: () => setMeta(r.key, { notify: "on" }) },
+    { label: t("Off"), selected: cur === "off", onSelect: () => setMeta(r.key, { notify: "off" }) },
+  ]);
 }
 
 function projectPicker(r: ListRow) {
@@ -213,6 +227,11 @@ export function sessionSheet(r: ListRow) {
       onSelect: () => projectPicker(r),
     },
     {
+      label: t("Notify"),
+      desc: m.notify === "on" ? t("On") : m.notify === "off" ? t("Off") : t("Default"),
+      onSelect: () => notifyPicker(r),
+    },
+    {
       label: m.remindAt ? t("Change reminder") : t("Remind me later"),
       onSelect: () => reminderDialog(r.key, title),
     },
@@ -237,6 +256,12 @@ export function sessionSheet(r: ListRow) {
         toast(t("Copied"));
       },
     });
+  // "Own order": the same as dragging the grip, one step at a time
+  if (arranging())
+    items.push(
+      { label: t("Move up"), onSelect: () => stepSession(r.key, -1) },
+      { label: t("Move down"), onSelect: () => stepSession(r.key, 1) },
+    );
   items.push({ label: t("Delete …"), danger: true, onSelect: () => deleteDialog([r.key]) });
   actionSheet(title, items, (close) =>
     h(

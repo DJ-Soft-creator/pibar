@@ -24,7 +24,9 @@ export interface FakeHost {
 
 export function fakeHost(t: TestContext, overrides: Partial<HostTarget> = {}): FakeHost {
   const home = mkdtempSync(join(tmpdir(), "pibar-fakehost-"));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
+  // The fake Pi runs as a child process: it can still write while the directory is removed,
+  // so retries keep the cleanup from failing with ENOTEMPTY (a flaky red suite otherwise).
+  t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 25 }));
   const sessionsDir = join(home, ".pi", "agent", "sessions");
   mkdirSync(sessionsDir, { recursive: true });
   const host: HostTarget = {

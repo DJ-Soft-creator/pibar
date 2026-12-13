@@ -675,6 +675,7 @@ code {
   max-width: 100%;
   border-radius: 8px;
   margin-top: 6px;
+  cursor: zoom-in;
 }
 
 .md {
@@ -722,6 +723,7 @@ code {
 
 .md img {
   max-width: 100%;
+  cursor: zoom-in;
 }
 
 .md a {
@@ -901,6 +903,33 @@ code {
 }
 
 .stop-btn[hidden] {
+  display: none;
+}
+
+/* send/stop with the context mode under it (chatComposer.ts) */
+.send-col {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.ctx-hint {
+  font-size: 0.62rem;
+  line-height: 1;
+  color: var(--muted);
+  opacity: 0.8;
+  white-space: nowrap;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.ctx-hint.public {
+  color: var(--accent);
+}
+
+.ctx-hint[hidden] {
   display: none;
 }
 

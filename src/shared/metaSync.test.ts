@@ -178,3 +178,40 @@ describe("sessions without a file (pending keys) stay out of the sync", () => {
     expect(c.sessionMeta["h|new-other-1"]).toBeUndefined();
   });
 });
+
+describe("the journal fields travel unchanged", () => {
+  /** Project.daily/notify and SessionMeta.notify are fields of a newer version: the sync must carry them as they are */
+  const journal = (): SyncConfig => {
+    const c = cfg();
+    c.projects![0]!.daily = { pattern: "YYYY-MM-DD_Journal", switchAt: "05:30", night: "keep" };
+    c.projects![0]!.notify = "on";
+    c.sessionMeta["h|/a.jsonl"]!.notify = "off";
+    return c;
+  };
+
+  it("stamping keeps them and sees a change of them as a change", () => {
+    const c = journal();
+    const projects = c.projects!;
+    const { snap } = stampChanges(c, null, 1000);
+    expect(projects[0]!.daily).toEqual({ pattern: "YYYY-MM-DD_Journal", switchAt: "05:30", night: "keep" });
+    expect(stampChanges(c, snap, 2000).changed).toBe(false);
+    projects[0]!.notify = "off";
+    expect(stampChanges(c, snap, 3000).changed).toBe(true);
+    expect(projects[0]!.daily?.switchAt).toBe("05:30");
+  });
+
+  it("the request carries them and the answer overwrites nothing of them", () => {
+    const c = journal();
+    const projects = c.projects!;
+    const req = buildRequest(c, []);
+    expect(req.projects[0]!.daily).toEqual({ pattern: "YYYY-MM-DD_Journal", switchAt: "05:30", night: "keep" });
+    expect(req.projects[0]!.notify).toBe("on");
+    expect(req.sessionMeta["h|/a.jsonl"]!.notify).toBe("off");
+    // a newer entry from the webapp replaces the whole entry, an older one leaves it alone
+    applyResponse(c, answer({ projects: [{ ...projects[0]!, updatedAt: 500 }], serverTime: 1 }));
+    expect(projects[0]!.daily?.switchAt).toBe("05:30");
+    applyResponse(c, answer({ projects: [{ ...projects[0]!, notify: "off", updatedAt: 5000 }], serverTime: 1 }));
+    expect(projects[0]!.notify).toBe("off");
+    expect(projects[0]!.daily).toEqual({ pattern: "YYYY-MM-DD_Journal", switchAt: "05:30", night: "keep" });
+  });
+});

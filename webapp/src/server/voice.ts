@@ -232,14 +232,26 @@ export async function improve(cfg: ImproveCfg, prompt: string, text: string): Pr
   return out;
 }
 
-/** Text → speech (mp3, base64) */
+/** MIME type of audio by its first bytes (servers do not always send what was asked for) – like sniff_audio in voice.rs */
+export function sniffAudio(b: Uint8Array): string {
+  const tag = String.fromCharCode(...b.subarray(0, 4));
+  if (tag === "RIFF") return "audio/wav";
+  if (tag === "OggS") return "audio/ogg";
+  if (tag === "fLaC") return "audio/flac";
+  if (tag.startsWith("ID3") || (b[0] === 0xff && ((b[1] ?? 0) & 0xe0) === 0xe0)) return "audio/mpeg";
+  return "audio/wav";
+}
+
+/** Text → speech (WAV, base64; mlx-audio stays silent without response_format) */
 export async function speak(cfg: TtsCfg, text: string): Promise<{ data: string; mimeType: string }> {
   const body = {
     model: cfg.model.trim() || "gpt-4o-mini-tts",
     voice: cfg.voice.trim() || "alloy",
     input: text,
-    response_format: "mp3",
+    response_format: "wav",
   };
   const res = await postJson(apiUrl(cfg.baseUrl, "audio/speech"), cfg.apiKey, body);
-  return { data: Buffer.from(await res.arrayBuffer()).toString("base64"), mimeType: "audio/mpeg" };
+  const bytes = Buffer.from(await res.arrayBuffer());
+  if (bytes.length < 64) throw new Error("The voice service sent no audio");
+  return { data: bytes.toString("base64"), mimeType: sniffAudio(bytes) };
 }

@@ -17,6 +17,11 @@ export default tseslint.config(
     },
   },
   {
+    // audio worklets (src/shared/callLevel.worklet.js) run in their own global scope
+    files: ["src/**/*.worklet.js"],
+    languageOptions: { globals: globals.audioWorklet },
+  },
+  {
     files: ["dev/**/*.mjs", "scripts/**/*.mjs"],
     languageOptions: { globals: globals.node },
   },

@@ -20,6 +20,7 @@ import {
   splitKey,
   toggleCollapsed,
 } from "./sessionsData";
+import { projectGrip } from "./sessionsArrange";
 import { marks, projectIdOf, sessionSections, type ListRow, type RowActions } from "./sessionsRows";
 
 /** Steps up the chain of parent sessions (a subagent of a subagent …) */
@@ -146,12 +147,14 @@ function block(p: Project, byId: Map<string, ListRow[]>, ctx: ProjectBlockContex
     : childrenOf(list, p.id)
         .map((c) => block(c, byId, ctx, depth + 1))
         .filter((x): x is HTMLElement => !!x);
-  return h(
-    "section",
-    { class: `sl-block sl-proj ${sub ? "sl-sub" : ""} ${closed ? "collapsed" : ""}` },
+  const box = h("section", {
+    class: `sl-block sl-proj ${sub ? "sl-sub" : ""} ${closed ? "collapsed" : ""} ${p.color ? `sl-pc pc-${p.color}` : ""}`,
+  });
+  box.append(
     h(
       "div",
       { class: "sl-block-row" },
+      ctx.searching ? null : projectGrip(box, p, name),
       h(
         "button",
         { type: "button", class: "sl-block-head", "aria-expanded": closed ? "false" : "true", onclick: () => toggleCollapsed(id) },
@@ -170,7 +173,7 @@ function block(p: Project, byId: Map<string, ListRow[]>, ctx: ProjectBlockContex
       iconBtn(`${t("More …")} ${name}`, "⋯", () => ctx.sheet(p), "sl-add"),
     ),
     closed
-      ? null
+      ? ""
       : h(
           "div",
           { class: "sl-block-body" },
@@ -179,6 +182,7 @@ function block(p: Project, byId: Map<string, ListRow[]>, ctx: ProjectBlockContex
           ...children,
         ),
   );
+  return box;
 }
 
 /** The block of a main project with its subprojects; null while the list is trimmed and nothing in it matches */
