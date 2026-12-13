@@ -26,6 +26,12 @@ export const callBtn = $<HTMLButtonElement>("q-call");
 export const callStartRow = $("q-call-start");
 export const callGoBtn = $<HTMLButtonElement>("q-call-go");
 export const filesRow = $("q-files");
+/** The collector's row (spec 2.6): the countdown, "Send now" and the unfoldable list of the collected notes */
+export const collectRow = $("q-collect");
+export const collectLine = $("q-collect-line");
+export const collectSendBtn = $("q-collect-send");
+export const collectToggle = $("q-collect-toggle");
+export const collectList = $("q-collect-list");
 /** The night question inline in the bar (spec 2.2): the text plus the two answers */
 export const nightRow = $("q-night");
 export const nightText = $("q-night-text");

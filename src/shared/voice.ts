@@ -251,6 +251,9 @@ export interface VoiceUi {
   onError: (msg: string) => void;
   /** Called after the input text changed (resize etc.) */
   onText?: () => void;
+  /** The dictation ended and its text is in the input: the quick bar turns the whole input into one collected
+   * note (spec 2.6). A recording that transcribed nothing does not call it. */
+  onDictated?: () => void;
 }
 
 function setBusy(btn: HTMLButtonElement, busy: boolean) {
@@ -313,7 +316,10 @@ export function wireVoice(ui: VoiceUi) {
           ui.onError(`${t("Text improvement")}: ${e instanceof Error ? e.message : String(e)}`);
         }
       }
-      if (text) insertText(ui.input, text);
+      if (text) {
+        insertText(ui.input, text);
+        ui.onDictated?.();
+      }
       ui.onText?.();
     } catch (e) {
       ui.onError(`${t("Dictation")}: ${e instanceof Error ? e.message : String(e)}`);

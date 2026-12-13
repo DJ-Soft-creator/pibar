@@ -128,11 +128,31 @@ export function nextDueAt(entries: CollectorEntry[], minutes: number): { target:
   return best;
 }
 
-/** `[14:03]` in local time; "" when the time is unusable (then only the text goes into the message) */
-function stamp(at: number): string {
+/** `14:03` in local time (the list in the bar and the `[14:03]` of a collected message); "" when unusable */
+export function clockTime(at: number): string {
   if (!Number.isFinite(at) || at < 0) return "";
   const d = new Date(at);
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+/**
+ * The countdown of the bar's line as text: minutes and seconds below an hour ("7:12"), hours and minutes above
+ * it ("1:05"). A time that has passed is "0:00" – the group is due and the main window is sending it.
+ */
+export function countdownText(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return h ? `${h}:${pad(m)}` : `${m}:${pad(s)}`;
+}
+
+/** The notes of one target, oldest first: what the bar's row counts and lists (other targets stay out) */
+export function notesOf(entries: CollectorEntry[], target: string): CollectorEntry[] {
+  return cleanEntries(entries)
+    .filter((e) => e.target === target)
+    .sort((a, b) => a.at - b.at);
 }
 
 /**
@@ -146,8 +166,64 @@ export function composeCollected(entries: CollectorEntry[], heading: string): st
   if (!list.length) return "";
   const head = (typeof heading === "string" ? heading : "").trim() || String(list.length);
   const body = list.map((e) => {
-    const time = stamp(e.at);
+    const time = clockTime(e.at);
     return time ? `[${time}] ${e.text}` : e.text;
   });
   return `${head} (${list.length}):\n\n${body.join("\n\n")}`;
+}
+
+// ---------- The bridge to the bar (spec 2.6): the store lives in the main window (rule 2c) ----------
+
+/**
+ * The event names between the quick bar (src/quick/collect.ts) and the main window (src/main/collector.ts).
+ * Bar → main: a note, "send now", "remove", "give me the state". Main → bar: the state to draw.
+ */
+export const CollectorEvent = {
+  /** the bar collected a note: the text, its time and the target it belongs to */
+  add: "quick-collect",
+  /** the bar wants the notes of one target sent now (⌘Enter or the row's button) */
+  sendNow: "collector-send-now",
+  /** the bar dropped one note (the × in the list) */
+  remove: "collector-remove",
+  /** the bar asks for the state; the main window sends it on its own after every change */
+  request: "collector-request",
+  /** the state the bar draws: every note, the minutes to wait and why a target could not send */
+  state: "collector-state",
+} as const;
+
+/** A collected note on its way from the bar to the main window (which works out the target key from it) */
+export interface QuickCollect {
+  /** The bar's id for this note, so the same note twice is one entry and not two */
+  id: string;
+  /** Collected at (ms since epoch); missing or unusable = the main window's own clock */
+  at: number;
+  text: string;
+  /** The target as the bar resolved it (`plan().send`); the main window resolves it again when it sends */
+  target: QuickTarget;
+}
+
+/** One note the bar wants gone (`collector-remove`) */
+export interface CollectorRemove {
+  id: string;
+}
+
+/** The notes of one target the bar wants sent now (`collector-send-now`) */
+export interface CollectorSendNow {
+  target: QuickTarget;
+}
+
+/** Why one target could not send; `target: ""` = a failure that belongs to no single target */
+export interface CollectorError {
+  target: string;
+  msg: string;
+}
+
+/** What the main window tells the bar: the whole store, the minutes and the failures (rule 2b: shown, not empty) */
+export interface CollectorState {
+  /** Minutes to wait after the last note (ui.bar.collect.minutes) */
+  minutes: number;
+  /** Every collected note, whatever its target */
+  entries: CollectorEntry[];
+  /** Targets that could not send: the bar shows the note and keeps trying every minute */
+  errors: CollectorError[];
 }

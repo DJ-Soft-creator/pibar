@@ -5,10 +5,12 @@ import { emit, listen } from "@tauri-apps/api/event";
 import { api, QuickSubmit } from "../shared/api";
 import type { PiEvent } from "../shared/piProtocol";
 import { exitTargetsTab } from "../shared/exitGuard";
+import { cleanBar } from "../shared/barTarget";
 import { errMsg, toast } from "../shared/dom";
 import { getLang, setLang, t, translateDom } from "../shared/i18n";
 import { applyTheme } from "../shared/theme";
 import { applyChatColors, wireChatColors } from "./colors";
+import { createCollector } from "./collector";
 import { applyUiPrefs, wireChatView } from "./chatView";
 import { wireFiles } from "./files";
 import { wireLayout } from "./layout";
@@ -17,6 +19,7 @@ import { wireSessionSelect } from "./sessionSelect";
 import { hangUp, inCall, setBarCall } from "./callMode";
 import { broadcastActive, handleQuick, openBarTarget } from "./quickBridge";
 import { callSubmit, createQuickCall } from "./quickCall";
+import { onConfigSaved } from "./configSync";
 import { startReminderClock } from "./reminders";
 import { wireSearch } from "./search";
 import { loadAllSessions, renderHosts, restoreLastSession } from "./sessions";
@@ -75,6 +78,27 @@ async function init() {
     hangUp,
     setBarCall,
   }).wire();
+
+  // The quick bar's collector (P8, spec 2.6): the notes live in THIS window's localStorage, the timer sends
+  // what is due through the bar target resolution (openBarTarget) without showMain, and the bar only draws
+  // what collector-state says. A failed send keeps every entry and is tried again every minute.
+  const collector = createCollector({
+    bar: () => cleanBar(state.config.ui.bar),
+    emit: (event, payload) => emit(event, payload),
+    listen: <T>(event: string, fn: (payload: T) => void) =>
+      listen<T>(event, (e) => fn(e.payload)).then(() => undefined),
+    // the same target resolution a normal bar send uses, without pulling the main window to the front
+    send: async (target, text) => {
+      const { tab } = await openBarTarget(callSubmit(target, text));
+      tab.readNext = true; // "answers to quick bar messages", like a normal send from the bar
+      await tab.send(text);
+    },
+    note: (msg) => toast(msg, "err", 20000),
+  });
+  collector.wire();
+  await collector.onStart();
+  // the minutes to wait are read from the settings: the bar's countdown follows a change right away
+  onConfigSaved(() => void collector.refresh().catch((e) => console.warn("collector refresh failed", e)));
 
   startReminderClock();
   wireActivity();

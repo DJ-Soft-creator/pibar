@@ -257,6 +257,19 @@ const de = {
   "Collect until (minutes)": "Sammeln bis (Minuten)",
   "Notes pile up and go as one message after the set minutes of quiet.":
     "Notizen werden gesammelt und nach den eingestellten Minuten Ruhe als eine Nachricht gesendet.",
+  "Collected notes": "Gesammelte Notizen",
+  "{n} collected": "{n} gesammelt",
+  "sends in {time}": "sendet in {time}",
+  "Send failed – trying again: {msg}": "Senden fehlgeschlagen – neuer Versuch: {msg}",
+  "Send now": "Jetzt senden",
+  "Show the collected notes": "Die gesammelten Notizen zeigen",
+  "Hide the collected notes": "Die gesammelten Notizen verbergen",
+  "Remove this note": "Diese Notiz entfernen",
+  "Collected note is empty.": "Die gesammelte Notiz ist leer.",
+  "These collected notes have no target. Set one in the settings.":
+    "Diese gesammelten Notizen haben kein Ziel. Bitte in den Einstellungen wählen.",
+  "The collected notes could not be read.": "Die gesammelten Notizen konnten nicht gelesen werden.",
+  "The collected notes": "Die gesammelten Notizen",
   "After sending": "Nach dem Senden",
   "Show the main window after sending": "Hauptfenster nach dem Senden zeigen",
   "A normal send brings the main window to the front. Calls never do.":

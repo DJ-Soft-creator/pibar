@@ -6,6 +6,9 @@ import type { QuickTarget } from "./api";
 import type { CollectorEntry } from "./collector";
 import {
   addEntry,
+  clockTime,
+  countdownText,
+  notesOf,
   cleanEntries,
   composeCollected,
   dueGroups,
@@ -162,5 +165,34 @@ describe("composeCollected", () => {
   it("says nothing when nothing is collected and copes with an empty heading", () => {
     expect(composeCollected([], "Collected notes")).toBe("");
     expect(composeCollected([note("a", at(9, 5), "erste")], "  ")).toBe("1 (1):\n\n[09:05] erste");
+  });
+});
+
+describe("clockTime and countdownText", () => {
+  it("shows the time of a note as 14:03 and nothing for a broken time", () => {
+    expect(clockTime(at(14, 3))).toBe("14:03");
+    expect(clockTime(at(9, 5))).toBe("09:05");
+    expect(clockTime(Number.NaN)).toBe("");
+    expect(clockTime(-1)).toBe("");
+  });
+  it("counts down as minutes and seconds, and keeps an hour above it", () => {
+    expect(countdownText(7 * 60_000 + 12_000)).toBe("7:12");
+    expect(countdownText(0)).toBe("0:00");
+    expect(countdownText(-5000)).toBe("0:00"); // already due: the main window is sending it
+    expect(countdownText(65 * 60_000)).toBe("1:05");
+  });
+});
+
+describe("notesOf", () => {
+  it("lists the notes of one target, oldest first, and leaves the others out", () => {
+    const list = [
+      note("b", at(14, 10), "zweite"),
+      note("a", at(14, 3), "erste"),
+      note("c", at(14, 5), "anders", "bar:alternative:2026-12-11"),
+    ];
+    expect(notesOf(list, "bar:standard:2026-12-11").map((e) => e.id)).toEqual(["a", "b"]);
+    expect(notesOf(list, "bar:alternative:2026-12-11").map((e) => e.id)).toEqual(["c"]);
+    expect(notesOf(list, "tab:sonstige")).toHaveLength(0);
+    expect(list).toHaveLength(3); // the list it was given is left alone
   });
 });

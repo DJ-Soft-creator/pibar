@@ -77,6 +77,13 @@
         <button type="button" id="q-night-keep" class="qnight-btn" data-i18n="Continue">Weiter</button>
         <button type="button" id="q-night-new" class="qnight-btn" data-i18n="New">Neu</button>
       </div>
+      <!-- collector (spec 2.6): this target's collected notes, shown only while something of it is collected -->
+      <div class="qcollect" id="q-collect" hidden>
+        <span class="qcollect-line" id="q-collect-line"></span>
+        <button type="button" id="q-collect-send" class="qcollect-btn" data-i18n="Send now">Send now</button>
+        <button type="button" id="q-collect-toggle" class="qcollect-btn" aria-expanded="false">⌄</button>
+      </div>
+      <div class="qcollect-list" id="q-collect-list" hidden></div>
       <div class="qfiles" id="q-files" hidden></div>
       <div class="qattach" id="q-attach" hidden>
         <img id="q-thumb" alt="Screenshot" />

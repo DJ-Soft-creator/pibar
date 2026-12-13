@@ -19,6 +19,7 @@ import { errMsg } from "../shared/dom";
 import { getLang, setLang, t, translateDom } from "../shared/i18n";
 import { splitModelKey } from "../shared/presets";
 import { appendDraft } from "../shared/quickCall";
+import type { CollectorState } from "../shared/collector";
 import { applyTheme } from "../shared/theme";
 import { normalizeScale } from "../shared/textScale";
 import {
@@ -32,10 +33,16 @@ import {
 } from "../shared/voice";
 import { clearAttachment, renderFiles, runOcr, takeShot, wireAttach } from "./attach";
 import { createBarCall } from "./call";
+import { createCollect } from "./collect";
 import { createCallSurface, renderCallBtn, renderCallFallback, wireCallKeys } from "./callUi";
 import {
   RECENT_MODELS,
   callBtn,
+  collectLine,
+  collectList,
+  collectRow,
+  collectSendBtn,
+  collectToggle,
   callGoBtn,
   effortSel,
   input,
@@ -70,6 +77,7 @@ function redraw() {
   renderPresets(plan);
   renderPin(cleanBar(state.config?.ui.bar).pinned);
   renderCallBtn(call.running());
+  collect.render();
   loadModels(plan);
   // the night question and the files change the height of the bar, so it is measured again
   fit();
@@ -137,7 +145,8 @@ async function hide() {
  * What the bar holds: the typed text, the screenshot (with its OCR when it goes as text), the attached files and
  * the model choice. An OCR that fails throws – the send is then not half-done (rule 2b).
  */
-async function gather(): Promise<SendParts> {
+/** What the bar holds right now, as the parts of a send */
+async function gatherParts(): Promise<SendParts> {
   const text = input.value.trim();
   let ocr: string | null = null;
   if (state.capture && state.mode !== "image") ocr = await runOcr();
@@ -178,9 +187,14 @@ async function done() {
 
 const submit = createSender({
   plan: () => picker.plan(),
-  gather,
+  // a message with an attachment or a screenshot goes now and takes this target's collection in front (spec 2.6)
+  gather: async () => collect.withCollected(await gatherParts()),
   emit: (payload) => emit("quick-submit", payload),
-  done,
+  // the notes that went with the message leave the store only once it really went out (rule 2a)
+  done: async () => {
+    await done();
+    await collect.afterSend();
+  },
   note: showError,
 });
 
@@ -282,12 +296,45 @@ wireCallKeys(
   () => void call.start().catch((e) => showError(errMsg(e))),
 );
 
+// ---------- Collector (P8, spec 2.6) ----------
+
+/**
+ * The collector of the bar. It holds nothing itself: the main window keeps the store (rule 2c) and answers with
+ * `collector-state`; the bar only decides what Enter does and draws the row. A call never collects (spec 2.6).
+ */
+const collect = createCollect({
+  bar: () => cleanBar(state.config?.ui.bar),
+  target: () => picker.plan().send,
+  text: () => input.value,
+  cleared: () => {
+    input.value = "";
+    fit();
+  },
+  // the bar closes the way a send closes it – a pinned bar stays open (spec 2.5)
+  close: async () => {
+    if (!state.pinned) await hide();
+  },
+  emit: (event, payload) => emit(event, payload),
+  listen: <T>(event: string, fn: (payload: T) => void) => listen<T>(event, (e) => fn(e.payload)).then(() => undefined),
+  attachments: () => !!state.capture || state.files.length > 0,
+  note: showError,
+  now: () => Date.now(),
+  row: { row: collectRow, line: collectLine, send: collectSendBtn, toggle: collectToggle, list: collectList },
+});
+collect.wire();
+
 // ---------- Wiring ----------
 
 input.addEventListener("input", fit);
 input.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
     e.preventDefault();
+    if (collect.collecting()) {
+      // Enter puts the text away as a note, ⌘Enter sends this target's collection at once (spec 2.6);
+      // collect showed the error itself, the log keeps the rejection from becoming an unhandled one
+      void collect.enter(e.metaKey || e.ctrlKey).catch((err) => console.warn("collect failed", err));
+      return;
+    }
     // submit showed the error itself; the log keeps the rejection from becoming an unhandled one
     void send();
   }
@@ -310,6 +357,8 @@ wireVoice({
   config: async () => (await api.getConfig()).voice,
   onError: showError,
   onText: fit,
+  // the dictation ended: the whole input becomes one note of this target (spec 2.6)
+  onDictated: () => void collect.dictated().catch((e) => console.warn("collect failed", e)),
 });
 wireAttach((full) => void takeShot(full));
 wireModels(redraw);
@@ -351,6 +400,7 @@ listen("quick-show", () => {
   input.select();
   // open showed the error itself
   open().catch((e) => console.warn("quick bar open failed", e));
+  collect.request(); // the main window holds the store: ask it for what is collected
   fit();
 });
 
@@ -361,6 +411,9 @@ listen<{ hostId: string; path: string | null; title: string } | null>("main-acti
 
 /** Where the message really went: the "last" target of the bar (spec 2.3). Nothing else is touched (rule 2b). */
 listen<QuickSent>("quick-sent", (e) => picker.noteSent(e.payload));
+
+/** What the main window has collected (spec 2.6): the bar only draws it (rule 2c) */
+listen<CollectorState>("collector-state", (e) => collect.state(e.payload));
 
 /** Draw the 📌 from what Rust has (`ui.bar.pinned`); the bar keeps a copy for drawing only (rule 2c) */
 function renderPin(value: boolean) {

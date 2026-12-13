@@ -196,6 +196,70 @@ textarea {
   border-color: var(--q-accent);
   color: var(--q-accent);
 }
+/* collector (spec 2.6): one discreet line with the countdown, "Send now" and the list of the notes */
+.qcollect {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 0 44px;
+  font-size: calc(11.5px * var(--fs));
+  color: var(--q-muted);
+}
+.qcollect-line {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.qcollect-btn {
+  flex: none;
+  border: none;
+  background: transparent;
+  color: var(--q-muted);
+  font-size: calc(11.5px * var(--fs));
+  padding: 1px 4px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.qcollect-btn:hover {
+  background: var(--q-hover);
+  color: var(--q-accent);
+}
+.qcollect-list {
+  margin: 2px 0 0 44px;
+  max-height: 132px;
+  overflow-y: auto;
+  font-size: calc(11.5px * var(--fs));
+  color: var(--q-muted);
+}
+.qcollect-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 0;
+}
+.qcollect-time {
+  flex: none;
+}
+.qcollect-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.qcollect-drop {
+  flex: none;
+  border: none;
+  background: transparent;
+  color: var(--q-muted);
+  cursor: pointer;
+  font-size: calc(12px * var(--fs));
+}
+.qcollect-drop:hover {
+  color: #d9443a;
+}
 /* fallback "Start call" button: a start WKWebView blocks without a user gesture (spec 2.5) */
 .qcall-start {
   display: flex;
