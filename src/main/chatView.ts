@@ -627,6 +627,12 @@ export function fillInput(text: string) {
   elInput.setSelectionRange(text.length, text.length);
 }
 
+/** Add a text behind what is in the input (the words a call heard, callMode.ts) – never sent by itself */
+export function appendToInput(text: string) {
+  const cur = elInput.value;
+  fillInput(cur && !/\s$/.test(cur) ? `${cur} ${text}` : cur + text);
+}
+
 async function sendInput(when: QueueWhen | "background" | "queue" = "followUp") {
   const tab = state.active;
   const text = elInput.value.trim();
@@ -891,7 +897,7 @@ export function wireChatView() {
     onError: (msg) => toast(msg, "err", 8000),
     onText: autoGrow,
   });
-  wireCallButton(elCall, $("composer"));
+  wireCallButton(elCall, $("composer"), appendToInput);
   wireUsage($("usage-wrap"), $("usage-pop"));
 
   $("btn-settings").addEventListener("click", settingsDialog);

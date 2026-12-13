@@ -4,7 +4,7 @@
 import type { VoiceCfg } from "../shared/api";
 import { h, errMsg, type KeysWith } from "../shared/dom";
 import { getLang, Msg, t } from "../shared/i18n";
-import { callCfg } from "../shared/call";
+import { callCfg } from "../shared/callVad";
 import { DEFAULT_IMPROVE_PROMPT, improve, speak } from "../shared/voice";
 import { saveConfig, state } from "./state";
 
