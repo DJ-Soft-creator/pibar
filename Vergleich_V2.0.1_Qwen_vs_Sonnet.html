@@ -1,0 +1,2031 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Unabhängiger 3-Wege-Benchmark – PiBar 2.0.1: Qwen4 v1 vs. Qwen4 v2 (improved) vs. Claude Sonnet 5.5</title>
+    <style>
+      :root {
+        --bg: #f8fafc;
+        --surface: #ffffff;
+        --surface-alt: #f1f5f9;
+        --border: #e2e8f0;
+        --text: #0f172a;
+        --text-muted: #475569;
+        --text-soft: #64748b;
+        --qwen: #0d9488;
+        --qwen-bg: #f0fdfa;
+        --qwen-border: #99f6e4;
+        --qwen2: #ea580c;
+        --qwen2-bg: #fff7ed;
+        --qwen2-border: #fed7aa;
+        --sonnet: #6366f1;
+        --sonnet-bg: #eef2ff;
+        --sonnet-border: #c7d2fe;
+        --ok: #16a34a;
+        --ok-bg: #f0fdf4;
+        --warn: #d97706;
+        --warn-bg: #fffbeb;
+        --err: #dc2626;
+        --err-bg: #fef2f2;
+        --shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 4px 16px rgba(15, 23, 42, 0.04);
+        --radius: 14px;
+        --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+      }
+
+      [data-theme="dark"] {
+        --bg: #0b1120;
+        --surface: #111827;
+        --surface-alt: #1e293b;
+        --border: #263245;
+        --text: #f1f5f9;
+        --text-muted: #cbd5e1;
+        --text-soft: #94a3b8;
+        --qwen: #2dd4bf;
+        --qwen-bg: rgba(20, 184, 166, 0.12);
+        --qwen-border: rgba(45, 212, 191, 0.35);
+        --qwen2: #fb923c;
+        --qwen2-bg: rgba(249, 115, 22, 0.13);
+        --qwen2-border: rgba(251, 146, 60, 0.38);
+        --sonnet: #818cf8;
+        --sonnet-bg: rgba(99, 102, 241, 0.14);
+        --sonnet-border: rgba(129, 140, 248, 0.35);
+        --ok: #4ade80;
+        --ok-bg: rgba(34, 197, 94, 0.12);
+        --warn: #fbbf24;
+        --warn-bg: rgba(245, 158, 11, 0.12);
+        --err: #f87171;
+        --err-bg: rgba(239, 68, 68, 0.14);
+        --shadow: 0 2px 12px rgba(0, 0, 0, 0.35);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+      html {
+        scroll-behavior: smooth;
+      }
+      body {
+        margin: 0;
+        font-family: var(--sans);
+        background: var(--bg);
+        color: var(--text);
+        line-height: 1.58;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      .container {
+        max-width: 1260px;
+        margin: 0 auto;
+        padding: 28px 20px 64px;
+      }
+
+      /* Header / Hero */
+      .hero {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 18px;
+        padding: 28px 30px;
+        box-shadow: var(--shadow);
+        position: relative;
+        overflow: hidden;
+      }
+      .hero::before {
+        content: "";
+        position: absolute;
+        inset: 0 0 auto 0;
+        height: 4px;
+        background: linear-gradient(
+          90deg,
+          var(--qwen) 0%,
+          var(--qwen) 32%,
+          var(--qwen2) 34%,
+          var(--qwen2) 66%,
+          var(--sonnet) 68%,
+          var(--sonnet) 100%
+        );
+      }
+      .hero-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 16px;
+        flex-wrap: wrap;
+      }
+      .eyebrow {
+        font-size: 12px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--text-soft);
+        margin-bottom: 6px;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: clamp(22px, 3vw, 30px);
+        line-height: 1.2;
+        letter-spacing: -0.02em;
+      }
+      .subtitle {
+        margin: 0;
+        color: var(--text-muted);
+        font-size: 15px;
+        max-width: 860px;
+      }
+      .theme-btn {
+        border: 1px solid var(--border);
+        background: var(--surface-alt);
+        color: var(--text);
+        border-radius: 999px;
+        padding: 7px 14px;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .theme-btn:hover {
+        opacity: 0.85;
+      }
+
+      .meta-pills {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 18px;
+      }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12.5px;
+        padding: 4px 10px;
+        border-radius: 999px;
+        background: var(--surface-alt);
+        border: 1px solid var(--border);
+        color: var(--text-muted);
+      }
+      .pill code {
+        font-family: var(--mono);
+        font-size: 11.5px;
+        color: var(--text);
+      }
+      .pill.qwen {
+        background: var(--qwen-bg);
+        border-color: var(--qwen-border);
+        color: var(--qwen);
+        font-weight: 600;
+      }
+      .pill.qwen2 {
+        background: var(--qwen2-bg);
+        border-color: var(--qwen2-border);
+        color: var(--qwen2);
+        font-weight: 600;
+      }
+      .pill.sonnet {
+        background: var(--sonnet-bg);
+        border-color: var(--sonnet-border);
+        color: var(--sonnet);
+        font-weight: 600;
+      }
+
+      /* Verdict Banner (3 cards) */
+      .verdict-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 14px;
+        margin-top: 20px;
+      }
+      @media (max-width: 960px) {
+        .verdict-grid {
+          grid-template-columns: 1fr;
+        }
+      }
+      .score-card {
+        border-radius: var(--radius);
+        padding: 18px 18px;
+        border: 1px solid var(--border);
+        background: var(--surface-alt);
+      }
+      .score-card.qwen {
+        background: var(--qwen-bg);
+        border-color: var(--qwen-border);
+      }
+      .score-card.qwen2 {
+        background: var(--qwen2-bg);
+        border-color: var(--qwen2-border);
+      }
+      .score-card.sonnet {
+        background: var(--sonnet-bg);
+        border-color: var(--sonnet-border);
+      }
+      .score-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 10px;
+      }
+      .score-name {
+        font-size: 16px;
+        font-weight: 700;
+      }
+      .score-card.qwen .score-name {
+        color: var(--qwen);
+      }
+      .score-card.qwen2 .score-name {
+        color: var(--qwen2);
+      }
+      .score-card.sonnet .score-name {
+        color: var(--sonnet);
+      }
+      .score-num {
+        font-size: 26px;
+        font-weight: 800;
+        letter-spacing: -0.03em;
+        white-space: nowrap;
+      }
+      .score-num span {
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--text-soft);
+      }
+      .score-tag {
+        display: inline-block;
+        margin-top: 6px;
+        font-size: 11.5px;
+        font-weight: 700;
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        color: var(--text-muted);
+      }
+      .score-desc {
+        margin: 8px 0 0;
+        font-size: 13.2px;
+        color: var(--text-muted);
+      }
+
+      .tldr-box {
+        margin-top: 16px;
+        padding: 15px 18px;
+        border-radius: 12px;
+        border: 1px solid var(--border);
+        background: var(--surface-alt);
+        font-size: 14px;
+      }
+      .tldr-box strong {
+        color: var(--text);
+      }
+
+      /* KPI strip */
+      .kpi-grid {
+        display: grid;
+        grid-template-columns: repeat(5, 1fr);
+        gap: 12px;
+        margin-top: 20px;
+      }
+      @media (max-width: 1040px) {
+        .kpi-grid {
+          grid-template-columns: repeat(2, 1fr);
+        }
+      }
+      @media (max-width: 520px) {
+        .kpi-grid {
+          grid-template-columns: 1fr;
+        }
+      }
+      .kpi {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: 14px 15px;
+        box-shadow: var(--shadow);
+      }
+      .kpi-label {
+        font-size: 11.5px;
+        font-weight: 700;
+        color: var(--text-soft);
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
+      .kpi-triple {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 4px;
+        margin-top: 10px;
+        text-align: center;
+      }
+      .kpi-cell {
+        padding: 4px 2px;
+        border-radius: 8px;
+        background: var(--surface-alt);
+      }
+      .kpi-cell small {
+        display: block;
+        font-size: 10px;
+        font-weight: 600;
+        color: var(--text-soft);
+      }
+      .kpi-cell strong {
+        font-size: 15px;
+        font-weight: 800;
+        font-variant-numeric: tabular-nums;
+      }
+      .kpi-q {
+        color: var(--qwen);
+      }
+      .kpi-q2 {
+        color: var(--qwen2);
+      }
+      .kpi-s {
+        color: var(--sonnet);
+      }
+      .kpi-sub {
+        font-size: 11.8px;
+        color: var(--text-soft);
+        margin-top: 7px;
+      }
+
+      /* Sections */
+      section {
+        margin-top: 28px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 24px 26px;
+        box-shadow: var(--shadow);
+      }
+      section h2 {
+        margin: 0 0 4px;
+        font-size: 19px;
+        letter-spacing: -0.015em;
+      }
+      .sec-sub {
+        margin: 0 0 18px;
+        font-size: 13.5px;
+        color: var(--text-soft);
+      }
+
+      /* Charts layout */
+      .charts-2 {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 20px;
+      }
+      @media (max-width: 920px) {
+        .charts-2 {
+          grid-template-columns: 1fr;
+        }
+      }
+      .chart-card {
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 16px;
+        background: var(--surface-alt);
+      }
+      .chart-title {
+        font-size: 14.5px;
+        font-weight: 700;
+        margin: 0 0 2px;
+      }
+      .chart-note {
+        font-size: 12px;
+        color: var(--text-soft);
+        margin: 0 0 12px;
+      }
+      .legend {
+        display: flex;
+        gap: 14px;
+        flex-wrap: wrap;
+        font-size: 12px;
+        margin-bottom: 10px;
+        color: var(--text-muted);
+      }
+      .legend-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-weight: 600;
+      }
+      .dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 3px;
+        display: inline-block;
+      }
+      .dot.qwen {
+        background: var(--qwen);
+      }
+      .dot.qwen2 {
+        background: var(--qwen2);
+      }
+      .dot.sonnet {
+        background: var(--sonnet);
+      }
+      .dot.ok {
+        background: var(--ok);
+      }
+      .dot.warn {
+        background: var(--warn);
+      }
+      .dot.err {
+        background: var(--err);
+      }
+
+      svg {
+        width: 100%;
+        height: auto;
+        display: block;
+      }
+
+      /* Tables */
+      .table-wrap {
+        overflow-x: auto;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13.2px;
+      }
+      th,
+      td {
+        text-align: left;
+        padding: 10px 11px;
+        border-bottom: 1px solid var(--border);
+        vertical-align: top;
+      }
+      th {
+        font-size: 11.5px;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--text-soft);
+        background: var(--surface-alt);
+        font-weight: 700;
+      }
+      tr:last-child td {
+        border-bottom: none;
+      }
+      .num {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      code {
+        font-family: var(--mono);
+        font-size: 11.8px;
+        background: var(--surface-alt);
+        padding: 1px 5px;
+        border-radius: 5px;
+        border: 1px solid var(--border);
+      }
+
+      /* Badges */
+      .badge {
+        display: inline-block;
+        font-size: 11.2px;
+        font-weight: 700;
+        padding: 2px 8px;
+        border-radius: 999px;
+        white-space: nowrap;
+      }
+      .b-ok {
+        background: var(--ok-bg);
+        color: var(--ok);
+      }
+      .b-warn {
+        background: var(--warn-bg);
+        color: var(--warn);
+      }
+      .b-err {
+        background: var(--err-bg);
+        color: var(--err);
+      }
+      .b-qwen {
+        background: var(--qwen-bg);
+        color: var(--qwen);
+      }
+      .b-qwen2 {
+        background: var(--qwen2-bg);
+        color: var(--qwen2);
+      }
+      .b-sonnet {
+        background: var(--sonnet-bg);
+        color: var(--sonnet);
+      }
+      .b-tie {
+        background: var(--surface-alt);
+        color: var(--text-soft);
+      }
+
+      /* Filter bar */
+      .filter-bar {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-bottom: 14px;
+      }
+      .filter-btn {
+        border: 1px solid var(--border);
+        background: var(--surface-alt);
+        color: var(--text-muted);
+        padding: 5px 12px;
+        border-radius: 999px;
+        font-size: 12.2px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .filter-btn.active {
+        background: var(--text);
+        color: var(--bg);
+        border-color: var(--text);
+      }
+
+      /* Three-column cards */
+      .cols-3 {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 16px;
+      }
+      @media (max-width: 960px) {
+        .cols-3 {
+          grid-template-columns: 1fr;
+        }
+      }
+      .info-box {
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 16px 18px;
+        background: var(--surface-alt);
+      }
+      .info-box h3 {
+        margin: 0 0 8px;
+        font-size: 15px;
+      }
+      .info-box ul {
+        margin: 0;
+        padding-left: 18px;
+        font-size: 13.2px;
+        color: var(--text-muted);
+      }
+      .info-box li {
+        margin-bottom: 6px;
+      }
+
+      .callout {
+        margin-top: 14px;
+        padding: 13px 16px;
+        border-left: 4px solid var(--warn);
+        background: var(--warn-bg);
+        border-radius: 0 10px 10px 0;
+        font-size: 13.5px;
+        color: var(--text);
+      }
+      .callout.ok {
+        border-left-color: var(--ok);
+        background: var(--ok-bg);
+      }
+      .callout.qwen {
+        border-left-color: var(--qwen);
+        background: var(--qwen-bg);
+      }
+      .callout.qwen2 {
+        border-left-color: var(--qwen2);
+        background: var(--qwen2-bg);
+      }
+      .callout.err {
+        border-left-color: var(--err);
+        background: var(--err-bg);
+      }
+
+      details {
+        margin-top: 14px;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 10px 14px;
+        background: var(--surface-alt);
+      }
+      summary {
+        cursor: pointer;
+        font-weight: 700;
+        font-size: 13.5px;
+        color: var(--text);
+      }
+      details[open] summary {
+        margin-bottom: 10px;
+      }
+
+      footer {
+        margin-top: 32px;
+        text-align: center;
+        font-size: 12.5px;
+        color: var(--text-soft);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <!-- HERO -->
+      <header class="hero">
+        <div class="hero-top">
+          <div>
+            <div class="eyebrow">Unabhängige 3-Wege-Benchmark-Auswertung · PiBar 2.0.1 „Journal-Bar“</div>
+            <h1>Qwen4 v1 vs. Qwen4 v2 (Promptverbesserung) vs. Claude Sonnet 5.5</h1>
+            <p class="subtitle">
+              Vergleichende Bewertung dreier unabhängiger Implementierungen auf exakt derselben Basis
+              (<code>89c3cf2</code>) und identischem Auftragsplan (<code>JOURNAL_BAR_TASKS.md</code>, erstellt von Opus
+              5.5 mit „Extra“ Reasoning Effort) – alle drei Branches wurden von uns in sauberen Git-Worktrees auf macOS
+              gebaut, getestet und zeilenweise im Code gegengeprüft.
+            </p>
+          </div>
+          <button class="theme-btn" id="themeToggle" type="button">🌙 Dunkelmodus</button>
+        </div>
+
+        <div class="meta-pills">
+          <span class="pill qwen">Qwen4 v1 (lokal): <code>origin/feat/journal-bar</code> @ <code>5a422d7</code></span>
+          <span class="pill qwen2"
+            >Qwen4 v2 (improved, lokal): <code>feat/journal-bar-Qwen-imporved</code> @ <code>b18958a</code></span
+          >
+          <span class="pill sonnet"
+            >Claude Sonnet 5.5 (Cloud): <code>origin/feat/journal-bar-2.0.1-Claude_Sonnet</code> @
+            <code>4be022d</code></span
+          >
+          <span class="pill">Basis: <code>89c3cf2</code> · 10 Pakete (P1–P10)</span>
+          <span class="pill"
+            >Reasoning: v1 <code>xhigh</code> (<code>low/high/xhigh</code>) · v2 nur <code>high/xhigh</code> +
+            Architekturregeln · Sonnet <code>high</code> (<code>low/med/high/extra</code>)</span
+          >
+        </div>
+
+        <div class="verdict-grid">
+          <div class="score-card qwen">
+            <div class="score-head">
+              <div class="score-name">Qwen4 v1 (Basis-Prompt)</div>
+              <div class="score-num">8,0 <span>/ 10</span></div>
+            </div>
+            <span class="score-tag">Senior · 3× Hoch, 4× Mittel</span>
+            <p class="score-desc">
+              Starkes Handwerk, <strong>754 / 754 Tests</strong> grün (inkl. Rust/Clippy), sehr sparsam (92 min
+              API-Zeit, 0 $). Typische Concurrency- &amp; Fehlerpfad-Lücken (H1–H3, M1–M2, M4), aber kein Totalausfall
+              im Hauptpfad.
+            </p>
+          </div>
+
+          <div class="score-card qwen2">
+            <div class="score-head">
+              <div class="score-name">Qwen4 v2 (Promptverbesserung)</div>
+              <div class="score-num">7,5 <span>/ 10</span></div>
+            </div>
+            <span class="score-tag">Architektur &amp; Tests 9,5 · Potenzial ~9,1 nach ~40-Z.-Fix</span>
+            <p class="score-desc">
+              <strong>Massiver Sprung in Architektur &amp; Testdisziplin:</strong>
+              <strong>966 / 966 Tests</strong> (+5.000 Testzeilen, mehr als Sonnet!), H1/M1/M2 komplett gelöst.
+              <strong>Aber gebremst durch 1× P0-Blocker</strong> (Bar-Einstellungen werden nicht auf Disk gespeichert –
+              ironische Über-Korrektur von Regel 2a) + 3× P1 an Verdrahtungsgrenzen.
+            </p>
+          </div>
+
+          <div class="score-card sonnet">
+            <div class="score-head">
+              <div class="score-name">Claude Sonnet 5.5 (Cloud)</div>
+              <div class="score-num">9,0 <span>/ 10</span></div>
+            </div>
+            <span class="score-tag">Senior-Referenz · 0× Kritisch/Hoch</span>
+            <p class="score-desc">
+              <strong>Weiterhin der reifste Merge-Kandidat:</strong> <strong>927 / 927 Tests</strong> grün, alle 6
+              schweren Risiko-Szenarien (inkl. End-to-End-Verdrahtung) im ersten Durchgang gelöst. Nur 1 kleiner
+              Subprojekt-<code>daily</code>-Bug (den beide Qwen-Läufe richtig machten).
+            </p>
+          </div>
+        </div>
+
+        <div class="tldr-box">
+          <strong>Kernantwort des 3-Wege-Experiments – Was hat die Promptverbesserung bei lokalem Qwen4 bewirkt?</strong
+          ><br />
+          Ein hochinteressantes, zweigeteiltes Ergebnis: Die neuen Architektur-, Async-Test- und Review-Regeln (+
+          <code>high</code>/<code>xhigh</code>) haben Qwen4 bei
+          <strong
+            >Modularität, Concurrency-Locking (M1), Fehlerpropagation (M2), Collector-Serialisierung (H1) und
+            Unit-Testtiefe (966 Tests, +5.000 Testzeilen) sogar an Claude Sonnet 5.5 vorbeiziehen lassen</strong
+          >. Gleichzeitig offenbarte der Lauf das <strong>„Nahtstellen- &amp; Über-Korrektur-Paradoxon“</strong>: Weil
+          Regel 2a (<em>„Zustand nie vor erfolgreichem Save mutieren“</em>) in
+          <code>barTargetSettings.ts:200–202</code> wörtlich, aber ohne realen Verdrahtungstest umgesetzt wurde,
+          speichert der Einstellungsdialog den <em>alten</em> <code>ui.bar</code>-Stand auf Disk (P0-Blocker) – und
+          fire-and-forget <code>emit("quick-submit")</code> (H2) sowie <code>save_config</code> (H3) fielen durch die
+          gemockten Unit-Tests.
+          <strong
+            >Ohne diesen ~40-Zeilen-Patch bleibt Sonnet (9,0) vorn; mit Patch springt Qwen4 v2 sofort auf ~9,0–9,2 / 10
+            (Augenhöhe mit Sonnet, bei 0 $ API-Kosten).</strong
+          >
+        </div>
+      </header>
+
+      <!-- KPI STRIP -->
+      <div class="kpi-grid">
+        <div class="kpi">
+          <div class="kpi-label">Automatisierte Tests (macOS)</div>
+          <div class="kpi-triple">
+            <div class="kpi-cell"><small>Qwen v1</small><strong class="kpi-q">754</strong></div>
+            <div class="kpi-cell"><small>Qwen v2</small><strong class="kpi-q2">966</strong></div>
+            <div class="kpi-cell"><small>Sonnet</small><strong class="kpi-s">927</strong></div>
+          </div>
+          <div class="kpi-sub">Alle 3 Branches 100 % grün (inkl. Rust &amp; Clippy)</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Kritische / Hohe Befunde</div>
+          <div class="kpi-triple">
+            <div class="kpi-cell"><small>Qwen v1</small><strong class="kpi-q">3</strong></div>
+            <div class="kpi-cell"><small>Qwen v2</small><strong class="kpi-q2">4</strong></div>
+            <div class="kpi-cell"><small>Sonnet</small><strong class="kpi-s">0</strong></div>
+          </div>
+          <div class="kpi-sub">v2: 1× P0 Persistenz + 3× P1 (Enter+Anhang, H2, H3)</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Testcode (Insertions)</div>
+          <div class="kpi-triple">
+            <div class="kpi-cell"><small>Qwen v1</small><strong class="kpi-q">+1.790</strong></div>
+            <div class="kpi-cell"><small>Qwen v2</small><strong class="kpi-q2">+5.000</strong></div>
+            <div class="kpi-cell"><small>Sonnet</small><strong class="kpi-s">+3.571</strong></div>
+          </div>
+          <div class="kpi-sub">v2: +179 % vs. v1 und +40 % mehr als Sonnet</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Wandzeit (Root-Spanne)</div>
+          <div class="kpi-triple">
+            <div class="kpi-cell"><small>Qwen v1</small><strong class="kpi-q">2,34 h</strong></div>
+            <div class="kpi-cell"><small>Qwen v2</small><strong class="kpi-q2">3,13 h</strong></div>
+            <div class="kpi-cell"><small>Sonnet</small><strong class="kpi-s">2,03 h</strong></div>
+          </div>
+          <div class="kpi-sub">v2: ~3,7 h kumulierte Subsessions (starke Parallelität)</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">API-Kosten (Richtwert)</div>
+          <div class="kpi-triple">
+            <div class="kpi-cell"><small>Qwen v1</small><strong class="kpi-q">0 $</strong></div>
+            <div class="kpi-cell"><small>Qwen v2</small><strong class="kpi-q2">0 $</strong></div>
+            <div class="kpi-cell"><small>Sonnet</small><strong class="kpi-s">~20–40 $</strong></div>
+          </div>
+          <div class="kpi-sub">Qwen nur lokaler Strom · v2: 190,2 Mio. Total-Tokens</div>
+        </div>
+      </div>
+
+      <!-- CHARTS SECTION 1 -->
+      <section>
+        <h2>1. Qualitätsprofil &amp; Umfang im 3-Wege-Vergleich</h2>
+        <p class="sec-sub">
+          Links: 8-Dimensionen-Bewertung (Skala 1–10) aus eigenem Code-Abgleich. Rechts: Exakte Zeilen- und
+          Test-Metriken aus <code>git diff 89c3cf2..HEAD</code>.
+        </p>
+
+        <div class="charts-2">
+          <!-- RADAR CHART -->
+          <div class="chart-card">
+            <div class="chart-title">Qualitäts-Radar (8 Dimensionen)</div>
+            <div class="chart-note">
+              Qwen v2 schließt bei Architektur &amp; Testtiefe voll zu Sonnet auf – verliert aber bei „Robustheit
+              (Live/Wiring)“ durch den P0-Bug.
+            </div>
+            <div class="legend">
+              <span class="legend-item"><span class="dot qwen"></span>Qwen4 v1 (8,0)</span>
+              <span class="legend-item"><span class="dot qwen2"></span>Qwen4 v2 improved (7,5 · Pot. ~9,1)</span>
+              <span class="legend-item"><span class="dot sonnet"></span>Claude Sonnet 5.5 (9,0)</span>
+            </div>
+            <svg
+              id="radarChart"
+              viewBox="0 0 460 360"
+              aria-label="Radar-Diagramm der 8 Qualitätsdimensionen für 3 Durchläufe"
+            ></svg>
+          </div>
+
+          <!-- CODE & TEST VOLUME -->
+          <div class="chart-card">
+            <div class="chart-title">Code- &amp; Test-Umfang (Insertions vs. Testzahl)</div>
+            <div class="chart-note">
+              Promptverbesserung + Async-Testpflicht (Regel 3) steigern Testzeilen bei Qwen v2 fast um Faktor 2,8
+              (+5.000 Zeilen).
+            </div>
+            <div class="legend">
+              <span class="legend-item"><span class="dot qwen"></span>Qwen4 v1</span>
+              <span class="legend-item"><span class="dot qwen2"></span>Qwen4 v2 (improved)</span>
+              <span class="legend-item"><span class="dot sonnet"></span>Claude Sonnet 5.5</span>
+            </div>
+            <svg
+              id="volumeChart"
+              viewBox="0 0 460 380"
+              aria-label="Balkendiagramm Code- und Testumfang für 3 Durchläufe"
+            ></svg>
+          </div>
+        </div>
+      </section>
+
+      <!-- CHARTS SECTION 2 -->
+      <section>
+        <h2>2. Fehlerbild, Laufzeit &amp; Parallelität</h2>
+        <p class="sec-sub">
+          Links: Verteilung der verifizierten Befunde nach Schweregrad. Rechts: Wandzeit vs. aktive bzw. kumulierte
+          Subsession-Laufzeit.
+        </p>
+
+        <div class="charts-2">
+          <!-- FINDINGS CHART -->
+          <div class="chart-card">
+            <div class="chart-title">Verifizierte Befunde nach Schweregrad</div>
+            <div class="chart-note">
+              Qwen v2 löst H1, M1, M2 – handelt sich aber 1× P0 (Settings-Persistenz) und 1× P1 (Enter+Anhang) neu ein.
+            </div>
+            <div class="legend">
+              <span class="legend-item"><span class="dot err"></span>Kritisch / Hoch (vor Merge beheben)</span>
+              <span class="legend-item"><span class="dot warn"></span>Mittel (zeitnah beheben)</span>
+              <span class="legend-item"><span class="dot ok"></span>Niedrig / Politur</span>
+            </div>
+            <svg id="findingsChart" viewBox="0 0 460 285" aria-label="Befunde nach Schweregrad für 3 Durchläufe"></svg>
+          </div>
+
+          <!-- TIME & SPEED CHART -->
+          <div class="chart-card">
+            <div class="chart-title">Zeitaufwand &amp; Parallelität (in Minuten)</div>
+            <div class="chart-note">
+              Qwen v2 nutzte echte Parallelität (kumulierte Subsession-Zeit 222 min &gt; Root-Wandzeit 188 min; z. B. 3
+              Subs gleichzeitig).
+            </div>
+            <div class="legend">
+              <span class="legend-item"><span class="dot qwen"></span>Qwen4 v1</span>
+              <span class="legend-item"><span class="dot qwen2"></span>Qwen4 v2 (improved)</span>
+              <span class="legend-item"><span class="dot sonnet"></span>Claude Sonnet 5.5</span>
+            </div>
+            <svg
+              id="timeChart"
+              viewBox="0 0 460 310"
+              aria-label="Zeitvergleich Wandzeit vs aktive Laufzeit für 3 Durchläufe"
+            ></svg>
+          </div>
+        </div>
+      </section>
+
+      <!-- CROSS-CHECK MATRIX -->
+      <section>
+        <h2>3. Unabhängiger 3-Wege-Code-Kreuzcheck (14 kritische Prüfpunkte)</h2>
+        <p class="sec-sub">
+          Die 12 bisherigen Prüfpunkte plus die 2 neu entdeckten Verdrahtungs-Bugs (Nr. 13–14) – jeder Eintrag direkt
+          gegen den echten Code aller drei Branches verifiziert.
+        </p>
+
+        <div class="filter-bar" id="matrixFilters">
+          <button class="filter-btn active" data-filter="all" type="button">Alle (14)</button>
+          <button class="filter-btn" data-filter="fixed-v2" type="button">
+            Durch Promptverbesserung in v2 behoben (3)
+          </button>
+          <button class="filter-btn" data-filter="open-v2" type="button">In v2 offen / neu entstanden (6)</button>
+          <button class="filter-btn" data-filter="sonnet" type="button">Vorteil Sonnet (7)</button>
+          <button class="filter-btn" data-filter="qwen" type="button">Vorteil Qwen v1/v2 (1)</button>
+        </div>
+
+        <div class="table-wrap">
+          <table id="crossCheckTable">
+            <thead>
+              <tr>
+                <th style="width: 16%">Prüfpunkt</th>
+                <th style="width: 24%">Qwen4 v1 (<code>5a422d7</code>)</th>
+                <th style="width: 28%">Qwen4 v2 improved (<code>b18958a</code>)</th>
+                <th style="width: 24%">Claude Sonnet 5.5 (<code>4be022d</code>)</th>
+                <th style="width: 8%">Stand</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr data-tags="fixed-v2">
+                <td>
+                  <strong>1. <code>sendNow</code> während aktivem Versand (H1)</strong>
+                </td>
+                <td>
+                  <span class="badge b-err">Textverlust (H1)</span><br /><code>collector.ts:147</code> bricht bei
+                  <code>if (sending) return</code> ab, Input bereits geleert.
+                </td>
+                <td>
+                  <span class="badge b-ok">Behoben</span><br /><code>collector.ts:198–230</code> serialisiert pro Ziel
+                  per <code>running</code>-Map und löscht nur <code>sent</code>-IDs. Neue Notizen bleiben erhalten (bei
+                  ⌘Enter während Versand erst nächster Tick).
+                </td>
+                <td>
+                  <span class="badge b-ok">Kein Verlust</span><br />Button gesperrt (<code>collect.ts:120</code>),
+                  ID-genaues <code>drop()</code> nach Erfolg, ⌘Enter umgeht Batch sauber.
+                </td>
+                <td><span class="badge b-qwen2">v2 = Sonnet</span></td>
+              </tr>
+              <tr data-tags="open-v2 sonnet">
+                <td><strong>2. Anhang + Sammlung bei Sendefehler (H2)</strong></td>
+                <td>
+                  <span class="badge b-err">Textverlust (H2)</span><br /><code>index.ts:67</code> ruft
+                  <code>takeCollected()</code> <em>vor</em> <code>handleQuick()</code> auf.
+                </td>
+                <td>
+                  <span class="badge b-err">Weiterhin Textverlust (H2)</span><br /><code
+                    >src/quick/index.ts:174–179</code
+                  >: Tauri <code>emit("quick-submit")</code> ist fire-and-forget –
+                  <code>collect.afterSend()</code> löscht Notizen sofort, noch bevor
+                  <code>handleQuick()</code> scheitert.
+                </td>
+                <td>
+                  <span class="badge b-warn">Kein Verlust (Splitterung)</span><br />Einträge erst nach Erfolg im
+                  Hauptfenster entfernt. Nur bei <code>busy</code> Versand als 2 separate Nachrichten.
+                </td>
+                <td><span class="badge b-sonnet">Sonnet</span></td>
+              </tr>
+              <tr data-tags="open-v2 sonnet">
+                <td>
+                  <strong>3. Zwei-Fenster-Zustand <code>bar.pinned</code> (H3)</strong>
+                </td>
+                <td>
+                  <span class="badge b-err">Zustandsverlust (H3)</span><br /><code>lib.rs:43</code> schützt nur
+                  <code>quick_pos</code>; Hauptfenster überschreibt <code>bar.pinned</code>.
+                </td>
+                <td>
+                  <span class="badge b-err">Weiterhin Verlust (H3)</span><br />Zwar eigenes
+                  <code>set_bar_pinned</code> + <code>barcfg.rs</code> mit Mutex, <strong>aber</strong>
+                  <code>lib.rs:46–51</code> (<code>save_config</code>) bewahrt weiterhin nur <code>quick_pos</code>,
+                  nicht <code>bar.pinned</code>!
+                </td>
+                <td>
+                  <span class="badge b-ok">Gelöst</span><br /><code>lib.rs:46</code> schützt <code>bar.pinned</code> aus
+                  Rust-Config + dedizierter Befehl <code>set_bar_pinned</code> (<code>lib.rs:756</code>).
+                </td>
+                <td><span class="badge b-sonnet">Sonnet</span></td>
+              </tr>
+              <tr data-tags="fixed-v2">
+                <td><strong>4. Gleichzeitiges Senden / Tages-Session (M1)</strong></td>
+                <td>
+                  <span class="badge b-warn">Race Condition (M1)</span><br />Kein Lock in
+                  <code>openBarTarget</code> (<code>quickBridge.ts:81</code>).
+                </td>
+                <td>
+                  <span class="badge b-ok">Behoben</span><br /><code>barTargets.ts:227–257</code>
+                  (<code>runExclusive</code>) + Webapp <code>journalPlan.ts:66–72</code> (<code>serialize</code>) +
+                  Call-Dedup; alle mit Deferred-Gate-Tests abgesichert.
+                </td>
+                <td>
+                  <span class="badge b-ok">Gelöst</span><br />Serialisierte Promise-Queue in
+                  <code>barTargets.ts:101–123</code>, per Concurrency-Test abgesichert.
+                </td>
+                <td><span class="badge b-qwen2">v2 = Sonnet</span></td>
+              </tr>
+              <tr data-tags="fixed-v2">
+                <td>
+                  <strong>5. Fehler bei <code>listSessions</code> / Host offline (M2)</strong>
+                </td>
+                <td>
+                  <span class="badge b-warn">Fehler geschluckt (M2)</span><br /><code>quickBridge.ts:94</code> nutzt
+                  <code>.catch(() =&gt; [])</code> → droht doppelte Tages-Session.
+                </td>
+                <td>
+                  <span class="badge b-ok">Behoben</span><br />Kein <code>.catch(() =&gt; [])</code> mehr in
+                  <code>quickBridge.ts:89</code>, <code>barTargets.ts:281</code>, <code>pick.ts:193</code> &amp; Webapp
+                  <code>journal.ts:89</code> – Fehler propagieren sauber.
+                </td>
+                <td>
+                  <span class="badge b-ok">Sauber gemeldet</span><br /><code>barTargets.ts:113–116</code> wirft
+                  verständlichen Fehler inkl. Hostname statt leerer Liste.
+                </td>
+                <td><span class="badge b-qwen2">v2 = Sonnet</span></td>
+              </tr>
+              <tr data-tags="open-v2 sonnet">
+                <td><strong>6. Webapp-Journal Session-Liste (M4)</strong></td>
+                <td>
+                  <span class="badge b-warn">Cache-Risiko (M4)</span><br /><code>journal.ts:62</code> nutzt
+                  <code>state.sessions.get(...) ?? listSessions(...)</code>.
+                </td>
+                <td>
+                  <span class="badge b-warn">Weiterhin Cache-Risiko (M4)</span><br /><code
+                    >webapp/client/src/views/journal.ts:89</code
+                  >
+                  liest weiterhin zuerst aus <code>state.sessions.get(main.hostId)</code> statt frisch abzufragen.
+                </td>
+                <td>
+                  <span class="badge b-ok">Immer frisch</span><br /><code>journal.ts:78</code> ruft vor
+                  <code>findDailySession</code> stets frisch <code>await api.listSessions(main.hostId)</code> auf.
+                </td>
+                <td><span class="badge b-sonnet">Sonnet</span></td>
+              </tr>
+              <tr data-tags="qwen">
+                <td>
+                  <strong>7. Webapp-Projektdialog: Subprojekt-<code>daily</code></strong>
+                </td>
+                <td>
+                  <span class="badge b-ok">Erhalten</span><br /><code>sessionsProjectDialog.ts:239</code>:
+                  <code>sub ? existing?.daily : daily?.value()</code>.
+                </td>
+                <td>
+                  <span class="badge b-ok">Erhalten (Webapp)</span><br /><code>sessionsProjectDialog.ts:238</code>
+                  bewahrt <code>existing?.daily</code>.
+                  <em>(Hinweis: Desktop <code>projectDaily.ts:95</code> löscht es bei Subprojekten.)</em>
+                </td>
+                <td>
+                  <span class="badge b-err">Bug (Verlust)</span><br /><code>sessionsProjectDialog.ts:253</code>
+                  überschreibt <code>daily</code> bei Subprojekten mit <code>undefined</code>.
+                </td>
+                <td><span class="badge b-qwen">Qwen v1/v2</span></td>
+              </tr>
+              <tr data-tags="sonnet">
+                <td><strong>8. Vorlesen gesammelter Notizen (TTS)</strong></td>
+                <td>
+                  <span class="badge b-warn">Unerwartet (N1)</span><br /><code>collector.ts:89</code> setzt
+                  <code>tab.readNext = true</code> – verzögerte Notizen werden laut vorgelesen.
+                </td>
+                <td>
+                  <span class="badge b-warn">Bewusst wie Quick-Send</span><br /><code>src/main/index.ts:91–95</code>
+                  setzt explizit <code>tab.readNext = true</code> (per Spec „Antworten auf Quick-Bar-Nachrichten“); aber
+                  auch bei Timer-Send laut.
+                </td>
+                <td>
+                  <span class="badge b-ok">Still im Hintergrund</span><br /><code>sendGroup</code> sendet über
+                  <code>showMain: false</code> ohne unerwartetes Vorlesen.
+                </td>
+                <td><span class="badge b-sonnet">Sonnet</span></td>
+              </tr>
+              <tr data-tags="open-v2">
+                <td><strong>9. Sammeln aus bei vollem Speicher (M3)</strong></td>
+                <td>
+                  <span class="badge b-warn">Hängt (M3)</span><br />Einträge bleiben unsichtbar im Store, bis Sammeln
+                  wieder ein ist.
+                </td>
+                <td>
+                  <span class="badge b-warn">Teilweise besser</span><br /><code>collector.ts:233–244</code> versendet
+                  Rest-Notizen bei Fälligkeit weiter (kein Hängenbleiben!), aber <code>collect.ts:116</code> blendet die
+                  Zeile in der Bar aus.
+                </td>
+                <td>
+                  <span class="badge b-warn">Hängt</span><br />Kein automatischer Flush beim Ausschalten; Einträge
+                  verbleiben im Store.
+                </td>
+                <td><span class="badge b-qwen2">Leicht v2</span></td>
+              </tr>
+              <tr data-tags="">
+                <td><strong>10. 400-Zeilen-Regel &amp; Modularität</strong></td>
+                <td>
+                  <span class="badge b-ok">Neu ≤ 328 Z.</span><br /><code>quick/index.ts</code> 236 Z.;
+                  <code>config.rs</code> 1.067 Z., <code>quick.css</code> 453 Z., <code>call.ts</code> 404 Z.
+                </td>
+                <td>
+                  <span class="badge b-ok">Alle neuen Produktdateien ≤ 332 Z.</span><br /><code>quick/index.ts</code> in
+                  13 Module (352 Z.), eigenes <code>barcfg.rs</code> (203 Z.). Bestand: <code>config.rs</code> 1.106 Z.,
+                  <code>call.ts</code> 479 Z., <code>quick.css</code> 472 Z.
+                </td>
+                <td>
+                  <span class="badge b-ok">Neu ≤ 392 Z.</span><br /><code>quick/index.ts</code> 163 Z.;
+                  <code>config.rs</code> 1.060 Z., <code>quick.css</code> 475 Z., <code>doubletap.rs</code> 456 Z.
+                </td>
+                <td><span class="badge b-tie">Patt</span></td>
+              </tr>
+              <tr data-tags="">
+                <td>
+                  <strong>11. <code>Info.plist</code> &amp; Rust-Validierung</strong>
+                </td>
+                <td>
+                  <span class="badge b-warn">Offen</span><br /><code>Info.plist</code> unverändert; kein Clamp in
+                  <code>config.rs</code>.
+                </td>
+                <td>
+                  <span class="badge b-warn">Offen</span><br /><code>Info.plist</code> unverändert; kein Clamp in
+                  <code>config.rs</code> (nur <code>clean_call_tap</code> in <code>barcfg.rs</code>);
+                  <code>alternative</code> schreibt <code>null</code>.
+                </td>
+                <td>
+                  <span class="badge b-warn">Offen</span><br /><code>Info.plist</code> unverändert; kein Clamp in
+                  <code>config.rs</code>; <code>alternative</code> schreibt <code>null</code>.
+                </td>
+                <td><span class="badge b-tie">Patt</span></td>
+              </tr>
+              <tr data-tags="sonnet">
+                <td><strong>12. Dokumentation &amp; Ehrlichkeit</strong></td>
+                <td>
+                  <span class="badge b-ok">Sehr stark</span><br />Sauberes Changelog, ADR 0008, 13/14 manuelle Punkte
+                  ehrlich offen.
+                </td>
+                <td>
+                  <span class="badge b-ok">Vorbildlich ehrlich</span><br />Ausführliches
+                  <code>CHANGELOG-2.0.1.md</code>, ADR 0008, 14/14 manuell ehrlich offen. <em>Minuspunkt:</em>
+                  <code>.prettierignore</code> enthält Benchmark-Artefakt <code>Vergleich_*.html</code>.
+                </td>
+                <td>
+                  <span class="badge b-ok">Herausragend</span><br />Changelog als sauberes Review-Dokument +
+                  <code>scripts/rust-manual-check.sh</code> ohne Fremdartefakte.
+                </td>
+                <td><span class="badge b-sonnet">Sonnet</span></td>
+              </tr>
+              <tr data-tags="open-v2 sonnet">
+                <td><strong>13. NEU: Bar-Settings speichern auf Disk (P0!)</strong></td>
+                <td>
+                  <span class="badge b-ok">Funktioniert</span><br />Schreibt aktualisiertes <code>ui.bar</code> vor
+                  <code>saveConfig()</code> auf Disk.
+                </td>
+                <td>
+                  <span class="badge b-err">P0-BLOCKER (wird nie gespeichert!)</span><br /><code
+                    >barTargetSettings.ts:200–202</code
+                  >
+                  ruft erst <code>saveConfigStrict()</code> (alter Stand!) auf und setzt
+                  <code>state.config.ui.bar</code> erst <em>danach</em> im RAM. <code>setCallTap()</code> lädt direkt
+                  alten Disk-Stand zurück!
+                </td>
+                <td>
+                  <span class="badge b-ok">Funktioniert</span><br />Persistiert alle Bar-Einstellungen korrekt in
+                  <code>config.json</code>.
+                </td>
+                <td><span class="badge b-sonnet">v1 / Sonnet</span></td>
+              </tr>
+              <tr data-tags="open-v2 sonnet">
+                <td><strong>14. NEU: Enter mit Anhang bei Sammeln (P1)</strong></td>
+                <td><span class="badge b-ok">Funktioniert</span><br />Prüft Anhänge vor dem Sammeln, sendet direkt.</td>
+                <td>
+                  <span class="badge b-err">Defekt (P1)</span><br /><code>quick/index.ts:209</code> prüft nur
+                  <code>collect.collecting()</code>, aber <code>collect.ts:260</code> ignoriert
+                  <code>deps.attachments()</code> → Enter mit Screenshot/Datei sendet nicht (nur Mausklick). Plus:
+                  <code>barTargetEdit.ts:112</code> macht auch <code>mode:"new"</code> zum Journal;
+                  <code>quickCall.ts:122</code> Hook-Leak bei Hang-up.
+                </td>
+                <td>
+                  <span class="badge b-ok">Funktioniert</span><br />Anhang umgeht Sammeln und sendet sofort per Enter.
+                </td>
+                <td><span class="badge b-sonnet">v1 / Sonnet</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- AUTOMATED CHECKS -->
+      <section>
+        <h2>4. Selbst ausgeführte Checks auf macOS (identische Testumgebung)</h2>
+        <p class="sec-sub">
+          Alle drei Branches wurden in temporären Git-Worktrees auf macOS komplett gebaut und getestet (Worktrees danach
+          restlos aufgeräumt).
+        </p>
+
+        <div class="callout ok">
+          <strong>Alle 3 Branches sind zu 100 % check-grün – Qwen4 v2 liefert die meisten Tests (966):</strong>
+          Gegenüber Qwen v1 (754) steigerte die Promptverbesserung die Testanzahl um
+          <strong>+212 Tests (+28 %)</strong> und übertraf damit sogar Claude Sonnet 5.5 (927) um
+          <strong>+39 Tests</strong> – inklusive systematischer Async-Tests für Concurrency, Rollback und
+          Error-Propagation sowie zweier 8-Thread-Concurrency-Tests in Rust (<code>barcfg.rs</code>,
+          <code>doubletap/bindings.rs</code>).
+          <em
+            >(Hinweis: Auf macOS ohne akzeptierte Xcode-Lizenz liefen <code>cargo test</code>/<code>clippy</code> für v2
+            via <code>DEVELOPER_DIR=/Library/Developer/CommandLineTools</code> fehlerfrei durch.)</em
+          >
+        </div>
+
+        <div class="table-wrap" style="margin-top: 14px">
+          <table>
+            <thead>
+              <tr>
+                <th>Check / Suite</th>
+                <th>Qwen4 v1 (<code>5a422d7</code>)</th>
+                <th>Qwen4 v2 improved (<code>b18958a</code>)</th>
+                <th>Claude Sonnet 5.5 (<code>4be022d</code>)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>TypeScript / Lint / Format (<code>tsc</code>, <code>eslint</code>, <code>prettier</code>)</td>
+                <td><span class="badge b-ok">PASS</span> 0 Fehler, 0 Warnungen</td>
+                <td><span class="badge b-ok">PASS</span> 0 Fehler, 0 Warnungen</td>
+                <td><span class="badge b-ok">PASS</span> 0 Fehler, 0 Warnungen</td>
+              </tr>
+              <tr>
+                <td>Desktop / Shared Unit-Tests (<code>vitest run</code>)</td>
+                <td><span class="badge b-ok">PASS</span> <strong>421 Tests</strong> (53 Dateien)</td>
+                <td><span class="badge b-ok">PASS</span> <strong>619 Tests</strong> (71 Dateien)</td>
+                <td><span class="badge b-ok">PASS</span> <strong>586 Tests</strong> (57 Dateien)</td>
+              </tr>
+              <tr>
+                <td>Webapp Checks &amp; Tests (<code>webapp: npm run check</code>)</td>
+                <td><span class="badge b-ok">PASS</span> <strong>208 Tests</strong> + Build ok</td>
+                <td><span class="badge b-ok">PASS</span> <strong>216 Tests</strong> (23 Dateien) + Build ok</td>
+                <td><span class="badge b-ok">PASS</span> <strong>206 Tests</strong> + Build ok</td>
+              </tr>
+              <tr>
+                <td>Rust Unit-Tests (<code>cargo test</code> auf macOS)</td>
+                <td><span class="badge b-ok">PASS</span> <strong>125 Tests</strong></td>
+                <td><span class="badge b-ok">PASS</span> <strong>131 Tests</strong> (inkl. 8-Thread-Tests)</td>
+                <td><span class="badge b-ok">PASS</span> <strong>135 Tests</strong></td>
+              </tr>
+              <tr>
+                <td>Rust Lint &amp; Format (<code>clippy -D warnings</code>, <code>rustfmt</code>)</td>
+                <td><span class="badge b-ok">PASS</span> 0 Warnungen, 0 Diffs</td>
+                <td><span class="badge b-ok">PASS</span> 0 Warnungen, 0 Diffs</td>
+                <td><span class="badge b-ok">PASS</span> 0 Warnungen, 0 Diffs</td>
+              </tr>
+              <tr>
+                <td>
+                  Projekt-Checks (<code>check:codemap</code>, <code>check:version</code>, <code>vite build</code>)
+                </td>
+                <td><span class="badge b-ok">PASS</span> 1.414 Refs / 154 Dateien · v2.0.1</td>
+                <td><span class="badge b-ok">PASS</span> 1.534 Refs / 172 Dateien · v2.0.1</td>
+                <td><span class="badge b-ok">PASS</span> 1.466 Refs / 165 Dateien · v2.0.1</td>
+              </tr>
+              <tr>
+                <td><strong>Summe automatisierte Tests</strong></td>
+                <td><strong>754 / 754 grün (100 %)</strong></td>
+                <td><strong style="color: var(--qwen2)">966 / 966 grün (100 %)</strong> (+28 % vs. v1)</td>
+                <td><strong>927 / 927 grün (100 %)</strong></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- SESSION METADATA & COST -->
+      <section>
+        <h2>5. Session-Metadaten, Parallelität, Cache-Effekte &amp; Kosten-Nutzen</h2>
+        <p class="sec-sub">
+          Gegenüberstellung aller drei Durchläufe inkl. der detaillierten 14-Session-Auswertung von Qwen4 v2
+          (<code>01a26f08</code>).
+        </p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width: 18%">Metrik</th>
+                <th style="width: 27%">Qwen4 v1 (lokal)</th>
+                <th style="width: 29%">Qwen4 v2 improved (lokal, <code>01a26f08</code>)</th>
+                <th style="width: 26%">Claude Sonnet 5.5 (Cloud)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Session-Struktur</strong></td>
+                <td>1 Root + 10 Subs = <strong>11 Sessions</strong> (858 Antworten)</td>
+                <td>
+                  1 Root + 13 Subs = <strong>14 Sessions</strong> (<strong>1.437 API-Calls</strong>; parallele Wellen +
+                  P11-Refactor)
+                </td>
+                <td>
+                  1 Root (101 Anfragen) + 10 Subs = <strong>12 Läufe</strong> (P2/P3 Wiederaufnahme; 516 Sub-Tools)
+                </td>
+              </tr>
+              <tr>
+                <td><strong>Reasoning Effort &amp; Prompt</strong></td>
+                <td>Start <code>xhigh</code> · Subs <code>low / high / xhigh</code> · Basis-Prompt</td>
+                <td>
+                  Nur <strong><code>high / xhigh</code></strong> + verschärfte Architektur-/Async-Test-/Review-Regeln
+                  (2a–2c, 3, 4)
+                </td>
+                <td>Start <code>high</code> · Subs <code>low / medium / high / extra</code> · Basis-Prompt</td>
+              </tr>
+              <tr>
+                <td><strong>Token-Verbrauch</strong></td>
+                <td>
+                  Input ungecached: <strong>1,46 Mio.</strong><br />
+                  CacheRead: <strong>101,51 Mio.</strong><br />
+                  Output: <strong>885k</strong> · Reason: <strong>574k</strong><br />
+                  <em>Gesamt: ~104,4 Mio.</em>
+                </td>
+                <td>
+                  Input ungecached: <strong>9,27 Mio.</strong><br />
+                  CacheRead: <strong>179,78 Mio.</strong> (94,5 %)<br />
+                  Output: <strong>1,18 Mio.</strong> · Reason: <strong>583k</strong><br />
+                  <em>totalTokens API: <strong>190,23 Mio.</strong></em>
+                </td>
+                <td>
+                  <em>Root:</em> 206 uncached · 197k CacheWrite · 25,21 Mio. CacheRead · 69k Output<br />
+                  <em>Subsessions:</em> <strong>2,18 Mio.</strong> gesamt <em>(ohne Aufschlüsselung)</em>
+                </td>
+              </tr>
+              <tr>
+                <td><strong>Wandzeit</strong></td>
+                <td><strong>2,34 h</strong> (140,4 min · inkl. spät bemerktem Hänger)</td>
+                <td><strong>3,13 h</strong> (188 min Root-Spanne)</td>
+                <td><strong>2,03 h</strong> (121,8 min · inkl. früh bemerktem Hänger)</td>
+              </tr>
+              <tr>
+                <td><strong>Aktive / kumulierte Laufzeit</strong></td>
+                <td><strong>1,54 h</strong> (92,3 min API-Zeit)</td>
+                <td>
+                  <strong>~3,7 h</strong> (~222 min kumulierte Subsession-Wallzeit →
+                  <strong>starke Parallelität</strong>, bis zu 3 Subs parallel)
+                </td>
+                <td><strong>2,02 h</strong> (121 min Subsession-Laufzeit)</td>
+              </tr>
+              <tr>
+                <td><strong>Durchsatz (lokal)</strong></td>
+                <td>159,7 tok/s Out · 263,4 tok/s inkl. Reasoning</td>
+                <td>
+                  <strong>~89 tok/s Out</strong> pro Subsession-Wallzeit (5.350 Out-tok/min; Ø 6.450 In / 820 Out / 405
+                  Reason pro Call)
+                </td>
+                <td><em>nicht ausgewiesen</em></td>
+              </tr>
+              <tr>
+                <td><strong>Auffälligkeiten / Optimierung</strong></td>
+                <td>1 Subsession-Hänger lange unbemerkt (~48 min Leerlauf).</td>
+                <td>
+                  <strong>Cache-Miss in Sub <code>5155bae3</code>:</strong> 0 Cache-Reads → 2,03 Mio. frische
+                  Input-Tokens (mit Cache wohl ~150k). Parallellast drückt tok/s pro Sub.
+                </td>
+                <td>1 Subsession-Hänger früh bemerkt; 2 Wiederaufnahmen wegen Basiswechsel.</td>
+              </tr>
+              <tr>
+                <td><strong>API-Kosten (Richtwert)</strong></td>
+                <td><strong>0,00 $</strong> (lokaler Strom ~0,10–0,30 €)</td>
+                <td><strong>0,00 $</strong> (lokaler Strom ~0,20–0,50 €)</td>
+                <td><strong>~20–40 $</strong> geschätzter API-Gegenwert</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <details>
+          <summary>
+            Detail-Aufschlüsselung aller 14 Sessions von Qwen4 v2 (<code>01a26f08</code> · 1.437 API-Calls)
+          </summary>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Session</th>
+                  <th class="num">Calls</th>
+                  <th class="num">Input (frisch)</th>
+                  <th class="num">Output</th>
+                  <th class="num">Reasoning</th>
+                  <th class="num">Cache-Read</th>
+                  <th class="num">Wallzeit</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>ROOT (Orchestrierung)</strong></td>
+                  <td class="num">89</td>
+                  <td class="num">521.790</td>
+                  <td class="num">84.291</td>
+                  <td class="num">36.385</td>
+                  <td class="num">7,9 Mio.</td>
+                  <td class="num">188,0 min</td>
+                </tr>
+                <tr>
+                  <td><code>e894a87b</code> (P1)</td>
+                  <td class="num">124</td>
+                  <td class="num">246.977</td>
+                  <td class="num">86.389</td>
+                  <td class="num">42.786</td>
+                  <td class="num">15,7 Mio.</td>
+                  <td class="num">11,3 min</td>
+                </tr>
+                <tr>
+                  <td><code>5155bae3</code> <span class="badge b-warn">0 % Cache!</span></td>
+                  <td class="num">41</td>
+                  <td class="num">2.033.294</td>
+                  <td class="num">38.277</td>
+                  <td class="num">29.548</td>
+                  <td class="num">0</td>
+                  <td class="num">22,2 min</td>
+                </tr>
+                <tr>
+                  <td><code>157bd202</code></td>
+                  <td class="num">129</td>
+                  <td class="num">2.545.884</td>
+                  <td class="num">74.525</td>
+                  <td class="num">35.155</td>
+                  <td class="num">12,2 Mio.</td>
+                  <td class="num">41,1 min</td>
+                </tr>
+                <tr>
+                  <td><code>ec88dbe0</code></td>
+                  <td class="num">130</td>
+                  <td class="num">2.374.792</td>
+                  <td class="num">81.705</td>
+                  <td class="num">34.938</td>
+                  <td class="num">11,2 Mio.</td>
+                  <td class="num">34,4 min</td>
+                </tr>
+                <tr>
+                  <td><code>61253be5</code> (größter Call-Satz)</td>
+                  <td class="num">205</td>
+                  <td class="num">585.676</td>
+                  <td class="num">242.889</td>
+                  <td class="num">140.129</td>
+                  <td class="num">44,2 Mio.</td>
+                  <td class="num">28,9 min</td>
+                </tr>
+                <tr>
+                  <td><code>910aea06</code></td>
+                  <td class="num">108</td>
+                  <td class="num">92.472</td>
+                  <td class="num">70.738</td>
+                  <td class="num">19.256</td>
+                  <td class="num">10,8 Mio.</td>
+                  <td class="num">14,2 min</td>
+                </tr>
+                <tr>
+                  <td><code>a7cbc633</code></td>
+                  <td class="num">84</td>
+                  <td class="num">156.806</td>
+                  <td class="num">35.057</td>
+                  <td class="num">14.741</td>
+                  <td class="num">5,8 Mio.</td>
+                  <td class="num">10,9 min</td>
+                </tr>
+                <tr>
+                  <td><code>13da69d8</code> (P6)</td>
+                  <td class="num">161</td>
+                  <td class="num">239.241</td>
+                  <td class="num">143.881</td>
+                  <td class="num">71.416</td>
+                  <td class="num">26,8 Mio.</td>
+                  <td class="num">16,8 min</td>
+                </tr>
+                <tr>
+                  <td><code>bfac13a8</code></td>
+                  <td class="num">137</td>
+                  <td class="num">239.125</td>
+                  <td class="num">144.722</td>
+                  <td class="num">82.882</td>
+                  <td class="num">22,6 Mio.</td>
+                  <td class="num">17,8 min</td>
+                </tr>
+                <tr>
+                  <td><code>37960226</code></td>
+                  <td class="num">91</td>
+                  <td class="num">98.496</td>
+                  <td class="num">72.643</td>
+                  <td class="num">30.521</td>
+                  <td class="num">10,3 Mio.</td>
+                  <td class="num">8,6 min</td>
+                </tr>
+                <tr>
+                  <td><code>47d6f2fc</code></td>
+                  <td class="num">89</td>
+                  <td class="num">77.109</td>
+                  <td class="num">75.909</td>
+                  <td class="num">32.358</td>
+                  <td class="num">10,1 Mio.</td>
+                  <td class="num">9,0 min</td>
+                </tr>
+                <tr>
+                  <td><code>e9effd4f</code></td>
+                  <td class="num">40</td>
+                  <td class="num">51.298</td>
+                  <td class="num">24.140</td>
+                  <td class="num">12.249</td>
+                  <td class="num">2,2 Mio.</td>
+                  <td class="num">3,7 min</td>
+                </tr>
+                <tr>
+                  <td><code>a8fe5782</code></td>
+                  <td class="num">9</td>
+                  <td class="num">6.439</td>
+                  <td class="num">4.295</td>
+                  <td class="num">411</td>
+                  <td class="num">0,1 Mio.</td>
+                  <td class="num">1,4 min</td>
+                </tr>
+                <tr>
+                  <td><strong>Gesamt (14 Sessions)</strong></td>
+                  <td class="num"><strong>1.437</strong></td>
+                  <td class="num"><strong>9.269.399</strong></td>
+                  <td class="num"><strong>1.179.461</strong></td>
+                  <td class="num"><strong>582.775</strong></td>
+                  <td class="num"><strong>179,78 Mio.</strong></td>
+                  <td class="num"><strong>~222 min Subs</strong></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </details>
+
+        <div class="callout">
+          <strong>Effizienz-Einordnung (v1 → v2):</strong> Die strengeren Regeln + Verzicht auf
+          <code>low</code>-Reasoning erhöhten die Gesamt-Tokens bei Qwen um <strong>~82 %</strong> (104,4 → 190,2 Mio.),
+          den frischen Input sogar um Faktor <strong>6,3×</strong> (1,46 → 9,27 Mio. – vor allem durch die 3 parallelen
+          Wellen mit KV-Cache-Verdrängung und den 0-%-Cache-Ausfall in <code>5155bae3</code>).
+          <strong>Konkreter Optimierungshebel lokal:</strong> Höchstens 1–2 parallele Subsessions auf lokaler
+          GPU/Unified-Memory-Hardware halten, damit der Prefix-Cache warm bleibt und nicht wie in
+          <code>5155bae3</code>/<code>157bd202</code>/<code>ec88dbe0</code> verdrängt wird.
+        </div>
+      </section>
+
+      <!-- CONCLUSION & RECOMMENDATIONS -->
+      <section>
+        <h2>6. Fazit &amp; Lehren aus dem 3-Wege-Experiment</h2>
+        <p class="sec-sub">
+          Warum die Promptverbesserung trotz niedrigerer Roh-Note ein riesiger Fortschritt ist – und was noch fehlte.
+        </p>
+
+        <div class="cols-3">
+          <div class="info-box">
+            <h3 style="color: var(--qwen)">Qwen4 v1 (8,0 / 10)</h3>
+            <ul>
+              <li>
+                <strong>Überraschend effizient:</strong> 92 min reine API-Zeit, 754 grüne Tests, 0 $ Kosten, stabiler
+                Hauptpfad ohne Totalausfall.
+              </li>
+              <li>
+                <strong>Klare Schwäche:</strong> 3× Hoch (H1–H3) und 4× Mittel (M1–M4) – typische Race-Conditions &amp;
+                fehlende Fehlerpfad-Disziplin.
+              </li>
+              <li>
+                <strong>Einordnung:</strong> Beste Geschwindigkeit/Effizienz pro Token, aber braucht manuellen
+                Concurrency-Review.
+              </li>
+            </ul>
+          </div>
+
+          <div class="info-box">
+            <h3 style="color: var(--qwen2)">Qwen4 v2 improved (7,5 → ~9,1 / 10)</h3>
+            <ul>
+              <li>
+                <strong>Riesensprung durch Regeln 2b &amp; 3:</strong> 966 Tests (+5.000 Testzeilen), M1/M2/H1 sauber
+                gelöst, erstklassige Modularität (&lt;332 Z.), 8-Thread-Rust-Tests.
+              </li>
+              <li>
+                <strong>Das Über-Korrektur-Paradoxon:</strong> Regel 2a wörtlich ohne Verdrahtungstest →
+                <code>barTargetSettings.ts:200–202</code> speichert alten Stand auf Disk (P0!).
+              </li>
+              <li>
+                <strong>Blinder Fleck der Tests:</strong> Alle 4 schweren Restfehler (P0 Persistenz, P1 Enter+Anhang, H2
+                <code>emit</code>, H3 <code>save_config</code>) sitzen <em>zwischen</em> gemockten Modulen.
+              </li>
+            </ul>
+          </div>
+
+          <div class="info-box">
+            <h3 style="color: var(--sonnet)">Claude Sonnet 5.5 (9,0 / 10)</h3>
+            <ul>
+              <li>
+                <strong>Beste End-to-End-Sicht:</strong> Denkt automatisch über Fenster- und IPC-Grenzen hinweg (<code
+                  >save_config</code
+                >
+                schützt <code>bar.pinned</code>, Collector-Drop erst nach <code>handleQuick</code>).
+              </li>
+              <li>
+                <strong>0 kritische/hohe Fehler:</strong> Direkter Merge-Kandidat (nur 1 kleiner
+                Subprojekt-<code>daily</code>-Bug zu fixen).
+              </li>
+              <li>
+                <strong>Preis:</strong> ~20–40 $ API-Gegenwert (oder entsprechendes Abo-Kontingent) gegenüber 0 $ lokal.
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="callout err" style="margin-top: 16px">
+          <strong>Warum ein einziger Regel-Zusatz Qwen4 v2 auf Sonnet-Niveau (9,0+) hebt:</strong>
+          Der Vergleich zwischen Qwen v1, Qwen v2 und Sonnet zeigt chirurgisch genau, wo lokale 35B-MoE-Modelle trotz
+          starker Prompt-Regeln noch stolpern:
+          <strong>an der Nahtstelle zwischen sauber getesteten Einzelmodulen</strong> (<code
+            >settings.ts ↔ barTargetSettings.ts</code
+          >, <code>quick/index.ts ↔ main/index.ts</code> via fire-and-forget IPC,
+          <code>lib.rs:save_config ↔ barcfg.rs</code>). <br /><br />
+          <strong>Konkrete Prompt-Erweiterung für künftige Läufe („Regel 3b – Wiring-/Integrationstest“):</strong>
+          <em
+            >„Jede Persistenz- oder Zwei-Fenster-Mutation braucht zusätzlich zu den Unit-Tests mindestens 1
+            End-to-End-Verdrahtungstest ohne Mock der Speicher-/IPC-Schicht (lesen → ändern → speichern → neu laden →
+            neuen Wert verifizieren; bei Tauri-<code>emit</code> beachten, dass <code>emit</code> fire-and-forget ist
+            und kein Ergebnis abwartet).“</em
+          >
+        </div>
+
+        <div class="callout qwen" style="margin-top: 14px">
+          <strong>Praktische Merge-Empfehlung für PiBar 2.0.1:</strong>
+          <ul style="margin: 6px 0 0; padding-left: 18px">
+            <li>
+              <strong>Sofort merge-bereit (geringster Aufwand):</strong>
+              <code>origin/feat/journal-bar-2.0.1-Claude_Sonnet</code> (<strong>9,0/10</strong>) – nur den kleinen
+              Subprojekt-<code>daily</code>-Bug in <code>sessionsProjectDialog.ts:253</code> beheben und den
+              14-Punkte-Praxistest fahren.
+            </li>
+            <li>
+              <strong>Stärkste lokale Codebasis nach kurzem Fix-Commit:</strong>
+              <code>feat/journal-bar-Qwen-imporved</code> (<code>b18958a</code>) hat bereits die
+              <strong>beste Test-Suite (966 Tests)</strong> und Modulstruktur. Mit einem gezielten ~40-Zeilen-Patch für
+              die 6 klar lokalisierten Stellen (1. <code>barTargetSettings.ts:200</code> vor Save mutieren + Rollback,
+              2. <code>lib.rs:48</code> <code>bar.pinned</code> schützen, 3. <code>collect.ts:260</code>
+              <code>&amp;&amp; !deps.attachments()</code>, 4. H2 Collector-Remove im Hauptfenster nach
+              <code>handleQuick</code>, 5. <code>journal.ts:89</code> frisch laden, 6.
+              <code>quickCall.ts:122</code> Hang-up-Guard &amp; <code>barTargetEdit.ts:112</code>
+              <code>mode === "day"</code>) erreicht es <strong>~9,0–9,2 / 10</strong>.
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <footer>
+        Unabhängiger 3-Wege-Vergleichsbericht · Geprüfte Branches gegen gemeinsame Basis <code>89c3cf2</code>:
+        <code>origin/feat/journal-bar</code> (<code>5a422d7</code>),
+        <code>feat/journal-bar-Qwen-imporved</code> (<code>b18958a</code>),
+        <code>origin/feat/journal-bar-2.0.1-Claude_Sonnet</code> (<code>4be022d</code>) · Quellen:
+        <code>JOURNAL_BAR_TASKS.md</code>, <code>Beurteilung_V2.0.1_qwen.md</code>,
+        <code>Beurteilung_V2.0.1_Sonnet.md</code>, eigene macOS-Checks &amp; Session-Metadaten.
+      </footer>
+    </div>
+
+    <script>
+      (function () {
+        // Theme toggle
+        const btn = document.getElementById("themeToggle");
+        btn.addEventListener("click", () => {
+          const dark = document.documentElement.getAttribute("data-theme") === "dark";
+          document.documentElement.setAttribute("data-theme", dark ? "" : "dark");
+          btn.textContent = dark ? "🌙 Dunkelmodus" : "☀️ Hellmodus";
+          renderAllCharts();
+        });
+
+        // Matrix filter
+        const filters = document.getElementById("matrixFilters");
+        const rows = Array.from(document.querySelectorAll("#crossCheckTable tbody tr"));
+        filters.addEventListener("click", (e) => {
+          const b = e.target.closest("button[data-filter]");
+          if (!b) return;
+          filters.querySelectorAll("button").forEach((x) => x.classList.remove("active"));
+          b.classList.add("active");
+          const f = b.dataset.filter;
+          rows.forEach((r) => {
+            const tags = (r.dataset.tags || "").split(" ");
+            r.style.display = f === "all" || tags.includes(f) ? "" : "none";
+          });
+        });
+
+        function cssVar(name) {
+          return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+        }
+
+        function svgEl(tag, attrs = {}, text = null) {
+          const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+          for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+          if (text !== null) el.textContent = text;
+          return el;
+        }
+
+        // 1. Radar Chart (3 series)
+        function renderRadar() {
+          const svg = document.getElementById("radarChart");
+          svg.innerHTML = "";
+          const cx = 230,
+            cy = 182,
+            r = 122;
+          const labels = [
+            "Plantreue",
+            "Architektur",
+            "Lesbarkeit",
+            "Testtiefe",
+            "Robustheit",
+            "Kompatibilität",
+            "Doku & Ehrlichkeit",
+            "Kosteneffizienz",
+          ];
+          const qwen1 = [9.0, 9.0, 9.0, 8.0, 6.0, 9.0, 9.5, 10.0];
+          const qwen2 = [9.0, 9.5, 9.0, 9.5, 5.5, 9.0, 9.5, 9.5];
+          const sonnet = [9.5, 9.5, 9.0, 9.5, 9.0, 9.5, 10.0, 6.5];
+          const n = labels.length;
+          const cText = cssVar("--text-muted");
+          const cGrid = cssVar("--border");
+          const cQwen = cssVar("--qwen");
+          const cQwen2 = cssVar("--qwen2");
+          const cSonnet = cssVar("--sonnet");
+
+          [2, 4, 6, 8, 10].forEach((val) => {
+            const rr = (val / 10) * r;
+            const pts = [];
+            for (let i = 0; i < n; i++) {
+              const a = -Math.PI / 2 + (i * 2 * Math.PI) / n;
+              pts.push(`${(cx + rr * Math.cos(a)).toFixed(1)},${(cy + rr * Math.sin(a)).toFixed(1)}`);
+            }
+            svg.appendChild(
+              svgEl("polygon", {
+                points: pts.join(" "),
+                fill: "none",
+                stroke: cGrid,
+                "stroke-width": val === 10 ? 1.4 : 1,
+                "stroke-dasharray": val === 10 ? "" : "3,3",
+              }),
+            );
+            svg.appendChild(svgEl("text", { x: cx + 4, y: cy - rr + 11, fill: cText, "font-size": 10 }, String(val)));
+          });
+
+          for (let i = 0; i < n; i++) {
+            const a = -Math.PI / 2 + (i * 2 * Math.PI) / n;
+            const x2 = cx + r * Math.cos(a);
+            const y2 = cy + r * Math.sin(a);
+            svg.appendChild(svgEl("line", { x1: cx, y1: cy, x2, y2, stroke: cGrid, "stroke-width": 1 }));
+            const lx = cx + (r + 22) * Math.cos(a);
+            const ly = cy + (r + 22) * Math.sin(a);
+            const anchor = Math.abs(Math.cos(a)) < 0.2 ? "middle" : Math.cos(a) > 0 ? "start" : "end";
+            svg.appendChild(
+              svgEl(
+                "text",
+                {
+                  x: lx,
+                  y: ly + 4,
+                  "text-anchor": anchor,
+                  fill: cText,
+                  "font-size": 11.2,
+                  "font-weight": 600,
+                },
+                labels[i],
+              ),
+            );
+          }
+
+          function drawPoly(data, color, dash = "") {
+            const pts = data.map((v, i) => {
+              const a = -Math.PI / 2 + (i * 2 * Math.PI) / n;
+              const rr = (v / 10) * r;
+              return [cx + rr * Math.cos(a), cy + rr * Math.sin(a)];
+            });
+            svg.appendChild(
+              svgEl("polygon", {
+                points: pts.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" "),
+                fill: color,
+                "fill-opacity": 0.13,
+                stroke: color,
+                "stroke-width": 2.3,
+                "stroke-dasharray": dash,
+              }),
+            );
+            pts.forEach((p) => {
+              svg.appendChild(svgEl("circle", { cx: p[0], cy: p[1], r: 3.2, fill: color }));
+            });
+          }
+
+          drawPoly(sonnet, cSonnet);
+          drawPoly(qwen1, cQwen, "5,3");
+          drawPoly(qwen2, cQwen2);
+        }
+
+        // 2. Volume Bar Chart (Horizontal grouped, 3 series)
+        function renderVolume() {
+          const svg = document.getElementById("volumeChart");
+          svg.innerHTML = "";
+          const items = [
+            { label: "Produktivcode (Zeilen +)", q1: 5611, q2: 9164, s: 6768, max: 10000 },
+            { label: "Testcode (Zeilen +)", q1: 1790, q2: 5000, s: 3571, max: 5600 },
+            { label: "Docs / Codemap (Zeilen +)", q1: 350, q2: 602, s: 758, max: 900 },
+            { label: "Vitest Tests (Desktop)", q1: 421, q2: 619, s: 586, max: 700 },
+            { label: "Webapp Tests (node:test)", q1: 208, q2: 216, s: 206, max: 250 },
+            { label: "Rust Tests (cargo test)", q1: 125, q2: 131, s: 135, max: 160 },
+          ];
+          const cText = cssVar("--text");
+          const cQwen = cssVar("--qwen");
+          const cQwen2 = cssVar("--qwen2");
+          const cSonnet = cssVar("--sonnet");
+          const left = 158,
+            barW = 232,
+            rowH = 61;
+
+          items.forEach((it, idx) => {
+            const y = 12 + idx * rowH;
+            svg.appendChild(
+              svgEl(
+                "text",
+                {
+                  x: left - 10,
+                  y: y + 25,
+                  "text-anchor": "end",
+                  fill: cText,
+                  "font-size": 11.2,
+                  "font-weight": 600,
+                },
+                it.label,
+              ),
+            );
+
+            const bars = [
+              { val: it.q1, col: cQwen, dy: 2 },
+              { val: it.q2, col: cQwen2, dy: 16 },
+              { val: it.s, col: cSonnet, dy: 30 },
+            ];
+            bars.forEach((b) => {
+              const w = Math.max(4, (b.val / it.max) * barW);
+              svg.appendChild(svgEl("rect", { x: left, y: y + b.dy, width: w, height: 11, rx: 3.5, fill: b.col }));
+              svg.appendChild(
+                svgEl(
+                  "text",
+                  {
+                    x: left + w + 6,
+                    y: y + b.dy + 9.5,
+                    fill: b.col,
+                    "font-size": 10.5,
+                    "font-weight": 700,
+                  },
+                  b.val.toLocaleString("de-DE"),
+                ),
+              );
+            });
+
+            if (idx < items.length - 1) {
+              svg.appendChild(
+                svgEl("line", {
+                  x1: 8,
+                  y1: y + 51,
+                  x2: 452,
+                  y2: y + 51,
+                  stroke: cssVar("--border"),
+                  "stroke-width": 1,
+                }),
+              );
+            }
+          });
+        }
+
+        // 3. Findings Chart (3 groups)
+        function renderFindings() {
+          const svg = document.getElementById("findingsChart");
+          svg.innerHTML = "";
+          const groups = [
+            { name: "Qwen4 v1", high: 3, med: 4, low: 8, color: cssVar("--qwen") },
+            { name: "Qwen4 v2 (impr.)", high: 4, med: 5, low: 6, color: cssVar("--qwen2") },
+            { name: "Sonnet 5.5", high: 0, med: 4, low: 7, color: cssVar("--sonnet") },
+          ];
+          const cErr = cssVar("--err");
+          const cWarn = cssVar("--warn");
+          const cOk = cssVar("--ok");
+          const cSoft = cssVar("--text-soft");
+          const cGrid = cssVar("--border");
+
+          const baseY = 228,
+            maxH = 170,
+            maxVal = 10;
+
+          [0, 2, 4, 6, 8, 10].forEach((v) => {
+            const y = baseY - (v / maxVal) * maxH;
+            svg.appendChild(
+              svgEl("line", { x1: 40, y1: y, x2: 444, y2: y, stroke: cGrid, "stroke-dasharray": v === 0 ? "" : "3,3" }),
+            );
+            svg.appendChild(
+              svgEl("text", { x: 32, y: y + 4, "text-anchor": "end", fill: cSoft, "font-size": 10.8 }, String(v)),
+            );
+          });
+
+          const starts = [58, 194, 330];
+          groups.forEach((g, gi) => {
+            const gx = starts[gi];
+            const bars = [
+              { val: g.high, col: cErr, lbl: "Hoch" },
+              { val: g.med, col: cWarn, lbl: "Mit." },
+              { val: g.low, col: cOk, lbl: "Nied." },
+            ];
+            bars.forEach((b, bi) => {
+              const x = gx + bi * 32;
+              const h = (b.val / maxVal) * maxH;
+              const y = baseY - h;
+              svg.appendChild(
+                svgEl("rect", {
+                  x,
+                  y: Math.min(y, baseY - 2),
+                  width: 24,
+                  height: Math.max(2, h),
+                  rx: 3.5,
+                  fill: b.col,
+                }),
+              );
+              svg.appendChild(
+                svgEl(
+                  "text",
+                  {
+                    x: x + 12,
+                    y: y - 5,
+                    "text-anchor": "middle",
+                    fill: b.col,
+                    "font-size": 12,
+                    "font-weight": 800,
+                  },
+                  String(b.val),
+                ),
+              );
+              svg.appendChild(
+                svgEl(
+                  "text",
+                  {
+                    x: x + 12,
+                    y: baseY + 14,
+                    "text-anchor": "middle",
+                    fill: cSoft,
+                    "font-size": 9.8,
+                  },
+                  b.lbl,
+                ),
+              );
+            });
+            svg.appendChild(
+              svgEl(
+                "text",
+                {
+                  x: gx + 44,
+                  y: baseY + 36,
+                  "text-anchor": "middle",
+                  fill: g.color,
+                  "font-size": 12,
+                  "font-weight": 700,
+                },
+                g.name,
+              ),
+            );
+          });
+        }
+
+        // 4. Time Comparison Chart (6 bars, 3 runs)
+        function renderTime() {
+          const svg = document.getElementById("timeChart");
+          svg.innerHTML = "";
+          const rows = [
+            {
+              lbl: "Qwen v1 · Wandzeit (inkl. Hänger)",
+              val: 140.4,
+              col: cssVar("--qwen"),
+              op: 0.45,
+              note: "2,34 h (Hänger spät bemerkt)",
+            },
+            {
+              lbl: "Qwen v1 · Reine API-Laufzeit",
+              val: 92.3,
+              col: cssVar("--qwen"),
+              op: 1.0,
+              note: "1,54 h (5.538 s)",
+            },
+            {
+              lbl: "Qwen v2 · Root-Wandzeit",
+              val: 188.0,
+              col: cssVar("--qwen2"),
+              op: 0.45,
+              note: "3,13 h (parallele Wellen)",
+            },
+            {
+              lbl: "Qwen v2 · Kumulierte Subsessions",
+              val: 222.0,
+              col: cssVar("--qwen2"),
+              op: 1.0,
+              note: "~3,7 h (13 Subs, bis zu 3× parallel)",
+            },
+            {
+              lbl: "Sonnet · Wandzeit (inkl. Hänger)",
+              val: 121.8,
+              col: cssVar("--sonnet"),
+              op: 0.45,
+              note: "2,03 h (Hänger früh bemerkt)",
+            },
+            {
+              lbl: "Sonnet · Subsession-Laufzeit",
+              val: 121.0,
+              col: cssVar("--sonnet"),
+              op: 1.0,
+              note: "2,02 h (12 Läufe)",
+            },
+          ];
+          const maxMin = 250,
+            left = 20,
+            maxW = 345;
+          const cText = cssVar("--text");
+
+          rows.forEach((r, i) => {
+            const y = 18 + i * 48;
+            svg.appendChild(svgEl("text", { x: left, y, fill: cText, "font-size": 11.2, "font-weight": 600 }, r.lbl));
+            const w = (r.val / maxMin) * maxW;
+            svg.appendChild(
+              svgEl("rect", {
+                x: left,
+                y: y + 6,
+                width: w,
+                height: 19,
+                rx: 5,
+                fill: r.col,
+                "fill-opacity": r.op,
+              }),
+            );
+            svg.appendChild(
+              svgEl(
+                "text",
+                {
+                  x: left + w + 7,
+                  y: y + 19,
+                  fill: cText,
+                  "font-size": 11,
+                  "font-weight": 700,
+                },
+                `${r.val.toFixed(0)} min`,
+              ),
+            );
+            svg.appendChild(
+              svgEl(
+                "text",
+                {
+                  x: left + 7,
+                  y: y + 19,
+                  fill: r.op === 1 ? "#ffffff" : cText,
+                  "font-size": 9.8,
+                  "font-weight": 600,
+                },
+                r.note,
+              ),
+            );
+          });
+        }
+
+        function renderAllCharts() {
+          renderRadar();
+          renderVolume();
+          renderFindings();
+          renderTime();
+        }
+
+        renderAllCharts();
+      })();
+    </script>
+  </body>
+</html>
