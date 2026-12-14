@@ -25,6 +25,7 @@ import { openMenu, type MenuEntry } from "./menu";
 import { applyTermTheme } from "./terminal";
 import { cleanupDialog } from "./cleanup";
 import { displayTitle, setMeta } from "./sessionGroups";
+import { renderSessionTabs } from "./sessionTabs";
 import { slashKey, wireSlashMenu } from "./slashMenu";
 import { isJournal, journalMaxHeight, renderJournal, wireJournal } from "./journalMode";
 import { renderUsage, wireUsage } from "./usageStats";
@@ -385,8 +386,9 @@ export function showEmpty() {
   applyChatColors();
 }
 
-/** Update header and input for the active session */
+/** Update header, input and the session tab bar for the open sessions */
 export function renderToolbar() {
+  renderSessionTabs();
   const tab = state.active;
   const host = tab ? state.config.hosts.find((x) => x.id === tab.hostId) : undefined;
   elTbSession.replaceChildren(

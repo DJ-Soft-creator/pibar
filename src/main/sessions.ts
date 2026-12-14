@@ -55,6 +55,7 @@ import { notifyPatch, startMetaPatch } from "../shared/sessionStartMeta";
 import { isPendingKey, migratedMeta, placeholdersOf } from "../shared/pendingSessions";
 import { getLang, t, type Msg } from "../shared/i18n";
 import { fillInput, renderToolbar, showEmpty, showTab } from "./chatView";
+import { renderSessionTabs } from "./sessionTabs";
 import { closeEditor, reloadFiles, renderFiles } from "./files";
 import { refreshBranches } from "./branchNav";
 import { applyRewind, planRewind, undoFiles, type RewindPlan } from "./rewindFiles";
@@ -1132,6 +1133,9 @@ function rekey(tab: SessionTab, before: string, inherit = false) {
   }
   saveConfig();
   refreshTermTabs();
+  // the tab bar shows the session under its key; a re-key without renderToolbar (a settled session out of view)
+  // must not leave a stale bar behind
+  renderSessionTabs();
 }
 
 async function onUserAction(tab: SessionTab, index: number, action: UserAction, shown: string, edited?: string) {

@@ -916,6 +916,89 @@ button.ghost:hover {
   min-width: 0;
   min-height: 0;
 }
+/* ---------- Session tabs above the chat (src/main/sessionTabs.ts) ---------- */
+.session-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  min-width: 0;
+  padding: 4px 8px 0 8px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-side);
+  scrollbar-width: thin;
+}
+.session-tabs[hidden] {
+  display: none;
+}
+.session-tab {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 200px;
+  padding: 3px 6px 3px 10px;
+  border-radius: 6px 6px 0 0;
+  font-size: calc(12px * var(--fs));
+  color: var(--muted);
+  cursor: pointer;
+  flex: none;
+}
+.session-tab:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.session-tab.active {
+  position: relative;
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: 0 -1px 2px rgba(0, 0, 0, 0.08);
+}
+.session-tab.active.colored::before {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 5px;
+  bottom: 5px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--cc);
+}
+.session-tab-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.session-tab .session-tab-dot {
+  margin-right: 0;
+}
+.session-tab-close,
+.session-tabs-close-all {
+  width: 18px;
+  height: 18px;
+  font-size: calc(13px * var(--fs));
+  line-height: 1;
+  opacity: 0;
+}
+.session-tab:hover .session-tab-close,
+.session-tab.active .session-tab-close {
+  opacity: 0.7;
+}
+/* marks in the tab: the dots and the spinner of the session list (activity.ts) */
+.session-tab .sess-state {
+  flex: none;
+  width: 7px;
+  height: 7px;
+}
+.session-tabs-close-all {
+  flex: none;
+  margin-left: auto;
+  opacity: 0.5;
+}
+.session-tabs-close-all:hover {
+  opacity: 1;
+}
+
 .chat-scroll {
   flex: 1;
   overflow-y: auto;

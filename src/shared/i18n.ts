@@ -614,6 +614,7 @@ const de = {
   "Text size back to 100 %": "Schriftgröße zurück auf 100 %",
   "Open session 1 … 9": "Offene Session 1 … 9",
   "Close session": "Session schließen",
+  "Close all session tabs": "Alle Session-Tabs schließen",
   "Left / right panel": "Linke / rechte Spalte",
   "Reload files and Git status": "Dateien und Git-Status neu laden",
   "Save file": "Datei speichern",
