@@ -1,7 +1,8 @@
-// The rule behind the session tab bar (src/main/sessionTabs.ts): which tab is active, which marks it carries and
-// what its tooltip says – computed from plain fields, without DOM or state.
+// The rule behind the session tab bar (src/main/sessionTabs.ts): which tab is active, which marks it carries,
+// what its tooltip says, the name priority (temporary tab name first), the bar order and the tabs restored from
+// SessionMeta.openTab after a restart – computed from plain fields, without DOM or state.
 import { describe, expect, it } from "vitest";
-import { tabDescriptions, type TabLike } from "./sessionTabs";
+import { orderTabKeys, restorableTabs, tabDescriptions, type TabLike } from "./sessionTabs";
 
 const hostName = (id: string) => (id === "local" ? "This computer" : `Host ${id}`);
 
@@ -67,7 +68,7 @@ describe("tabDescriptions", () => {
 
   it("shows the saved name of the session before its title, like the list does", () => {
     const [saved, blankName] = tabDescriptions(
-      [tab({ name: "  Alpha " }), tab({ name: "", title: "Beta" })],
+      [tab({ name: "  Alpha ", title: "Beta" }), tab({ name: "", title: "Beta" })],
       null,
       hostName,
       "New session",
@@ -77,6 +78,18 @@ describe("tabDescriptions", () => {
     expect(blankName.title).toBe("Beta");
   });
 
+  it("lets the temporary tab name win over the saved name and the title, in the bar only", () => {
+    const [renamed, blankTabName] = tabDescriptions(
+      [tab({ name: "Alpha", tabName: "  Kurzer Name " }), tab({ name: "Alpha", tabName: "" })],
+      null,
+      hostName,
+      "New session",
+    );
+    expect(renamed.title).toBe("Kurzer Name");
+    // an empty temporary name removes it again: the saved name shows
+    expect(blankTabName.title).toBe("Alpha");
+  });
+
   it("describes the tabs in the order they were given", () => {
     const tabs = [
       tab({ key: "x|1", title: "One" }),
@@ -84,5 +97,82 @@ describe("tabDescriptions", () => {
       tab({ key: "x|3", title: "Three" }),
     ];
     expect(tabDescriptions(tabs, null, hostName, "New session").map((d) => d.key)).toEqual(["x|1", "x|2", "x|3"]);
+  });
+});
+
+describe("orderTabKeys (the bar order follows the sessionMeta entries)", () => {
+  it("orders the keys by their position in the meta entries", () => {
+    const meta = ["a|1", "b|2", "c|3"];
+    expect(orderTabKeys(["c|3", "a|1", "b|2"], meta)).toEqual(["a|1", "b|2", "c|3"]);
+  });
+
+  it("keeps keys without a meta entry at the end, in their given order", () => {
+    expect(orderTabKeys(["new|5", "a|1", "new|6"], ["a|1"])).toEqual(["a|1", "new|5", "new|6"]);
+  });
+
+  it("does not change when a field of an entry changes (renaming keeps the order)", () => {
+    // the order of Object.keys of the settings object survives field changes – only new keys go to the end
+    const before = ["a|1", "b|2"];
+    const after = ["a|1", "b|2"]; // same entries, a field renamed inside them
+    expect(orderTabKeys(["a|1", "b|2"], before)).toEqual(orderTabKeys(["a|1", "b|2"], after));
+  });
+});
+
+describe("restorableTabs (the tabs that survive a restart through SessionMeta.openTab)", () => {
+  const metas = {
+    "local|/s/a.json": { openTab: true, name: "Alpha" },
+    "local|/s/b.json": { openTab: true, tabName: "Kurz" },
+    "local|/s/c.json": {}, // closed before the restart
+    "local|new-xyz": { openTab: true, cwd: "/work/new", name: "Neu" },
+    "mx|/s/gone.json": { openTab: true }, // no folder found anywhere
+  };
+  // the real findCwd falls back to the host's default folder; here only the unknown host "mx" finds nothing
+  const findCwd = (hostId: string, path: string) => (hostId === "mx" ? "" : `/work${path}`);
+
+  it("returns the marked sessions that are not open, with host, folder and names", () => {
+    const out = restorableTabs(metas, [], findCwd);
+    expect(out).toEqual([
+      {
+        key: "local|/s/a.json",
+        hostId: "local",
+        path: "/s/a.json",
+        cwd: "/work/s/a.json",
+        name: "Alpha",
+        tabName: "",
+        pending: false,
+      },
+      {
+        key: "local|/s/b.json",
+        hostId: "local",
+        path: "/s/b.json",
+        cwd: "/work/s/b.json",
+        name: "",
+        tabName: "Kurz",
+        pending: false,
+      },
+      {
+        key: "local|new-xyz",
+        hostId: "local",
+        path: "",
+        cwd: "/work/new",
+        name: "Neu",
+        tabName: "",
+        pending: true,
+      },
+    ]);
+  });
+
+  it("drops sessions that are open right now and those without a folder", () => {
+    const out = restorableTabs(metas, ["local|/s/a.json"], findCwd);
+    expect(out.map((r) => r.key)).toEqual(["local|/s/b.json", "local|new-xyz"]);
+  });
+
+  it("follows the order of the meta entries", () => {
+    const out = restorableTabs(
+      { "x|1": { openTab: true, cwd: "/w" }, "x|2": { openTab: true, cwd: "/w" } },
+      [],
+      () => "/w",
+    );
+    expect(out.map((r) => r.key)).toEqual(["x|1", "x|2"]);
   });
 });

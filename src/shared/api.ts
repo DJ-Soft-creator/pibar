@@ -239,6 +239,16 @@ export type NotifySetting = "on" | "off";
 /** Name, pin, colour and group of a session */
 export interface SessionMeta {
   name?: string;
+  /**
+   * Temporary name shown in the session tab bar only (double-click a tab to set it, sessionTabs.ts): it never
+   * renames the session (no set_session_name, `name` stays); empty = the tab shows the normal name again.
+   */
+  tabName?: string;
+  /**
+   * The session was open in a tab when PiBar closed: openSession sets it, closeSession clears it, and the tab bar
+   * brings the tab back after a restart (a frozen entry – clicking it opens the session normally).
+   */
+  openTab?: boolean;
   /** Context mode chosen for this session (see shared/contextMode.ts): "private", "public" or empty = Pi's default */
   contextMode?: "private" | "public";
   /** Sections the mode-guard extension leaves out in public mode, saved with the session */

@@ -972,6 +972,25 @@ button.ghost:hover {
 .session-tab .session-tab-dot {
   margin-right: 0;
 }
+/* frozen tab of the last run (SessionMeta.openTab): dimmed until a click opens the session */
+.session-tab.restored {
+  opacity: 0.6;
+  font-style: italic;
+}
+.session-tab.restored:hover {
+  opacity: 1;
+}
+/* inline rename input (double-click a tab) */
+.session-tab-rename {
+  width: 120px;
+  min-width: 0;
+  padding: 1px 4px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: calc(12px * var(--fs));
+}
 .session-tab-close,
 .session-tabs-close-all {
   width: 18px;

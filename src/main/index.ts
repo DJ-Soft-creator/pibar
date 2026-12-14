@@ -21,7 +21,9 @@ import { broadcastActive, handleQuick, openBarTarget } from "./quickBridge";
 import { callSubmit, createQuickCall } from "./quickCall";
 import { onConfigSaved } from "./configSync";
 import { startReminderClock } from "./reminders";
+import { restoreOpenTabs } from "./sessionTabs";
 import { wireSearch } from "./search";
+import { wireToolbarJournal } from "./toolbarJournal";
 import { loadAllSessions, renderHosts, restoreLastSession } from "./sessions";
 import { updateBadge, wireActivity } from "./activity";
 import { renderQuickActions } from "./quickActions";
@@ -42,6 +44,7 @@ async function init() {
   await api.termCloseAll().catch(() => {});
 
   wireLayout();
+  wireToolbarJournal();
   wireSearch();
   wireSessionSelect();
   wireChatView();
@@ -119,6 +122,8 @@ async function init() {
   updateBadge();
   // the session that was open when PiBar was closed comes back with its model and context mode (session meta)
   await restoreLastSession();
+  // the tab bar shows the tabs that were open when PiBar closed (SessionMeta.openTab, sessionTabs.ts)
+  restoreOpenTabs();
 }
 
 /** The quick bar cannot open if its shortcut is taken or the double tap lacks the macOS permission: say so */

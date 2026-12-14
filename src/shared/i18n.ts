@@ -1577,6 +1577,17 @@ const de = {
   "Keep yesterday's session": "Gestrige Session weiter nutzen",
   "New session from midnight on": "Ab Mitternacht neue Session",
   "Today's name: {name}": "Name für heute: {name}",
+  // toolbar journal button and temporary tab names (sessionTabs.ts, toolbarJournal.ts)
+  "Open today's session (journal)": "Heutige Session öffnen (Journal)",
+  "Rename tab": "Tab umbenennen",
+  "Not open – click to open": "Nicht geöffnet – Klick öffnet sie",
+  "Which project's day session?": "Welche Tages-Session?",
+  "This session lies in no project – the journal button needs one.":
+    "Diese Sitzung liegt in keinem Projekt – der Journal-Knopf braucht eines.",
+  "No project with day sessions – set one in the project dialog.":
+    "Kein Projekt mit Tages-Sessions – lege eines im Projekt-Dialog an.",
+  "The project has no folder. Set one in the project dialog.":
+    "Das Projekt hat keinen Ordner. Wähle einen im Projekt-Dialog.",
 } as const;
 
 export type Msg = keyof typeof de;
