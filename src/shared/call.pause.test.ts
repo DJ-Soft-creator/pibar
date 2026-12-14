@@ -2,9 +2,22 @@
 // with the stubbed environment of callEnv.ts. The pieces of a long recording and the 30-minute question are in
 // call.segments.test.ts, hanging up and the required cases in call.hangup.test.ts.
 import { describe, expect, it } from "vitest";
-import { FakeRecorder, holdToTalk, settle, speakInto, start, useCallEnv } from "./callEnv";
+import { FakeRecorder, holdToTalk, settle, speakInto, start, talk, useCallEnv } from "./callEnv";
 
 useCallEnv();
+
+describe("automatic listening", () => {
+  // the recorder already runs while listening (nothing said at the start is lost): speech must still start the
+  // recording phase, otherwise the end of what was said is never noticed and nothing is sent
+  it("sends what was said after the pause", async () => {
+    const env = await start({ cfg: { listen: "auto", silenceMs: 800 }, said: ["hallo"] });
+    await settle(100); // the first 500 ms measure the room
+    await talk(1500);
+    expect(env.ctrl.phase).toBe("recording");
+    await settle(300); // the pause ends what was said
+    expect(env.sent).toEqual(["hallo"]);
+  });
+});
 
 describe("pause and play (spec 2.4)", () => {
   it("pauses the listening and listens again on play", async () => {

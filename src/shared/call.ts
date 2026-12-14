@@ -278,7 +278,9 @@ export class CallController {
 
   /** Start recording: the phase becomes "recording" and the piece, its timers and the 30-minute clock start */
   private startRecording() {
-    if (this.phase === "ended" || this.paused || this.audio.recording) return;
+    if (this.phase === "ended" || this.paused || this.phase === "recording") return;
+    // automatic mode records already while listening (the start of what was said is kept): the piece goes on,
+    // only the phase changes – without it the end of what was said is never noticed
     this.phase = "recording";
     this.beginPiece();
     this.host.onChange();

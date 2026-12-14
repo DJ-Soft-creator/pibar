@@ -138,6 +138,11 @@
   }
 }
 
+/* display: flex of a row must not show it while it is hidden (the 30-minute question) */
+.call-bar [hidden] {
+  display: none !important;
+}
+
 /* diagnosis of the voice detection (tap the level meter) */
 .call-bar .cb-diag {
   flex-basis: 100%;
