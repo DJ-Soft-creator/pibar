@@ -8,7 +8,7 @@ import { CallBar } from "@shared/callBar";
 import { errMsg, toast } from "@shared/dom";
 import { t } from "@shared/i18n";
 import { sharedConfig } from "../sharedConfig";
-import { canSpeak, pauseSpeaking, resumeSpeaking, speakText, stopSpeaking } from "../voiceInput";
+import { canSpeak, pauseSpeaking, resumeSpeaking, speakText, stopSpeaking, unlockAudio } from "../voiceInput";
 
 export interface ChatCallHost {
   /** Send what was said like a typed message; false = not sent */
@@ -41,6 +41,8 @@ export class ChatCall {
   toggle() {
     if (this.ctrl) return this.end();
     if (!canSpeak()) toast(t("Reading aloud is not set up – answers are only shown."));
+    // in the tap of 📞: the answers are read later without a tap, iOS/Safari only allow that once a tap unlocked it
+    else unlockAudio();
     let bar: CallBar | null = null;
     const ctrl = new CallController(sharedConfig()?.voice?.call, {
       send: (text) => this.host.send(text),

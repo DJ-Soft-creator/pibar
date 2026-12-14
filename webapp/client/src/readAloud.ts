@@ -1,4 +1,4 @@
-// Reading an answer aloud in the webapp (spec 2.4, package P2): the API voice as an audio element or the system
+// Reading an answer aloud in the webapp (spec 2.4, package P2): the API voice through Web Audio or the system
 // voice, with ⏸ holding the reading where it is and ▶ going on there. It stands apart from voiceInput.ts (the
 // buttons of the chat input), which re-exports it – the pause rules are the same as in src/shared/voice.ts.
 import { api } from "@shared/api";
@@ -24,8 +24,9 @@ export function canSpeak(): boolean {
   return speakReady(sharedConfig()?.voice);
 }
 
-let audio: HTMLAudioElement | null = null;
-let audioUrl = "";
+/** Web Audio plays the API voice: a context resumed in a tap may play later without one (the answers of a call) */
+let ctx: AudioContext | null = null;
+let source: AudioBufferSourceNode | null = null;
 let speakId = 0;
 /** ⏸ holds the reading: a pause we asked for is not the end of the reading */
 const held = new PauseMark();
@@ -34,69 +35,86 @@ let spoken = { text: "", voice: "" };
 let spokenAt = 0;
 let utterance: SpeechSynthesisUtterance | null = null;
 let finishSpeak: (() => void) | null = null;
+let gestureWatch = false;
+
+function audioCtx(): AudioContext | null {
+  if (ctx && ctx.state !== "closed") return ctx;
+  const AC =
+    window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  ctx = AC ? new AC() : null;
+  return ctx;
+}
 
 /**
- * 0.1 s of silence: played inside the tap, so iOS lets the same element play the real audio later. 16-bit PCM at
- * 22.05 kHz with a complete header – the old file lacked the fmt size and Safari refused it ("The operation is not
- * supported").
+ * Unlock the API voice: call it inside a tap (🔊, 📞). iOS/Safari only let audio start from a user gesture – once the
+ * context ran, the answers of a call can be read without one. A silent buffer started here unlocks older iOS too.
  */
-const SILENCE = (() => {
-  const rate = 22050;
-  const n = (rate / 10) * 2; // samples × 2 bytes
-  const b = new Uint8Array(44 + n); // 16-bit silence is all zeros
-  const v = new DataView(b.buffer);
-  const str = (o: number, s: string) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
-  str(0, "RIFF");
-  v.setUint32(4, 36 + n, true);
-  str(8, "WAVEfmt ");
-  v.setUint32(16, 16, true); // size of the fmt chunk
-  v.setUint16(20, 1, true); // PCM
-  v.setUint16(22, 1, true); // mono
-  v.setUint32(24, rate, true);
-  v.setUint32(28, rate * 2, true); // bytes per second
-  v.setUint16(32, 2, true); // block align
-  v.setUint16(34, 16, true); // bits per sample
-  str(36, "data");
-  v.setUint32(40, n, true);
-  let bin = "";
-  for (let i = 0; i < b.length; i += 4096) bin += String.fromCharCode(...b.subarray(i, i + 4096));
-  return `data:audio/wav;base64,${btoa(bin)}`;
-})();
+export function unlockAudio() {
+  const c = audioCtx();
+  if (!c) return;
+  if (c.state !== "running" && !held.paused) void c.resume().catch(() => {});
+  try {
+    const s = c.createBufferSource();
+    s.buffer = c.createBuffer(1, 1, 22050);
+    s.connect(c.destination);
+    s.start(0);
+  } catch {
+    // no unlock possible: the reading tries anyway
+  }
+}
 
-function base64Blob(data: string, type: string): Blob {
+/** A context the browser still holds back starts at the next tap or key on the page */
+function resumeOnGesture() {
+  if (gestureWatch || typeof document === "undefined") return;
+  gestureWatch = true;
+  const go = () => {
+    if (held.paused) return; // ⏸ holds it on purpose
+    for (const ev of ["pointerdown", "touchend", "keydown"]) document.removeEventListener(ev, go, true);
+    gestureWatch = false;
+    void ctx?.resume().catch(() => {});
+  };
+  for (const ev of ["pointerdown", "touchend", "keydown"]) document.addEventListener(ev, go, true);
+}
+
+function base64Bytes(data: string): ArrayBuffer {
   const bin = atob(data);
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return new Blob([bytes], { type });
+  return bytes.buffer;
+}
+
+/** decodeAudioData in its callback form (older Safari returns no promise and may reject with null) */
+function decode(c: AudioContext, data: ArrayBuffer): Promise<AudioBuffer> {
+  return new Promise((resolve, reject) => {
+    const p = c.decodeAudioData(data, resolve, (e) => reject(e ?? new Error("decode")));
+    void p?.catch(() => {}); // the callback reports it
+  });
 }
 
 export function isSpeaking(): boolean {
-  return !!audio || (typeof speechSynthesis !== "undefined" && speechSynthesis.speaking);
+  return !!source || (typeof speechSynthesis !== "undefined" && speechSynthesis.speaking);
 }
 
 /** True while the reading is held by ⏸ */
 export function isSpeechPaused(): boolean {
-  if (audio) return audio.paused;
+  if (source) return held.paused;
   return typeof speechSynthesis !== "undefined" && speechSynthesis.paused;
 }
 
-/** ⏸: the reading holds where it is – the audio element or speechSynthesis */
+/** ⏸: the reading holds where it is – the API voice or speechSynthesis */
 export function pauseSpeaking() {
   if (!isSpeaking()) return;
   held.pause();
-  // only the voice that reads is paused: the system voice and the audio element are not both running
-  if (audio) audio.pause();
+  // only the voice that reads is paused: the system voice and the API voice are not both running
+  if (source) void ctx?.suspend().catch(() => {});
   else if (typeof speechSynthesis !== "undefined") speechSynthesis.pause();
 }
 
 /** ▶: the reading goes on where it held. WebKit often ignores resume(), so the sentence is read again */
 export function resumeSpeaking() {
   held.resume();
-  if (audio) {
-    void audio.play().catch((e: unknown) => {
-      stopSpeaking();
-      toast(`${t("Read aloud")}: ${errMsg(e)}`, "err");
-    });
+  if (source) {
+    void ctx?.resume().catch(() => resumeOnGesture());
     return;
   }
   if (typeof speechSynthesis === "undefined") return;
@@ -111,23 +129,28 @@ export function resumeSpeaking() {
 
 export function stopSpeaking() {
   speakId++;
+  const wasHeld = held.paused;
   held.onEnd();
   const done = finishSpeak;
   finishSpeak = null;
   utterance = null;
-  if (audio) {
-    audio.onended = audio.onerror = audio.onpause = null;
-    audio.pause();
+  if (source) {
+    source.onended = null;
+    try {
+      source.stop();
+    } catch {
+      // not started yet
+    }
   }
-  audio = null;
-  if (audioUrl) URL.revokeObjectURL(audioUrl);
-  audioUrl = "";
+  source = null;
+  // a context ⏸ suspended runs again for the next reading
+  if (wasHeld && ctx?.state === "suspended") void ctx.resume().catch(() => {});
   if (typeof speechSynthesis !== "undefined") speechSynthesis.cancel();
   done?.();
 }
 
 /**
- * Read a text aloud (Markdown and code left out); resolves when it has finished, was stopped, or is held by ⏸.
+ * Read a text aloud (Markdown and code left out); resolves when it has finished or was stopped (⏸ holds it).
  * Calling it while something is read stops that first. Errors are shown as a toast.
  */
 export async function speakText(text: string): Promise<void> {
@@ -138,27 +161,31 @@ export async function speakText(text: string): Promise<void> {
   if (!say || !speakReady(v)) return;
   try {
     if (v?.tts?.provider === "api") {
-      // created and started synchronously in the tap: iOS only allows playback that a user gesture began
-      const el = new Audio(SILENCE);
-      audio = el;
-      // only an attempt to unlock the element: outside a tap (an answer in a call) the browser refuses it, and the new
-      // source below aborts it – the real play() decides and reports its own error
-      el.play().catch(() => {});
+      unlockAudio(); // synchronously: inside the tap of 🔊 this unlocks the voice
       const a = await api.speakText(say);
       if (id !== speakId) return;
-      audioUrl = URL.createObjectURL(base64Blob(a.data, a.mimeType));
-      el.src = audioUrl;
-      if (held.paused) el.pause(); // ⏸ came while the voice was asked for
+      const c = audioCtx();
+      if (!c) throw new Error("Web Audio");
+      const buf = await decode(c, base64Bytes(a.data));
+      if (id !== speakId) return;
+      const src = c.createBufferSource();
+      src.buffer = buf;
+      src.connect(c.destination);
+      source = src;
       await new Promise<void>((resolve) => {
-        el.onended = el.onerror = () => resolve();
-        // a pause we asked for (⏸) is not the end of the reading
-        el.onpause = () => {
-          if (!held.onPause()) resolve();
-        };
-        void el.play().catch((e: unknown) => {
-          toast(`${t("Read aloud")}: ${errMsg(e)}`, "err");
+        finishSpeak = resolve;
+        src.onended = () => {
+          if (source !== src) return;
+          finishSpeak = null;
           resolve();
-        });
+        };
+        src.start();
+        if (held.paused) {
+          void c.suspend().catch(() => {}); // ⏸ came while the voice was asked for
+        } else if (c.state !== "running") {
+          void c.resume().catch(() => {});
+          resumeOnGesture();
+        }
       });
       if (id === speakId) stopSpeaking();
       return;

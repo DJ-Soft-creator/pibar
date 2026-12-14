@@ -74,4 +74,31 @@ describe("Vad", () => {
     // quiet while nobody speaks: long enough to cut a segment there (SEGMENT_QUIET_MS)
     expect(v.quietMs).toBeGreaterThanOrEqual(300);
   });
+
+  // Safari: the microphone starts with digital silence and its gain control lifts the room afterwards
+  it("does not measure the digital silence of a starting microphone", () => {
+    const v = new Vad(1200);
+    expect(run(v, -100, 600)).toEqual([]);
+    expect(run(v, -44, 2000)).toEqual([]); // the room, not speech
+    expect(run(v, -22, 2000)).toEqual(["start"]);
+    expect(run(v, -44, 2000)).toEqual(["end"]);
+  });
+
+  it("hears the end of what was said when the room got louder after measuring it", () => {
+    const v = new Vad(1200);
+    run(v, -60, 600);
+    run(v, -25, 1000); // speech
+    // the room is now above the old threshold, but far below what was said
+    expect(run(v, -46, 2000)).toEqual(["end"]);
+    expect(run(v, -46, 3000)).toEqual([]); // the floor rose to the room: no new "speech"
+  });
+
+  it("throws a steady noise away and takes it as the floor", () => {
+    const v = new Vad(1200);
+    run(v, -60, 600);
+    expect(run(v, -44, 3000)).toEqual(["start", "discard"]);
+    expect(run(v, -44, 3000)).toEqual([]);
+    expect(run(v, -22, 1000)).toEqual(["start"]);
+    expect(run(v, -44, 1500)).toEqual(["end"]);
+  });
 });

@@ -236,4 +236,5 @@ export {
   speakReady,
   speakText,
   stopSpeaking,
+  unlockAudio,
 } from "./readAloud";
