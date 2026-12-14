@@ -1002,6 +1002,8 @@ function sessionItem(row: ListRow, ts: string, versions?: VersionNode) {
   const isKid = !!(row.parentKey ?? m.parentKey);
   const idShort = isKid ? [row.agent, row.id?.slice(0, 8)].filter(Boolean).join(" · ") : "";
   const titleEl = h("span", { class: "sess-title" }, cleanTitle(title) || t("New session"));
+  // pinned as a tab in the tab bar (sessionTabs.ts): a small tack in the title, the button below toggles it
+  if (m.tabPin) titleEl.prepend(icon("tack", 11, "ic tabpin"));
   if (m.pinned) {
     const pin = h("span", { class: "pin" });
     pin.innerHTML = ICON_PIN;
@@ -1070,6 +1072,12 @@ function sessionItem(row: ListRow, ts: string, versions?: VersionNode) {
             reminder ? "on" : "",
           )
         : null,
+      action(
+        m.tabPin ? t("Unpin tab") : t("Pin as tab"),
+        "tack",
+        () => setMeta(key, m.tabPin ? { tabPin: false, tabPos: 0 } : { tabPin: true }),
+        m.tabPin ? "on" : "",
+      ),
       action(t("More …"), "more", (e) => sessionMenu(e.currentTarget as HTMLElement, menuRef)),
       tab?.alive ? action(t("Close session (⌘W)"), "close", () => closeSession(tab)) : null,
     ),
@@ -1401,8 +1409,6 @@ export async function openSession(
     setMeta(tab.key, { cwd, createdAt: metaOf(tab.key).createdAt ?? Date.now() });
     if (subproject) setMeta(tab.key, { subproject });
   }
-  // the tab bar brings the session back after a restart (SessionMeta.openTab, restoreOpenTabs in sessionTabs.ts)
-  setMeta(tab.key, { openTab: true });
   const meta = state.config.sessionMeta?.[tab.key];
   tab.toolset = meta?.tools ?? null;
   // a subagent session keeps its agent prompt when it is opened again (src/main/subagents.ts)
@@ -1481,8 +1487,6 @@ export function closeSession(tab: SessionTab) {
   sendQueueSettled(tab);
   state.tabs.delete(key);
   state.tabsByHandle.delete(tab.handle);
-  // closed on purpose: the tab bar does not bring this tab back after a restart (restoreOpenTabs)
-  setMeta(key, { openTab: false });
   // a session without a file keeps its meta: its placeholder row stays in the list (only "Delete …" removes it)
   tab.el.remove();
   if (state.active === tab) {

@@ -1,6 +1,8 @@
-// The session tabs above the chat panel: browser-like tabs for the open sessions (state.tabs, a map over all hosts
-// keyed "hostId|path"). A click activates the session (activate in sessions.ts), the "×" closes it (closeSession);
-// "close all" walks a copy of the map. The bar hides itself while no session is open.
+// The session tabs above the chat panel: only the sessions pinned as a tab (SessionMeta.tabPin – the tack in the
+// session list or "Pin as tab" in the session menu, sessions.ts / sessionGroups.ts) are in the bar, across hosts.
+// Opening a session does NOT add a tab. A click activates the session (activate in sessions.ts) or opens it when it
+// is not open; the "×" (or a middle click) unpins the tab – the session itself stays open. "××" unpins all. The bar
+// hides itself while nothing is pinned.
 //
 // The temporary tab name (double-click a tab, SessionMeta.tabName) renames the tab in this bar only – never the
 // session itself (no set_session_name, no SessionMeta.name); an empty name removes it again. The name priority here
@@ -15,11 +17,9 @@
 // what changed is touched (renderToolbar runs on every state change of a session). A rebuilt bar would swallow
 // clicks on the "×" and make the window sluggish. The events are delegated to the bar and wired once.
 //
-// Persistence (restoreOpenTabs): openSession marks the tab with SessionMeta.openTab, closeSession clears it. After
-// a restart the marked sessions come back as "frozen" entries of the bar: they are NOT put into state.tabs (a tab
-// without a live Pi would break the quick bar's "reuse the open tab" path, quickBridge.ts), only shown here. A
-// click on such an entry opens the session normally via openSession. So after a restart the bar shows the tabs that
-// were open, and one click brings each back to life.
+// Persistence: the pin lives in the session meta, so the bar survives a restart. A pinned session that is not open
+// is a "frozen" entry (dimmed): it is NOT put into state.tabs (a tab without a live Pi would break the quick bar's
+// "reuse the open tab" path, quickBridge.ts), only shown here; a click opens it normally via openSession.
 //
 // The module stays importable without a DOM (sessionTabs.test.ts): the session actions (activate, closeSession in
 // sessions.ts) are loaded on demand, and the colour comes straight from the config instead of sessionGroups.ts,
@@ -136,9 +136,9 @@ export function moveKey(keys: string[], key: string, to: number): string[] {
   return out;
 }
 
-// ---------- Restored tabs (survive a restart of PiBar through SessionMeta.openTab) ----------
+// ---------- Frozen tabs (pinned through SessionMeta.tabPin, but not open) ----------
 
-/** A tab of the last run that is not open here anymore: shown in the bar, a click opens the session normally */
+/** A pinned session that is not open: shown in the bar, a click opens the session normally */
 export interface RestoredTab {
   key: string;
   hostId: string;
@@ -151,23 +151,23 @@ export interface RestoredTab {
   pending: boolean;
 }
 
-/** The restored tabs of the last run (see restoreOpenTabs); keys currently open are never in here */
+/** The frozen tabs of the last render (pinned, not open); keys currently open are never in here */
 let restoredTabs = new Map<string, RestoredTab>();
 
 /**
- * What the bar shows after a restart: for every session whose meta still carries `openTab`, a frozen entry with
+ * The frozen entries of the bar: for every pinned session (`tabPin`) that is not open, an entry with
  * the host, folder and name from the settings and the loaded session lists. Pure – `findCwd` looks the folder of a
  * session file up (the session lists, then the host's default folder). Tested in sessionTabs.test.ts.
  */
 export function restorableTabs(
-  metas: Record<string, { openTab?: boolean; cwd?: string; name?: string; tabName?: string }>,
+  metas: Record<string, { tabPin?: boolean; cwd?: string; name?: string; tabName?: string }>,
   openKeys: Iterable<string>,
   findCwd: (hostId: string, path: string) => string,
 ): RestoredTab[] {
   const open = new Set(openKeys);
   const out: RestoredTab[] = [];
   for (const [key, meta] of Object.entries(metas ?? {})) {
-    if (!meta?.openTab || open.has(key)) continue;
+    if (!meta?.tabPin || open.has(key)) continue;
     const i = key.indexOf("|");
     if (i < 0) continue;
     const hostId = key.slice(0, i);
@@ -188,11 +188,8 @@ export function restorableTabs(
   return out;
 }
 
-/**
- * After PiBar started (index.ts, next to restoreLastSession): remember which tabs were open when it closed. They
- * stay frozen (not in state.tabs – see the module head) until a click opens them; redraws the bar.
- */
-export function restoreOpenTabs(): void {
+/** Work out the frozen tabs (pinned, not open) from the settings and the loaded session lists */
+function refreshFrozen(): void {
   restoredTabs = new Map(
     restorableTabs(
       state.config.sessionMeta ?? {},
@@ -203,12 +200,20 @@ export function restoreOpenTabs(): void {
         "",
     ).map((r) => [r.key, r]),
   );
+}
+
+/** After PiBar started (index.ts, next to restoreLastSession): the pinned tabs show up (frozen until clicked) */
+export function restoreOpenTabs(): void {
   renderSessionTabs();
+}
+
+/** Whether a session is pinned as a tab (SessionMeta.tabPin) */
+export function isTabPinned(key: string): boolean {
+  return !!meta(key).tabPin;
 }
 
 /** Click a frozen tab: open its session normally (openSession), then it is a real tab like any other */
 function openRestoredTab(r: RestoredTab): void {
-  restoredTabs.delete(r.key);
   void import("./sessions").then(async (m) => {
     try {
       await m.openSession(
@@ -260,7 +265,7 @@ function createNodes(key: string): TabNodes {
   const mark = h("span", { class: "sess-state", hidden: true });
   const close = h(
     "button",
-    { class: "icon-btn session-tab-close", title: t("Close session"), "aria-label": t("Close session") },
+    { class: "icon-btn session-tab-close", title: t("Unpin tab"), "aria-label": t("Unpin tab") },
     "×",
   );
   const root = h(
@@ -307,10 +312,10 @@ function updateNodes(n: TabNodes, desc: TabDescription, color: string, restored:
 export function renderSessionTabs(): void {
   const el = $("session-tabs");
   if (!wired) wireBar(el);
-  // frozen entries of the last run that are not open here anymore (a session opened in the meantime drops out)
-  for (const key of [...restoredTabs.keys()]) if (state.tabs.has(key)) restoredTabs.delete(key);
+  // only pinned sessions: the open ones live, the others frozen
+  refreshFrozen();
   const all = orderTabKeys(
-    [...state.tabs.keys(), ...restoredTabs.keys()],
+    [...[...state.tabs.keys()].filter(isTabPinned), ...restoredTabs.keys()],
     Object.keys(state.config.sessionMeta ?? {}),
     (key) => meta(key).tabPos as number | undefined,
   );
@@ -367,8 +372,8 @@ export function renderSessionTabs(): void {
     "button",
     {
       class: "icon-btn session-tabs-close-all",
-      title: t("Close all session tabs"),
-      "aria-label": t("Close all session tabs"),
+      title: t("Unpin all tabs"),
+      "aria-label": t("Unpin all tabs"),
     },
     "××",
   );
@@ -382,17 +387,12 @@ export function renderSessionTabs(): void {
   shownKeys = all;
 }
 
-/** Close one tab: a live one through closeSession, a frozen one just leaves the bar (and is not restored again) */
+/** Unpin one tab: it leaves the bar, an open session stays open */
 function closeKey(key: string): void {
-  const tab = state.tabs.get(key);
-  if (tab) {
-    void import("./sessions").then((m) => m.closeSession(tab));
-    return;
-  }
-  if (restoredTabs.delete(key)) {
-    void import("./sessionGroups").then((m) => m.setMeta(key, { openTab: false }));
+  void import("./sessionGroups").then((m) => {
+    m.setMeta(key, { tabPin: false, tabPos: 0 });
     renderSessionTabs();
-  }
+  });
 }
 
 /** Click a tab: activate the live session, or open the frozen one */
@@ -550,18 +550,11 @@ function startRenaming(key: string): void {
   input.addEventListener("blur", () => finish(true));
 }
 
-/**
- * "Close all session tabs": closeSession for every open session, and the frozen tabs of the last run leave the bar.
- * The map is copied first – closeSession removes its tab from state.tabs while the loop runs.
- */
+/** "Unpin all tabs": every tab leaves the bar, the sessions stay open */
 export async function closeAllSessionTabs(): Promise<void> {
-  const frozen = [...restoredTabs.keys()];
-  restoredTabs.clear();
-  if (frozen.length) {
-    const { setMetaMany } = await import("./sessionGroups");
-    setMetaMany(frozen, { openTab: false });
-  }
-  const { closeSession } = await import("./sessions");
-  for (const tab of [...state.tabs.values()]) closeSession(tab);
+  const keys = Object.keys(state.config.sessionMeta ?? {}).filter(isTabPinned);
+  if (!keys.length) return;
+  const { setMetaMany } = await import("./sessionGroups");
+  setMetaMany(keys, { tabPin: false, tabPos: 0 });
   renderSessionTabs();
 }

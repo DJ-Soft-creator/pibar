@@ -25,6 +25,8 @@ const PATHS = {
   home: '<path d="M2.5 7.5 8 2.5l5.5 5"/><path d="M4 6.5v7h8v-7"/>',
   plus: '<path d="M8 3.5v9M3.5 8h9"/>',
   star: '<path d="M8 2l1.8 3.8 4.2.5-3.1 2.9.8 4.1L8 11.3l-3.7 2 .8-4.1L2 6.3l4.2-.5z"/>',
+  /** tack: pin a session as a tab in the tab bar */
+  tack: '<path d="M6 2.5h4M6.8 2.5v4L4.5 9h7L9.2 6.5v-4M8 9v4.5"/>',
   /** filter (funnel) */
   filter: '<path d="M2.5 3h11l-4.2 5.1v4.6l-2.6 1.3V8.1z"/>',
   branch:

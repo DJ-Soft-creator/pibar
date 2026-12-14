@@ -17,6 +17,7 @@ import { MAX_PARALLEL, SUBAGENT_LIMITS } from "../shared/llmLimits";
 import { installSubsession, subagentDialog } from "./subagents";
 import { notifyFor } from "../shared/barTarget";
 import { colorLabelsFor, colorLabelsForKeys, projectForSession, subprojectEntries } from "./subprojects";
+import { renderSessionTabs } from "./sessionTabs";
 import { saveConfig, state } from "./state";
 import { refreshTermTabs } from "./terminal";
 import { isPendingKey } from "../shared/pendingSessions";
@@ -53,6 +54,12 @@ export function setMeta(key: string, patch: SessionMeta) {
   saveConfig();
   refreshTermTabs();
   renderHosts();
+  if (touchesTabBar(patch)) renderSessionTabs();
+}
+
+/** A change the session tab bar shows (pin, place, temporary name) */
+function touchesTabBar(patch: SessionMeta): boolean {
+  return "tabPin" in patch || "tabPos" in patch || "tabName" in patch;
 }
 
 /** Same change for several sessions, saved and rendered once */
@@ -67,6 +74,7 @@ export function setMetaMany(keys: string[], patch: SessionMeta) {
   saveConfig();
   refreshTermTabs();
   renderHosts();
+  if (touchesTabBar(patch)) renderSessionTabs();
 }
 
 /**
@@ -439,6 +447,11 @@ export function sessionMenu(anchor: HTMLElement, s: SessionRef, at?: { x: number
   const entries: MenuEntry[] = [
     { label: t("Rename …"), onSelect: () => renameDialog(s) },
     { label: m.pinned ? t("Unpin") : t("Pin to top"), onSelect: () => setMeta(key, { pinned: !m.pinned }) },
+    // the tab bar above the chat shows only the sessions pinned as a tab (sessionTabs.ts)
+    {
+      label: m.tabPin ? t("Unpin tab") : t("Pin as tab"),
+      onSelect: () => setMeta(key, m.tabPin ? { tabPin: false, tabPos: 0 } : { tabPin: true }),
+    },
     // marks the row until the session is opened (opening it clears the mark again); "read" also drops the
     // transient mark of a run that finished while you looked elsewhere
     m.unread || state.tabs.get(key)?.unseen

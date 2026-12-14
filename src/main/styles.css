@@ -994,7 +994,14 @@ button.ghost:hover {
 .session-tab-close {
   flex: none;
 }
-/* frozen tab of the last run (SessionMeta.openTab): dimmed until a click opens the session */
+/* the tack in a session row: pinned as a tab (SessionMeta.tabPin, sessionTabs.ts) */
+.sess-title .tabpin {
+  flex: none;
+  margin-right: 3px;
+  color: var(--accent);
+  vertical-align: -1px;
+}
+/* pinned tab whose session is not open (SessionMeta.tabPin): dimmed until a click opens the session */
 .session-tab.restored {
   opacity: 0.6;
   font-style: italic;

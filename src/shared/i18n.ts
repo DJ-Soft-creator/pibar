@@ -1585,6 +1585,9 @@ const de = {
   "Open today's session (journal)": "Heutige Session öffnen (Journal)",
   "Rename tab": "Tab umbenennen",
   "Not open – click to open": "Nicht geöffnet – Klick öffnet sie",
+  "Pin as tab": "Als Tab anheften",
+  "Unpin tab": "Tab lösen",
+  "Unpin all tabs": "Alle Tabs lösen",
   "Which project's day session?": "Welche Tages-Session?",
   "This session lies in no project – the journal button needs one.":
     "Diese Sitzung liegt in keinem Projekt – der Journal-Knopf braucht eines.",

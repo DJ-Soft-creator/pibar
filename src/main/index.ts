@@ -122,7 +122,7 @@ async function init() {
   updateBadge();
   // the session that was open when PiBar was closed comes back with its model and context mode (session meta)
   await restoreLastSession();
-  // the tab bar shows the tabs that were open when PiBar closed (SessionMeta.openTab, sessionTabs.ts)
+  // the tab bar shows the sessions pinned as a tab (SessionMeta.tabPin, sessionTabs.ts)
   restoreOpenTabs();
 }
 

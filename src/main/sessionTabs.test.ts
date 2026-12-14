@@ -1,6 +1,6 @@
 // The rule behind the session tab bar (src/main/sessionTabs.ts): which tab is active, which marks it carries,
 // what its tooltip says, the name priority (temporary tab name first), the bar order and the tabs restored from
-// SessionMeta.openTab after a restart – computed from plain fields, without DOM or state.
+// SessionMeta.tabPin after a restart – computed from plain fields, without DOM or state.
 import { describe, expect, it } from "vitest";
 import { moveKey, orderTabKeys, restorableTabs, tabDescriptions, type TabLike } from "./sessionTabs";
 
@@ -118,13 +118,13 @@ describe("orderTabKeys (the bar order follows the sessionMeta entries)", () => {
   });
 });
 
-describe("restorableTabs (the tabs that survive a restart through SessionMeta.openTab)", () => {
+describe("restorableTabs (the pinned tabs that are not open, SessionMeta.tabPin)", () => {
   const metas = {
-    "local|/s/a.json": { openTab: true, name: "Alpha" },
-    "local|/s/b.json": { openTab: true, tabName: "Kurz" },
+    "local|/s/a.json": { tabPin: true, name: "Alpha" },
+    "local|/s/b.json": { tabPin: true, tabName: "Kurz" },
     "local|/s/c.json": {}, // closed before the restart
-    "local|new-xyz": { openTab: true, cwd: "/work/new", name: "Neu" },
-    "mx|/s/gone.json": { openTab: true }, // no folder found anywhere
+    "local|new-xyz": { tabPin: true, cwd: "/work/new", name: "Neu" },
+    "mx|/s/gone.json": { tabPin: true }, // no folder found anywhere
   };
   // the real findCwd falls back to the host's default folder; here only the unknown host "mx" finds nothing
   const findCwd = (hostId: string, path: string) => (hostId === "mx" ? "" : `/work${path}`);
@@ -169,7 +169,7 @@ describe("restorableTabs (the tabs that survive a restart through SessionMeta.op
 
   it("follows the order of the meta entries", () => {
     const out = restorableTabs(
-      { "x|1": { openTab: true, cwd: "/w" }, "x|2": { openTab: true, cwd: "/w" } },
+      { "x|1": { tabPin: true, cwd: "/w" }, "x|2": { tabPin: true, cwd: "/w" } },
       [],
       () => "/w",
     );

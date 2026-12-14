@@ -245,10 +245,10 @@ export interface SessionMeta {
    */
   tabName?: string;
   /**
-   * The session was open in a tab when PiBar closed: openSession sets it, closeSession clears it, and the tab bar
-   * brings the tab back after a restart (a frozen entry – clicking it opens the session normally).
+   * Pinned as a tab in the session tab bar (the tack in the session list or the session menu, sessionTabs.ts); only
+   * pinned sessions are in the bar, opening a session adds none. Survives a restart (a frozen tab until clicked).
    */
-  openTab?: boolean;
+  tabPin?: boolean;
   /** Place of the tab in the session tab bar after a drag & drop (1 = first, sessionTabs.ts); unset = meta order */
   tabPos?: number;
   /** Context mode chosen for this session (see shared/contextMode.ts): "private", "public" or empty = Pi's default */
