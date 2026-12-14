@@ -934,7 +934,7 @@ code {
 }
 
 /* Narrow viewports (phones): the textarea takes the full width of its row and the action buttons
-   (improve, mic, call, send/stop) move to a second row under it, right-aligned with the send
+   (plus, improve, mic, call, send/stop) move to a second row under it, right-aligned with the send
    button last (chatComposer.ts). Wide screens keep the single-row layout. CSS only, so the
    composer logic (dictation, call, queue, slash and attach menus) stays untouched. */
 @media (max-width: 699px) {
@@ -943,10 +943,11 @@ code {
     justify-content: flex-end;
   }
 
-  /* plus button (44 px) + gap (8 px) stay beside the textarea; the rest wraps to the next row */
+  /* the textarea fills the first row alone; the "+" button (first in the DOM) wraps to the button
+     row, where flex-end keeps it grouped with improve/mic/call/send instead of floating alone */
   .composer textarea {
     flex: none;
-    width: calc(100% - 52px);
+    width: 100%;
   }
 
   /* the background chip joins the button row instead of floating over the now full-width textarea */

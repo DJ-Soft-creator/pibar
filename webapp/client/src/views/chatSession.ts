@@ -237,6 +237,9 @@ export class ChatSession {
   async ready(joined: boolean) {
     if (this.detached) return;
     await this.refreshState().catch(() => {});
+    // the name of a new session belongs to it from the start (like nameNewSession on the desktop): tell Pi now, so
+    // the session file carries the name (e.g. the date name of a day session) as soon as it is saved
+    await this.applyStartName();
     await this.refreshModels();
     void this.refreshStats();
     void api
@@ -370,6 +373,17 @@ export class ChatSession {
       this.meta = await patchSessionMeta(key, patch);
     } catch (e) {
       toast(errMsg(e), "err");
+    }
+  }
+
+  /** Hand the start name of a session without a file to Pi (like nameNewSession on the desktop); the own name in the metadata still applies if Pi cannot take it yet */
+  private async applyStartName() {
+    const name = (this.start.meta?.name ?? "").trim();
+    if (this.key || !name || this.detached || !this.handle) return;
+    try {
+      await this.pi({ type: "set_session_name", name });
+    } catch {
+      /* flushPendingMeta writes the name once the session has a file */
     }
   }
 
