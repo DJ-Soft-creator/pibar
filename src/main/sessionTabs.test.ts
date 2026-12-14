@@ -65,6 +65,18 @@ describe("tabDescriptions", () => {
     expect(blank.title).toBe("New session");
   });
 
+  it("shows the saved name of the session before its title, like the list does", () => {
+    const [saved, blankName] = tabDescriptions(
+      [tab({ name: "  Alpha " }), tab({ name: "", title: "Beta" })],
+      null,
+      hostName,
+      "New session",
+    );
+    expect(saved.title).toBe("Alpha");
+    // an empty name falls back to the title, so tab and list row stay the same
+    expect(blankName.title).toBe("Beta");
+  });
+
   it("describes the tabs in the order they were given", () => {
     const tabs = [
       tab({ key: "x|1", title: "One" }),

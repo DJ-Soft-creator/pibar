@@ -8,6 +8,7 @@
 import { $, h } from "../shared/dom";
 import { cleanTitle } from "../shared/format";
 import { t } from "../shared/i18n";
+import { sessionProject } from "../shared/subprojects";
 import { isWorking } from "./activity";
 import type { SessionTab } from "./sessionTab";
 import { state } from "./state";
@@ -18,6 +19,8 @@ import { state } from "./state";
  */
 export interface TabLike {
   key: string;
+  /** the name PiBar saved for the session (sessionMeta.name); wins over the title, like the list (displayTitle) */
+  name?: string;
   title: string;
   cwd: string;
   hostId: string;
@@ -54,7 +57,9 @@ export function tabDescriptions(
 ): TabDescription[] {
   return tabs.map((tab) => ({
     key: tab.key,
-    title: cleanTitle(tab.title) || fallbackTitle,
+    // the saved name of the session wins over its title, exactly like the rows in the session list
+    // (displayTitle in sessionGroups.ts): one tab and its list row always show the same name
+    title: (tab.name ?? "").trim() || cleanTitle(tab.title) || fallbackTitle,
     active: activeKey !== null && tab.key === activeKey,
     busy: !!tab.busy,
     unseen: !!tab.unseen,
@@ -81,6 +86,7 @@ export function renderSessionTabs(): void {
   const descs = tabDescriptions(
     tabs.map((tab) => ({
       key: tab.key,
+      name: state.config.sessionMeta?.[tab.key]?.name,
       title: tab.title,
       cwd: tab.cwd,
       hostId: tab.hostId,
@@ -93,8 +99,12 @@ export function renderSessionTabs(): void {
     t("New session"),
   );
   const tabEl = (tab: SessionTab, d: TabDescription): HTMLElement => {
-    // the session's colour, like the rows in the list: the meta of the session key (metaOf in sessionGroups.ts)
-    const color = state.config.sessionMeta?.[tab.key]?.color ?? "";
+    // the colour of the (sub)project the session lies in, so tabs of one project share their colour like the
+    // project headings in the list; a session with its own colour (session menu) keeps it
+    const proj = sessionProject(state.config.projects ?? [], tab.hostId, tab.cwd, {
+      subproject: state.config.sessionMeta?.[tab.key]?.subproject,
+    });
+    const color = proj?.color || state.config.sessionMeta?.[tab.key]?.color || "";
     return h(
       "div",
       {

@@ -1458,6 +1458,8 @@ export function activate(tab: SessionTab) {
   renderToolbar();
   renderHosts();
   renderFiles();
+  // the session list (left) scrolls to the row of the now active session, so a tab switch also shows where it lies
+  document.querySelector("#host-list .sess.active")?.scrollIntoView({ block: "nearest" });
 }
 
 /** Stop the session's Pi process and remove it from the open sessions. The session file stays. */
