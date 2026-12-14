@@ -934,25 +934,51 @@ code {
 }
 
 /* Narrow viewports (phones): the textarea takes the full width of its row and the action buttons
-   (plus, improve, mic, call, send/stop) move to a second row under it, right-aligned with the send
-   button last (chatComposer.ts). Wide screens keep the single-row layout. CSS only, so the
-   composer logic (dictation, call, queue, slash and attach menus) stays untouched. */
+   move to a second row under it – the "+" button at its far left (margin-right: auto), the rest
+   right-aligned with the send button last (chatComposer.ts). Wide screens keep the single-row
+   layout. CSS only, so the composer logic (dictation, call, queue, slash and attach menus) stays
+   untouched. */
 @media (max-width: 699px) {
   .composer {
     flex-wrap: wrap;
     justify-content: flex-end;
   }
 
-  /* the textarea fills the first row alone; the "+" button (first in the DOM) wraps to the button
-     row, where flex-end keeps it grouped with improve/mic/call/send instead of floating alone */
+  /* row order: the textarea (order 1) fills the first row alone; the button row below holds
+     "+" (order 2, pushed left), then improve, mic, call, the background chip and send.
+     Explicit orders beat the DOM order, where "+" stands before the textarea and would
+     otherwise wrap above it instead of below. */
   .composer textarea {
     flex: none;
+    order: 1;
     width: 100%;
+  }
+
+  .composer .plus-btn {
+    order: 2;
+    margin-right: auto;
+  }
+
+  .composer .vi-improve {
+    order: 3;
+  }
+
+  .composer .vi-mic {
+    order: 4;
+  }
+
+  .composer .vi-call {
+    order: 5;
+  }
+
+  .composer .send-col {
+    order: 7;
   }
 
   /* the background chip joins the button row instead of floating over the now full-width textarea */
   .composer .bg-chip {
     position: static;
+    order: 6;
     flex: none;
     align-self: center;
     margin-right: 4px;
