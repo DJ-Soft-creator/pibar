@@ -53,6 +53,25 @@ function editable(el: EventTarget | null): boolean {
   return !!e && (e.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName));
 }
 
+const DIAG_KEY = "pibar.callDiag";
+
+function diagOn(): boolean {
+  try {
+    return localStorage.getItem(DIAG_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function setDiag(on: boolean) {
+  try {
+    if (on) localStorage.setItem(DIAG_KEY, "1");
+    else localStorage.removeItem(DIAG_KEY);
+  } catch {
+    // no storage: the line shows until the bar closes
+  }
+}
+
 export class CallBar {
   readonly el: HTMLElement;
   private status = h("span", { class: "cb-status" });
@@ -60,6 +79,8 @@ export class CallBar {
   private meter = h("span", { class: "cb-meter" }, h("i"));
   private heard = h("span", { class: "cb-heard" });
   private hint = h("span", { class: "cb-hint", hidden: true });
+  /** Tapping the level meter shows the diagnosis of the voice detection (kept per device) */
+  private diag = h("span", { class: "cb-diag", hidden: true });
   private modeBtn = h("button", { type: "button", class: "cb-btn cb-mode" });
   private talkBtn = h("button", { type: "button", class: "cb-btn cb-talk" }, t("Talk"));
   private latchBtn = h("button", { type: "button", class: "cb-btn cb-latch", "aria-pressed": "false" }, "🔒");
@@ -95,8 +116,15 @@ export class CallBar {
       this.ready,
       h("span", { class: "cb-acts" }, this.modeBtn, this.talkBtn, this.latchBtn, this.pauseBtn, this.hangBtn),
       this.hint,
+      this.diag,
       this.askRow,
     );
+    this.diag.hidden = !diagOn();
+    this.meter.addEventListener("click", () => {
+      this.diag.hidden = !this.diag.hidden;
+      setDiag(!this.diag.hidden);
+      this.update();
+    });
     this.askRow.append(this.askText, this.askGo, this.askEnd);
     this.modeBtn.addEventListener("click", () => ctrl.setMode(ctrl.mode === "auto" ? "ptt" : "auto"));
     this.pauseBtn.addEventListener("click", () => (ctrl.paused ? ctrl.resume() : ctrl.pause()));
@@ -184,6 +212,7 @@ export class CallBar {
     this.ready.hidden = !c.ready;
     this.hint.hidden = c.hint === "";
     if (c.hint === "drafted") this.hint.textContent = t("Recording ended – the text is in the input field");
+    if (!this.diag.hidden) this.diag.textContent = c.diag();
   }
 
   dispose() {

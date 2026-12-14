@@ -63,6 +63,8 @@ export class CallController {
   level = 0;
   /** What was heard last (shown in the bar) */
   heard = "";
+  /** The last level in dBFS (diagnosis line of the bar) */
+  db = -100;
 
   private cfg: CallCfg;
   private vad: Vad;
@@ -125,6 +127,17 @@ export class CallController {
   /** When the running recording started (0 = none): the bar shows "Recording mm:ss" from it */
   get recordingSince(): number {
     return this.audio.recordingSince;
+  }
+
+  /** One line for the diagnosis in the bar: level, floor, threshold, phase and where the level comes from */
+  diag(): string {
+    const r = (n: number) => Math.round(n);
+    const a = this.audio;
+    const speech = this.vad.speaking ? " · speech" : "";
+    return (
+      `${r(this.db)} dB · floor ${r(this.vad.floor)} · thr ${r(this.vad.threshold())} · ${this.phase}${speech} · ` +
+      `${a.levelSource || "-"} ${a.contextState} · n=${a.ticks} · max ${r(a.loudest)}`
+    );
   }
 
   /** Open the microphone and listen; call it from a click (browsers need a user gesture for audio) */
@@ -280,6 +293,7 @@ export class CallController {
 
   private onLevel(db: number, dtMs: number) {
     if (this.phase === "ended") return;
+    this.db = db;
     const lvl = this.paused ? 0 : Math.max(0, Math.min(1, (db + 60) / 50));
     const moved = Math.abs(lvl - this.level) > 0.04;
     this.level = lvl;

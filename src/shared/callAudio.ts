@@ -49,6 +49,13 @@ export class CallAudio {
   private pieceAt = 0;
   /** close() came while the microphone was still being asked for */
   private closing = false;
+  /** Where the level comes from (diagnosis line of the bar): the worklet, the timer fallback or nothing yet */
+  levelSource: "" | "worklet" | "timer" = "";
+  /** Level readings since the microphone opened, and the loudest one (the watchdog and the diagnosis) */
+  ticks = 0;
+  loudest = -100;
+  private watchdog = 0;
+  private rebuilt = false;
   /** A tap or key wakes a suspended audio context (see wake) */
   private gestureWatch = false;
   private readonly onGesture = () => this.wake();
@@ -86,14 +93,13 @@ export class CallAudio {
     }
     if (this.closing) return this.close(); // hung up while the microphone was asked for
     const source = this.ctx.createMediaStreamSource(this.stream);
-    if (!(await this.startWorklet(this.ctx, source))) {
-      // fallback: a timer reads the level (throttled while the window is in the background)
-      this.analyser = this.ctx.createAnalyser();
-      this.analyser.fftSize = 1024;
-      this.buf = new Float32Array(this.analyser.fftSize);
-      source.connect(this.analyser);
-      this.timer = window.setInterval(() => this.tick(), TICK_MS);
-    }
+    this.ticks = 0;
+    this.loudest = -100;
+    this.rebuilt = false;
+    // fallback: a timer reads the level (throttled while the window is in the background)
+    if (await this.startWorklet(this.ctx, source)) this.levelSource = "worklet";
+    else this.startTimer(this.ctx, source);
+    this.watchdog = window.setTimeout(() => this.checkLevels(), 3000);
     if (this.closing) return this.close();
     // iOS/Safari: a context made outside a tap (the journal's 📞) or interrupted by the switch to recording stays
     // suspended – no level reaches the voice detection, so the automatic mode never hears the end of what was said
@@ -136,15 +142,13 @@ export class CallAudio {
   /** Stop the microphone, the level readings and a running recording; safe while open() is still running */
   close() {
     this.closing = true;
-    clearInterval(this.timer);
-    this.timer = 0;
-    if (this.worklet) this.worklet.port.onmessage = null;
-    this.worklet?.disconnect();
-    this.worklet = null;
+    window.clearTimeout(this.watchdog);
+    this.watchdog = 0;
+    this.dropLevel();
     this.dropRec();
     this.stream?.getTracks().forEach((tr) => tr.stop());
     this.stream = null;
-    this.analyser = null;
+    this.levelSource = "";
     this.unwatchGestures();
     if (this.ctx) this.ctx.onstatechange = null;
     void this.ctx?.close().catch(() => {});
@@ -157,7 +161,7 @@ export class CallAudio {
       if (!ctx.audioWorklet) return false;
       await ctx.audioWorklet.addModule(levelWorkletUrl);
       const node = new AudioWorkletNode(ctx, "pibar-call-level");
-      node.port.onmessage = (e: MessageEvent<number>) => this.onLevel?.(e.data, TICK_MS);
+      node.port.onmessage = (e: MessageEvent<number>) => this.level(e.data);
       // a node is only run when its output leads to the speakers: through a muted gain
       const mute = ctx.createGain();
       mute.gain.value = 0;
@@ -173,7 +177,56 @@ export class CallAudio {
   private tick() {
     if (!this.analyser) return;
     this.analyser.getFloatTimeDomainData(this.buf);
-    this.onLevel?.(levelDb(this.buf), TICK_MS);
+    this.level(levelDb(this.buf));
+  }
+
+  private level(db: number) {
+    this.ticks++;
+    this.loudest = Math.max(this.loudest, db);
+    this.onLevel?.(db, TICK_MS);
+  }
+
+  /** State of the audio context (diagnosis line of the bar) */
+  get contextState(): string {
+    return (this.ctx?.state as string | undefined) ?? "";
+  }
+
+  /**
+   * No level, or only digital silence, a few seconds after the microphone opened: some Safari versions deliver
+   * nothing to a context made before the microphone. A fresh context with the timer reading replaces it once.
+   */
+  private checkLevels() {
+    this.watchdog = 0;
+    if (this.closing || this.rebuilt || !this.stream) return;
+    if (this.ticks > 0 && this.loudest > -95) return;
+    this.rebuilt = true;
+    this.dropLevel();
+    void this.ctx?.close().catch(() => {});
+    const AC =
+      window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    this.ctx = new AC();
+    this.startTimer(this.ctx, this.ctx.createMediaStreamSource(this.stream));
+    this.ctx.onstatechange = () => this.wake();
+    this.wake();
+  }
+
+  private startTimer(ctx: AudioContext, source: MediaStreamAudioSourceNode) {
+    this.analyser = ctx.createAnalyser();
+    this.analyser.fftSize = 1024;
+    this.buf = new Float32Array(this.analyser.fftSize);
+    source.connect(this.analyser);
+    this.timer = window.setInterval(() => this.tick(), TICK_MS);
+    this.levelSource = "timer";
+  }
+
+  /** Stop the level readings (worklet or timer) without touching the microphone */
+  private dropLevel() {
+    clearInterval(this.timer);
+    this.timer = 0;
+    if (this.worklet) this.worklet.port.onmessage = null;
+    this.worklet?.disconnect();
+    this.worklet = null;
+    this.analyser = null;
   }
 
   /** Start a new recording; a running one is kept (the caller decides to drop it first) */

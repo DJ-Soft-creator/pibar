@@ -76,6 +76,8 @@ function installBrowser() {
     AudioContext: FakeAudioContext,
     setInterval: (fn: () => void, ms: number) => setInterval(fn, ms),
     clearInterval: (id: number) => clearInterval(id),
+    setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms),
+    clearTimeout: (id: number) => clearTimeout(id),
   };
   const nav = g.navigator ?? {};
   Object.defineProperty(g, "navigator", {
