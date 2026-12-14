@@ -4,7 +4,7 @@ Desktop-Oberfläche für den [Pi Coding Agent](https://pi.dev): Sessions links, 
 rechts, dazu eine Quick-Leiste, die man von überall per Doppeltipp öffnet.
 Gebaut mit Tauri 2 (Rust-Kern + Web-Oberfläche), läuft auf macOS, Linux und Windows.
 
-**Version 2.0.1** · [English](README.md) · [Mitarbeiten (englisch)](CONTRIBUTING.md) · [Codemap](docs/CODEMAP.md) ·
+**Version 2.0.2** · [English](README.md) · [Mitarbeiten (englisch)](CONTRIBUTING.md) · [Codemap](docs/CODEMAP.md) ·
 MIT-Lizenz
 
 > Stand: Prototyp. Hauptziel ist macOS; Linux und Windows bauen, Doppeltipp, Bereichs-Screenshot und OCR gibt es bisher
@@ -251,6 +251,8 @@ MIT-Lizenz
   Spalten wachsen und schrumpfen zusammen; die Größe bleibt gemerkt
 - Seitenleisten: am Rand in der Breite ziehen (Doppelklick: Standardbreite), mit ⌘B / ⌥⌘B ausblenden
 - Funktioniert auf halbem Bildschirm: in schmalen Fenstern schweben die Seitenleisten über dem Chat
+- **Session-Tabs** oben im Chat-Panel: jede offene Session (über alle Hosts) ist ein Tab – Klick wechselt hin, ×
+  schließt sie, ein kleiner Knopf rechts schließt alle; die Leiste bleibt verborgen, wenn keine Session offen ist
 - **Terminal** ganz unten, unter der Eingabe (Knopf in der Kopfzeile der Dateispalte oder ⌘⌥J): eine echte Shell in
   einem Pty, ein Tab pro Shell, lokal oder im Ordner der Session auf dem SSH-Host; Höhe per Ziehen, wird gemerkt.
   Ein Tab kann zu seiner Session gehören und trägt dann deren Namen und Farbe; beides optional (Einstellungen →
@@ -295,7 +297,8 @@ je Projekt – am Desktop und in der Webapp.
 - **Benachrichtigung pro Session und Projekt**: „An" meldet sich auch, wenn die Session am Handy nie offen war,
   „Aus" stummt Mitteilung und Ton – Desktop und Web-Push gleichermaßen; Unterprojekte erben die Einstellung
 - **Journal-Button in der Webapp**: Für Projekte mit Tages-Sessions öffnet der Knopf die Session des Tages (und legt
-  sie an, falls sie noch nicht existiert); 📞 startet den Anruf gleich mit
+  sie an, falls sie noch nicht existiert); 📞 startet den Anruf gleich mit. Eine Session, die die Webapp startet, trägt
+  ihren Namen sofort im Sessionfile – Desktop und Handy finden dieselbe Tages-Session statt je eine eigene anzulegen
 
 ## KI und Datenschutz
 

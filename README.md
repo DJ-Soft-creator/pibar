@@ -4,7 +4,7 @@ Desktop GUI for the [Pi coding agent](https://pi.dev): sessions on the left, cha
 right, plus a quick bar you open from anywhere with a double tap.
 Built with Tauri 2 (Rust core + web UI); runs on macOS, Linux and Windows.
 
-**Version 2.0.1** · [Deutsch](README.de.md) · [Contributing](CONTRIBUTING.md) · [Codemap](docs/CODEMAP.md) · MIT
+**Version 2.0.2** · [Deutsch](README.de.md) · [Contributing](CONTRIBUTING.md) · [Codemap](docs/CODEMAP.md) · MIT
 License
 
 > Status: prototype. macOS is the main target; Linux and Windows build, but double tap, area screenshots and OCR are
@@ -232,6 +232,8 @@ License
   shrink together; the size is remembered
 - Side panels: resize by dragging the edge (double click: default width), hide with ⌘B / ⌥⌘B
 - Works in half a screen: in narrow windows the side panels float over the chat
+- **Session tabs** at the top of the chat panel: every open session (across all hosts) is a tab – click to switch, ×
+  closes it, and a small button at the right closes them all; the strip hides while no session is open
 - **Terminal** at the very bottom, under the input (button in the file panel's header or ⌘⌥J): a real shell in a pty,
   one tab each, locally or in the session's folder on the SSH host; height by dragging, rememberable. A tab can belong
   to its session and carries its name and colour; optional (Settings → Terminal): a shell per session and the terminal
@@ -274,7 +276,8 @@ project – on the desktop and in the webapp.
 - **Notification per session and project**: "On" notifies even when the session was never opened on the phone,
   "Off" mutes notification and sound – desktop and web push alike; the setting is inherited by subprojects
 - **Journal button in the webapp**: for projects with day sessions, the button opens today's session (creating it if
-  it does not exist yet); 📞 starts the call right away
+  it does not exist yet); 📞 starts the call right away. A session the webapp starts carries its name in the session
+  file right away, so desktop and phone find the same day session instead of each creating one of their own
 
 ## AI and privacy
 
