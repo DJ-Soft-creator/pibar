@@ -1461,7 +1461,15 @@ export function activate(tab: SessionTab) {
   renderHosts();
   renderFiles();
   // the session list (left) scrolls to the row of the now active session, so a tab switch also shows where it lies
-  document.querySelector("#host-list .sess.active")?.scrollIntoView({ block: "nearest" });
+  // (only the list scrolls – scrollIntoView would also move the window's other scroll containers)
+  const row = document.querySelector<HTMLElement>("#host-list .sess.active");
+  const list = row?.closest<HTMLElement>("#host-list");
+  if (row && list) {
+    const r = row.getBoundingClientRect();
+    const l = list.getBoundingClientRect();
+    if (r.top < l.top) list.scrollTop -= l.top - r.top;
+    else if (r.bottom > l.bottom) list.scrollTop += r.bottom - l.bottom;
+  }
 }
 
 /** Stop the session's Pi process and remove it from the open sessions. The session file stays. */

@@ -8,6 +8,7 @@ import { type Project } from "@shared/api";
 import { h, toast, openModal } from "@shared/dom";
 import { baseName, shortPath } from "@shared/format";
 import { t } from "@shared/i18n";
+import { clearJournalDefault } from "@shared/journalDefault";
 import { isSystemPromptChoice, SYSTEM_PROMPTS } from "@shared/projectPrompt";
 import { cleanColorLabels, COLOR_NAMES, COLORS, LABEL_MAX } from "@shared/sessionColors";
 import { descendants, mainOf, ownsSetting, pathName, resolveProject, type ProjectSetting } from "@shared/subprojects";
@@ -236,6 +237,8 @@ export function projectDialog(existing?: Project, hostId?: string, dir?: string,
       colorLabels: Object.keys(labels).length ? labels : undefined,
       color: selColor.value || undefined,
       daily: sub ? existing?.daily : daily?.value(),
+      // the default journal project of the 📓 button (only while this project has day sessions)
+      journalDefault: sub ? existing?.journalDefault : daily?.value() ? daily.journalDefault() : undefined,
       preset: owns("preset") ? selPreset.value : undefined,
       view: owns("view") ? selView.value : undefined,
       contextMode: owns("contextMode") && isContextMode(selMode.value) ? selMode.value : undefined,
@@ -245,11 +248,15 @@ export function projectDialog(existing?: Project, hostId?: string, dir?: string,
       own: sub ? [...kept, ...EDITED.filter(owns)] : undefined,
     };
     close();
+    const saved: Project = existing ? { ...existing, ...values } : { id: `p${Date.now()}`, collapsed: false, ...values };
     run(async () => {
-      await saveProject(existing ? { ...existing, ...values } : { id: `p${Date.now()}`, collapsed: false, ...values });
+      await saveProject(saved);
       // subprojects follow their main project's host and folder
       if (existing && !sub && (existing.hostId !== values.hostId || existing.dir !== values.dir))
         for (const d of descendants(projects(), existing.id)) await saveProject({ ...d.project, hostId: values.hostId, dir: values.dir });
+      // only one project is the default journal project: this dialog's tick takes the flag from the others
+      if (saved.journalDefault)
+        for (const p of clearJournalDefault(projects(), saved.id)) await saveProject({ ...p, journalDefault: undefined });
     });
   };
   const close = openModal(

@@ -10,6 +10,7 @@ import { isContextMode } from "../shared/contextMode";
 import { h, openModal, toast } from "../shared/dom";
 import { baseName, shortPath } from "../shared/format";
 import { t } from "../shared/i18n";
+import { clearJournalDefault } from "../shared/journalDefault";
 import { isSystemPromptChoice, SYSTEM_PROMPTS, systemPromptLabel } from "../shared/projectPrompt";
 import { cleanColorLabels, COLOR_NAMES, COLORS } from "../shared/sessionColors";
 import {
@@ -261,11 +262,14 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
       colorLabels: Object.keys(labels).length ? labels : undefined,
       notify,
       daily: day,
+      // the default journal project of the 📓 buttons (only while this project has day sessions)
+      journalDefault: day ? daily.journalDefault() : undefined,
       color: selColor.value || undefined,
       parentId: up?.id,
       own: sub ? PROJECT_SETTINGS.filter(kept) : undefined,
       updatedAt: Date.now(),
     };
+    let savedId = existing?.id ?? "";
     if (existing) {
       const moved = existing.hostId !== fields.hostId || existing.dir !== fields.dir;
       Object.assign(existing, fields);
@@ -276,11 +280,14 @@ export function projectDialog(existing?: Project, hostId?: string, focus: Projec
     } else {
       // a new subproject goes after its parent's last subproject (the list order is the order on screen)
       const p: Project = { id: `p${Date.now()}`, collapsed: false, ...fields };
+      savedId = p.id;
       const family = up ? [up, ...descendants(list, up.id).map((d) => d.project)] : [];
       const at = family.length ? Math.max(...family.map((x) => list.indexOf(x))) + 1 : list.length;
       list.splice(at, 0, p);
       if (up?.collapsed) up.collapsed = false;
     }
+    // only one project is the default journal project: the tick of this dialog takes the flag from the others
+    if (fields.journalDefault) for (const p of clearJournalDefault(list, savedId)) p.journalDefault = undefined;
     saveConfig();
     close();
     renderHosts();

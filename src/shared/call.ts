@@ -254,6 +254,8 @@ export class CallController {
   private listen() {
     if (this.phase === "ended") return;
     this.phase = this.latchState.active ? "recording" : "listening";
+    // the reading of an answer can interrupt the audio context (iOS): without levels nothing is heard
+    this.audio.wake();
     this.vad.reset(false);
     this.audio.dropRec();
     this.stopSegTimer();

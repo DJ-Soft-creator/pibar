@@ -2,7 +2,7 @@
 // what its tooltip says, the name priority (temporary tab name first), the bar order and the tabs restored from
 // SessionMeta.openTab after a restart – computed from plain fields, without DOM or state.
 import { describe, expect, it } from "vitest";
-import { orderTabKeys, restorableTabs, tabDescriptions, type TabLike } from "./sessionTabs";
+import { moveKey, orderTabKeys, restorableTabs, tabDescriptions, type TabLike } from "./sessionTabs";
 
 const hostName = (id: string) => (id === "local" ? "This computer" : `Host ${id}`);
 
@@ -174,5 +174,22 @@ describe("restorableTabs (the tabs that survive a restart through SessionMeta.op
       () => "/w",
     );
     expect(out.map((r) => r.key)).toEqual(["x|1", "x|2"]);
+  });
+});
+
+describe("drag & drop order", () => {
+  it("a dragged place (tabPos) wins over the meta order, tabs without one follow", () => {
+    const pos: Record<string, number> = { c: 1, a: 2 };
+    expect(orderTabKeys(["a", "b", "c", "d"], ["b", "a", "c"], (k) => pos[k])).toEqual(["c", "a", "b", "d"]);
+  });
+
+  it("moveKey puts the key before the target index of the original list", () => {
+    expect(moveKey(["a", "b", "c", "d"], "a", 3)).toEqual(["b", "c", "a", "d"]);
+    expect(moveKey(["a", "b", "c", "d"], "d", 0)).toEqual(["d", "a", "b", "c"]);
+    expect(moveKey(["a", "b", "c"], "a", 3)).toEqual(["b", "c", "a"]);
+    // dropped on its own place: nothing moves
+    expect(moveKey(["a", "b", "c"], "b", 1)).toEqual(["a", "b", "c"]);
+    expect(moveKey(["a", "b", "c"], "b", 2)).toEqual(["a", "b", "c"]);
+    expect(moveKey(["a", "b"], "x", 0)).toEqual(["a", "b"]);
   });
 });

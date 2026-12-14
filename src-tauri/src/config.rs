@@ -1017,12 +1017,14 @@ mod tests {
         assert_eq!(serde_json::to_value(&off.ui.bar).unwrap()["alternative"], serde_json::Value::Null);
     }
 
-    /// `Project.daily`/`notify` and `SessionMeta.notify` are unknown here: they travel through `extra` unchanged
+    /// `Project.daily`/`notify`/`journalDefault` and `SessionMeta.notify` are unknown here: they travel through
+    /// `extra` unchanged
     #[test]
     fn journal_fields_survive_a_save() {
         let json = r#"{"hosts":[],
             "projects":[{"id":"p","name":"P","hostId":"h","dir":"~","updatedAt":6,
-              "daily":{"pattern":"YYYY-MM-DD_Journal","switchAt":"05:30","night":"keep"},"notify":"on"}],
+              "daily":{"pattern":"YYYY-MM-DD_Journal","switchAt":"05:30","night":"keep"},"notify":"on",
+              "journalDefault":true}],
             "sessionMeta":{"h|/s.jsonl":{"name":"2026-12-11_Journal","notify":"off","updatedAt":7}}}"#;
         let cfg: AppConfig = serde_json::from_str(json).unwrap();
         let written = serde_json::to_value(&cfg).unwrap();
@@ -1031,6 +1033,7 @@ mod tests {
         assert_eq!(p["daily"]["switchAt"], "05:30");
         assert_eq!(p["daily"]["night"], "keep");
         assert_eq!(p["notify"], "on");
+        assert_eq!(p["journalDefault"], true);
         assert_eq!(written["sessionMeta"]["h|/s.jsonl"]["notify"], "off");
         assert_eq!(written["sessionMeta"]["h|/s.jsonl"]["name"], "2026-12-11_Journal");
         let again: AppConfig = serde_json::from_value(written.clone()).unwrap();

@@ -249,6 +249,8 @@ export interface SessionMeta {
    * brings the tab back after a restart (a frozen entry – clicking it opens the session normally).
    */
   openTab?: boolean;
+  /** Place of the tab in the session tab bar after a drag & drop (1 = first, sessionTabs.ts); unset = meta order */
+  tabPos?: number;
   /** Context mode chosen for this session (see shared/contextMode.ts): "private", "public" or empty = Pi's default */
   contextMode?: "private" | "public";
   /** Sections the mode-guard extension leaves out in public mode, saved with the session */
@@ -395,6 +397,12 @@ export interface Project {
   updatedAt?: number;
   /** Day sessions of this project (src/shared/daily.ts); absent = no journal here. Not inherited by subprojects */
   daily?: DailyCfg;
+  /**
+   * This project is the default journal project: the 📓 button opens its day session (src/main/toolbarJournal.ts,
+   * webapp/client/src/views/journal.ts, the decision is src/shared/journalDefault.ts). Only one project keeps the
+   * flag; it is ticked in the project dialog while day sessions are on. Synced with the webapp like `daily`
+   */
+  journalDefault?: boolean;
   /** Notify when a session of this project is done; subprojects inherit it (PROJECT_SETTINGS), unset = the settings */
   notify?: NotifySetting;
 }

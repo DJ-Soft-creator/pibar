@@ -1,5 +1,5 @@
-// The 📓 button next to the π brand in the toolbar (index.html): opens the day session (journal) of the project
-// the active session lies in, like the webapp's journal button (webapp/client/src/views/journal.ts) and the
+// The 📓 button next to the π brand in the toolbar (index.html): opens the day session (journal) of the default
+// journal project, like the webapp's journal button (webapp/client/src/views/journal.ts) and the
 // quick bar's "day" target – the find-or-create itself is barTargets.ts ensureDailySession, shared with both.
 //
 // Night rule (decision): the toolbar does NOT ask. It reads the night answer of this device from localStorage
@@ -8,7 +8,9 @@
 // the silent daily default applies: dailyDate suggests yesterday, and that suggestion is used – no dialog, nothing
 // stored (journalDay is pure and tested in toolbarJournal.test.ts).
 //
-// Without an active session the project is the first one that has day sessions; several of those get a small
+// The project that carries the default flag (Project.journalDefault, ticked in the project dialog;
+// src/shared/journalDefault.ts) always comes first – also while a session of another project is active. Without a
+// default: the active session's project when it has day sessions, else the only day project, else a small
 // choice dialog (like the webapp's pickJournal). Every failure lands as a toast; nothing is overwritten.
 // The DOM-free pure part stays importable without a live window (toolbarJournal.test.ts): the session actions
 // (openSession, nameNewSession, activate in sessions.ts) are loaded on demand.
@@ -16,6 +18,7 @@ import type { Project, SessionMeta } from "../shared/api";
 import { $, errMsg, h, openModal, toast } from "../shared/dom";
 import { cleanNightAnswer, nightStoreKey } from "../shared/barPick";
 import { cleanDaily, dailyDate, dailyName, nightKey } from "../shared/daily";
+import { defaultJournalProject } from "../shared/journalDefault";
 import { t } from "../shared/i18n";
 import { isPendingKey } from "../shared/pendingSessions";
 import { mainOf } from "../shared/subprojects";
@@ -42,9 +45,9 @@ function journalProjects(): Project[] {
   return (state.config.projects ?? []).filter((p) => !!p.daily);
 }
 
-/** Wire the 📓 button of the toolbar (id btn-journal, index.html); call once at startup */
+/** Wire the 📓 button of the toolbar (id btn-today-journal, index.html – btn-journal is the composer's journal-mode toggle, journalMode.ts); call once at startup */
 export function wireToolbarJournal(): void {
-  $("btn-journal").addEventListener("click", () => openTodaySession());
+  $("btn-today-journal").addEventListener("click", () => openTodaySession());
 }
 
 /** The 📓 button click: find the project, work out the day, open the session (errors as toast) */
@@ -60,16 +63,21 @@ export function openTodaySession(): void {
   })();
 }
 
-/** The project of the 📓 button: the active session's one, else the only day project, else a choice */
+/**
+ * The project of the 📓 button: the default journal project (Project.journalDefault) always wins – the button means
+ * "today's journal", whatever session is open. Without a default: the active session's project if it has day
+ * sessions, else the only day project, else a choice.
+ */
 async function pickProject(): Promise<Project | null> {
+  const def = defaultJournalProject(state.config.projects);
+  if (def) return def;
   const at = state.active;
   if (at) {
     // loaded on demand: subprojects.ts reaches the session list and the chat view (module head)
     const { projectForSession } = await import("./subprojects");
     const p = projectForSession(at.hostId, at.cwd, at.key);
-    if (p) return p;
-    toast(t("This session lies in no project – the journal button needs one."));
-    return null;
+    const projects = state.config.projects ?? [];
+    if (p && (mainOf(projects, p) ?? p).daily) return p;
   }
   const list = journalProjects();
   if (list.length === 1) return list[0];
@@ -111,7 +119,7 @@ async function openDay(p: Project): Promise<void> {
   if (!hostId) throw new Error(t("No host configured"));
   const dir = (main.dir ?? "").trim();
   if (!dir) throw new Error(t("The project has no folder. Set one in the project dialog."));
-  const cfg = cleanDaily(p.daily);
+  const cfg = cleanDaily(p.daily ?? main.daily); // a subproject's day sessions live in its main project
   const name = dailyName(cfg.pattern, journalDay(new Date(), cfg));
   if (!name.trim()) throw new Error(t("The day session has no name. Check the pattern in the project dialog."));
   const found = await ensureDailySession(

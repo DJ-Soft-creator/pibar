@@ -49,6 +49,9 @@ export class CallAudio {
   private pieceAt = 0;
   /** close() came while the microphone was still being asked for */
   private closing = false;
+  /** A tap or key wakes a suspended audio context (see wake) */
+  private gestureWatch = false;
+  private readonly onGesture = () => this.wake();
 
   /** True while a piece is being recorded */
   get recording(): boolean {
@@ -91,7 +94,43 @@ export class CallAudio {
       source.connect(this.analyser);
       this.timer = window.setInterval(() => this.tick(), TICK_MS);
     }
-    if (this.closing) this.close();
+    if (this.closing) return this.close();
+    // iOS/Safari: a context made outside a tap (the journal's 📞) or interrupted by the switch to recording stays
+    // suspended – no level reaches the voice detection, so the automatic mode never hears the end of what was said
+    this.ctx.onstatechange = () => this.wake();
+    this.wake();
+  }
+
+  /**
+   * Keep the audio context running: resume it when it is suspended or interrupted, and until that works the next
+   * tap or key on the page resumes it (browsers only allow it from a user gesture, a running capture lifts that).
+   */
+  wake() {
+    const ctx = this.ctx;
+    if (!ctx || this.closing) return this.unwatchGestures();
+    const state = ctx.state as string | undefined;
+    if (!state || state === "running" || state === "closed") return this.unwatchGestures();
+    this.watchGestures();
+    void ctx
+      .resume()
+      .then(() => {
+        if (ctx.state === "running") this.unwatchGestures();
+      })
+      .catch(() => {});
+  }
+
+  private watchGestures() {
+    if (this.gestureWatch || typeof document === "undefined") return;
+    this.gestureWatch = true;
+    for (const ev of ["pointerdown", "touchend", "keydown"])
+      document.addEventListener(ev, this.onGesture, { capture: true, passive: true });
+  }
+
+  private unwatchGestures() {
+    if (!this.gestureWatch || typeof document === "undefined") return;
+    this.gestureWatch = false;
+    for (const ev of ["pointerdown", "touchend", "keydown"])
+      document.removeEventListener(ev, this.onGesture, { capture: true });
   }
 
   /** Stop the microphone, the level readings and a running recording; safe while open() is still running */
@@ -106,6 +145,8 @@ export class CallAudio {
     this.stream?.getTracks().forEach((tr) => tr.stop());
     this.stream = null;
     this.analyser = null;
+    this.unwatchGestures();
+    if (this.ctx) this.ctx.onstatechange = null;
     void this.ctx?.close().catch(() => {});
     this.ctx = null;
   }

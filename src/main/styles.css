@@ -972,6 +972,28 @@ button.ghost:hover {
 .session-tab .session-tab-dot {
   margin-right: 0;
 }
+/* the tab elements stay between renders: a hidden part must really be gone (.cdot etc. set their own display) */
+.session-tab [hidden] {
+  display: none !important;
+}
+.session-tab {
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+/* drag & drop in the bar (sessionTabs.ts): the dragged tab dims, a bar marks where it lands */
+.session-tab[data-dragging] {
+  opacity: 0.45;
+}
+.session-tab[data-drop="before"] {
+  box-shadow: inset 2px 0 0 var(--accent, #4a8cff);
+}
+.session-tab[data-drop="after"] {
+  box-shadow: inset -2px 0 0 var(--accent, #4a8cff);
+}
+.session-tab-close {
+  flex: none;
+}
 /* frozen tab of the last run (SessionMeta.openTab): dimmed until a click opens the session */
 .session-tab.restored {
   opacity: 0.6;

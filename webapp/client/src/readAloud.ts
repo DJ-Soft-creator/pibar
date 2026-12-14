@@ -35,25 +35,32 @@ let spokenAt = 0;
 let utterance: SpeechSynthesisUtterance | null = null;
 let finishSpeak: (() => void) | null = null;
 
-/** A few milliseconds of silence: played inside the tap, so iOS lets the same element play the real audio later */
+/**
+ * 0.1 s of silence: played inside the tap, so iOS lets the same element play the real audio later. 16-bit PCM at
+ * 22.05 kHz with a complete header – the old file lacked the fmt size and Safari refused it ("The operation is not
+ * supported").
+ */
 const SILENCE = (() => {
-  const n = 160;
-  const b = new Uint8Array(44 + n);
+  const rate = 22050;
+  const n = (rate / 10) * 2; // samples × 2 bytes
+  const b = new Uint8Array(44 + n); // 16-bit silence is all zeros
   const v = new DataView(b.buffer);
   const str = (o: number, s: string) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
   str(0, "RIFF");
   v.setUint32(4, 36 + n, true);
   str(8, "WAVEfmt ");
+  v.setUint32(16, 16, true); // size of the fmt chunk
   v.setUint16(20, 1, true); // PCM
   v.setUint16(22, 1, true); // mono
-  v.setUint32(24, 8000, true);
-  v.setUint32(28, 8000, true);
-  v.setUint16(32, 1, true);
-  v.setUint16(34, 8, true);
+  v.setUint32(24, rate, true);
+  v.setUint32(28, rate * 2, true); // bytes per second
+  v.setUint16(32, 2, true); // block align
+  v.setUint16(34, 16, true); // bits per sample
   str(36, "data");
   v.setUint32(40, n, true);
-  b.fill(128, 44);
-  return `data:audio/wav;base64,${btoa(String.fromCharCode(...b))}`;
+  let bin = "";
+  for (let i = 0; i < b.length; i += 4096) bin += String.fromCharCode(...b.subarray(i, i + 4096));
+  return `data:audio/wav;base64,${btoa(bin)}`;
 })();
 
 function base64Blob(data: string, type: string): Blob {
@@ -134,7 +141,9 @@ export async function speakText(text: string): Promise<void> {
       // created and started synchronously in the tap: iOS only allows playback that a user gesture began
       const el = new Audio(SILENCE);
       audio = el;
-      el.play().catch((e: unknown) => toast(`${t("Read aloud")}: ${errMsg(e)}`, "err"));
+      // only an attempt to unlock the element: outside a tap (an answer in a call) the browser refuses it, and the new
+      // source below aborts it – the real play() decides and reports its own error
+      el.play().catch(() => {});
       const a = await api.speakText(say);
       if (id !== speakId) return;
       audioUrl = URL.createObjectURL(base64Blob(a.data, a.mimeType));

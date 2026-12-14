@@ -22,6 +22,12 @@ export interface DailyFields {
   /** the fields box (hidden while the switch is off) */
   box: HTMLElement;
   /**
+   * Whether the "default journal project" tick is set (only read while the switch is on, like `daily`): the 📓
+   * buttons open the day session of this project when nothing more specific says so
+   * (src/shared/journalDefault.ts). Only one project keeps the flag – the caller clears the others.
+   */
+  journalDefault: () => boolean;
+  /**
    * The cleaned settings to store; undefined = the switch is off (or a subproject). `{ invalid: true }` = the
    * switch time is no time: the reason was toasted and nothing is written (rule 2a).
    */
@@ -53,6 +59,13 @@ export function dailyFields(existing?: Project, sub = false): DailyFields {
       h("option", { value: n, selected: cleanDaily(dailyNow).night === n }, t(NIGHT_LABELS[n])),
     ),
   ) as HTMLSelectElement;
+  // the default journal project of the 📓 buttons – worth a tick only while this project has day sessions
+  const inDefault = h("input", {
+    type: "checkbox",
+    checked: !!existing?.journalDefault,
+    style: "width:auto",
+    "data-testid": "daily-default",
+  }) as HTMLInputElement;
   const dailyPreview = h("p", { class: "hint", "data-testid": "daily-preview" }, "");
   const box = h(
     "div",
@@ -67,6 +80,17 @@ export function dailyFields(existing?: Project, sub = false): DailyFields {
     hint(t("Until that time a message still belongs to the previous day.")),
     row(t("At night"), selNight),
     hint(t("00:00 … {time}: ask once, keep the previous day's session, or start a new one.", { time: "06:00" })),
+    h(
+      "div",
+      { class: "row" },
+      h("label", {}, ""),
+      h("label", { class: "check" }, inDefault, ` ${t("Default journal project")}`),
+    ),
+    hint(
+      t(
+        "The 📓 button opens the day session of this project when no session is active. Only one project can be the default.",
+      ),
+    ),
     dailyPreview,
   );
   const dailyShow = () => {
@@ -90,6 +114,7 @@ export function dailyFields(existing?: Project, sub = false): DailyFields {
   return {
     checkRow,
     box,
+    journalDefault: () => inDefault.checked,
     value: () => {
       // the fields are only read while the switch is on; a subproject has none of its own
       if (sub || !dailyOn.checked) return undefined;

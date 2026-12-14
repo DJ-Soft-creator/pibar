@@ -20,6 +20,11 @@ const NIGHT_LABELS: Record<DailyCfg["night"], string> = {
 export function dailyFields(existing?: Project): {
   checkRow: HTMLElement;
   box: HTMLElement;
+  /**
+   * Whether the "default journal project" tick is set (only read while the switch is on): the 📓 button opens the
+   * day session of this project (journal.ts), the same flag the desktop uses (src/shared/journalDefault.ts)
+   */
+  journalDefault: () => boolean;
   /** The cleaned settings to store; undefined = the switch is off → the project has no `daily` */
   value: () => DailyCfg | undefined;
 } {
@@ -35,6 +40,8 @@ export function dailyFields(existing?: Project): {
     {},
     ...NIGHT_RULES.map((rule) => h("option", { value: rule, selected: (existing?.daily?.night ?? "ask") === rule }, NIGHT_LABELS[rule])),
   ) as HTMLSelectElement;
+  // the default journal project of the 📓 button – worth a tick only while this project has day sessions
+  const def = h("input", { type: "checkbox", checked: !!existing?.journalDefault }) as HTMLInputElement;
   const preview = h("p", { class: "hint" }, "");
   const box = h(
     "div",
@@ -42,6 +49,14 @@ export function dailyFields(existing?: Project): {
     h("label", { class: "field" }, h("span", { class: "field-label" }, t("Name pattern")), pattern),
     h("label", { class: "field" }, h("span", { class: "field-label" }, t("Day switches at")), switchAt),
     h("label", { class: "field" }, h("span", { class: "field-label" }, t("At night")), night),
+    h("label", { class: "check" }, def, ` ${t("Default journal project")}`),
+    h(
+      "p",
+      { class: "hint" },
+      t(
+        "The 📓 button opens the day session of this project when no session is active. Only one project can be the default.",
+      ),
+    ),
     preview,
   );
   const sync = () => {
@@ -55,6 +70,7 @@ export function dailyFields(existing?: Project): {
   return {
     checkRow,
     box,
+    journalDefault: () => def.checked,
     value: () =>
       on.checked
         ? cleanDaily({

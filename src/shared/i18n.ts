@@ -1577,6 +1577,10 @@ const de = {
   "Keep yesterday's session": "Gestrige Session weiter nutzen",
   "New session from midnight on": "Ab Mitternacht neue Session",
   "Today's name: {name}": "Name für heute: {name}",
+  // the default journal project of the 📓 buttons (projectDaily.ts, sessionsProjectDaily.ts, journalDefault.ts)
+  "Default journal project": "Standard-Journalprojekt",
+  "The 📓 button opens the day session of this project when no session is active. Only one project can be the default.":
+    "Der 📓-Knopf öffnet die Tages-Session dieses Projekts, wenn keine Session aktiv ist. Nur ein Projekt kann das Standardprojekt sein.",
   // toolbar journal button and temporary tab names (sessionTabs.ts, toolbarJournal.ts)
   "Open today's session (journal)": "Heutige Session öffnen (Journal)",
   "Rename tab": "Tab umbenennen",

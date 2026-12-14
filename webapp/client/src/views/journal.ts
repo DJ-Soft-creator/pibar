@@ -1,5 +1,7 @@
 // Journal buttons of the webapp session list (spec 2.8): 📓 opens – 📞 opens plus calls – the day session of the
-// journal project(s), shown only while at least one project has `daily` (journalPlan.ts journalProjects). Tap:
+// journal project(s), shown only while at least one project has `daily` (journalPlan.ts journalProjects). The
+// project ticked as the default journal project (Project.journalDefault in the project dialog, the same flag the
+// desktop 📓 uses) goes straight in; only several without one get the choice sheet. Tap:
 // the night question as a sheet if due (the answer lives in localStorage per device, key nightStoreKey), then the
 // day session is found with the same pure function as the desktop (src/shared/daily.ts findDailySession over the
 // host's list_sessions data and the session metadata, placeholders included) or started like newSession.ts
@@ -12,6 +14,7 @@ import { api, type DailyCfg, type Project, type SessionInfo } from "@shared/api"
 import { errMsg, h, openModal, toast } from "@shared/dom";
 import { cleanDaily, dailyDate, dailyName, findDailySession, nightKey } from "@shared/daily";
 import { t } from "@shared/i18n";
+import { journalStart } from "@shared/journalDefault";
 import { mainOf } from "@shared/subprojects";
 import { invoke } from "../bridge";
 import { openChat, state, type ChatTarget } from "../state";
@@ -51,9 +54,10 @@ export function journalButtons(): HTMLElement[] {
   return [icon(t("Journal"), "📓", false), icon(t("Call in the day session"), "📞", true)];
 }
 
-/** One journal project goes straight in, several get a small choice */
+/** The default journal project (or the only one) goes straight in, several get a small choice */
 function pickJournal(list: Project[], call: boolean) {
-  if (list.length === 1 && list[0]) return startDay(list[0], call);
+  const start = journalStart(list);
+  if (start) return startDay(start, call);
   actionSheet(
     t("Journal"),
     list.map((p) => ({ label: p.name, desc: hostName(p.hostId), onSelect: () => startDay(p, call) })),
