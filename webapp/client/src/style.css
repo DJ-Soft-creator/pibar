@@ -933,6 +933,36 @@ code {
   display: none;
 }
 
+/* Narrow viewports (phones): the textarea takes the full width of its row and the action buttons
+   (improve, mic, call, send/stop) move to a second row under it, right-aligned with the send
+   button last (chatComposer.ts). Wide screens keep the single-row layout. CSS only, so the
+   composer logic (dictation, call, queue, slash and attach menus) stays untouched. */
+@media (max-width: 699px) {
+  .composer {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  /* plus button (44 px) + gap (8 px) stay beside the textarea; the rest wraps to the next row */
+  .composer textarea {
+    flex: none;
+    width: calc(100% - 52px);
+  }
+
+  /* the background chip joins the button row instead of floating over the now full-width textarea */
+  .composer .bg-chip {
+    position: static;
+    flex: none;
+    align-self: center;
+    margin-right: 4px;
+  }
+
+  /* the attach menu opens above the taller (two-row) composer, anchored to the "+" button side */
+  .composer .attach-menu {
+    bottom: calc(100% + 6px);
+  }
+}
+
 /* highlight.js (code blocks in answers) – a calm palette for both schemes */
 .hljs-keyword,
 .hljs-built_in,
