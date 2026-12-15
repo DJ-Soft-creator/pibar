@@ -355,6 +355,18 @@ button.ghost:hover {
 .host-tabs.stacked .host-tab .count {
   margin-left: auto;
 }
+/* the first row carries the chevron that shrinks the list to the chosen host */
+.host-tab-first {
+  display: flex;
+  align-items: center;
+}
+.host-tabs.stacked .host-tab-first .host-tab {
+  flex: 1;
+  min-width: 0;
+}
+.host-tabs.collapsed .chev {
+  transform: rotate(-90deg);
+}
 .count {
   font-size: calc(11px * var(--fs));
   color: var(--muted);
@@ -794,7 +806,7 @@ button.ghost:hover {
 .block.proj.pc > .block-head .host-name {
   color: color-mix(in srgb, var(--pc) 70%, var(--text));
 }
-/* Project folders (src/main/projectFolders.ts): a plain container around project cards */
+/* Folders (src/main/listFolders.ts): a plain container around project cards or host cards */
 .block.pfolder {
   background: transparent;
   border-style: dashed;
@@ -814,7 +826,20 @@ button.ghost:hover {
   flex: none;
   color: var(--muted);
 }
+/* own colour of a folder: frame, band of the heading and icon; what lies in it keeps its own colours */
+.block.pfolder.pc {
+  border: 1px solid color-mix(in srgb, var(--pc) 45%, var(--border));
+  border-left: 4px solid var(--pc);
+}
+.block.pfolder.pc > .block-head {
+  background: color-mix(in srgb, var(--pc) 13%, var(--bg-elev));
+}
+.block.pfolder.pc > .block-head .host-name,
+.block.pfolder.pc > .block-head .pfolder-icon {
+  color: color-mix(in srgb, var(--pc) 70%, var(--text));
+}
 .block.pfolder > .block-body {
+  --pc: initial;
   padding: 0 6px 6px 14px;
 }
 .block.pfolder > .block-body > .block:first-child {

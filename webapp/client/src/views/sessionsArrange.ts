@@ -1,11 +1,11 @@
 // Arranging the webapp's session list by hand: sessions in "Own order" (drag by the grip or step up/down in the
 // sheet; a session dropped into another group takes that group and pin state, like the desktop), projects,
-// subprojects and project folders (drag, or up/down in their sheet). The order logic is shared with the desktop
+// subprojects, hosts and the folders of both (drag, or up/down in their sheet). The order logic is shared with the desktop
 // (@shared/projects); the grip itself is sessionsDrag.ts.
-import type { Project } from "@shared/api";
-import { folderOf, moveFolder, moveProject, stepFolder, stepProject } from "@shared/projects";
+import type { HostPlace, Project } from "@shared/api";
+import { fileInFolder, folderOf, moveFolder, moveProject, stepFolder, stepProject } from "@shared/projects";
 import { dragGrip, dragTarget } from "./sessionsDrag";
-import { metaOf, prefs, projects, saveProjects, setOrders } from "./sessionsData";
+import { metaOf, places, prefs, projects, savePlaces, saveProjects, setOrders } from "./sessionsData";
 import { run } from "./sessionsUi";
 
 /** "Own order" is chosen: rows show their grip and the sheet up/down */
@@ -122,5 +122,48 @@ export function folderGrip(box: HTMLElement, name: string): HTMLElement {
   );
 }
 
+const savePlace = (changed: HostPlace[]) => run(() => savePlaces(changed));
+
+/** Grip of a host block; dropped on a folder heading the host goes to its end */
+export function hostGrip(box: HTMLElement, id: string, name: string, folder: string): HTMLElement {
+  dragTarget(box, "host", id);
+  box.dataset.dragFolder = folder;
+  return dragGrip(
+    {
+      kind: "host",
+      id,
+      el: () => box,
+      accepts: (x) => x.dataset.dragKind === "host" || x.dataset.dragKind === "hostfolder",
+      drop: (x, after) =>
+        savePlace(
+          x.dataset.dragKind === "hostfolder"
+            ? fileInFolder(places(), [id], x.dataset.dragId!)
+            : moveProject(places(), id, x.dataset.dragId!, after),
+        ),
+    },
+    name,
+  );
+}
+
+/** Grip of a host folder: moves before or after another folder or a loose host */
+export function hostFolderGrip(box: HTMLElement, name: string): HTMLElement {
+  dragTarget(box, "hostfolder", name);
+  return dragGrip(
+    {
+      kind: "hostfolder",
+      id: name,
+      el: () => box,
+      accepts: (x) => x.dataset.dragKind === "hostfolder" || (x.dataset.dragKind === "host" && !x.dataset.dragFolder),
+      drop: (x, after) => {
+        const id = x.dataset.dragId!;
+        savePlace(moveFolder(places(), name, x.dataset.dragKind === "hostfolder" ? { folder: id } : { projectId: id }, after));
+      },
+    },
+    name,
+  );
+}
+
+export const stepHostBy = (id: string, delta: -1 | 1) => savePlace(stepProject(places(), id, delta));
+export const stepHostFolderBy = (name: string, delta: -1 | 1) => savePlace(stepFolder(places(), name, delta));
 export const stepProjectBy = (p: Project, delta: -1 | 1) => save(stepProject(projects(), p.id, delta));
 export const stepFolderBy = (name: string, delta: -1 | 1) => save(stepFolder(projects(), name, delta));

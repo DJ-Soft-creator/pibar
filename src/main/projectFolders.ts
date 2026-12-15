@@ -1,11 +1,11 @@
 // Project folders in the "Projects" rubric (src/main/projects.ts): a named container that files main projects
-// together, collapsible, movable by its grip like a project. A folder has no entry of its own: it is the `folder`
-// field of its projects (src/shared/projects.ts projectUnits), so it syncs with the webapp through the projects.
-// Open/closed is kept per device in localStorage.
+// together, collapsible, coloured, movable by its grip like a project. Which projects lie in it is the `folder`
+// field of the projects (src/shared/projects.ts projectUnits); colour and open/closed state are in AppConfig.folders
+// (listFolders.ts). Both sync with the webapp.
 import type { Project } from "../shared/api";
-import { h, openModal, toast } from "../shared/dom";
-import { icon } from "../shared/icons";
+import { toast } from "../shared/dom";
 import { t } from "../shared/i18n";
+import { folderLook } from "../shared/listFolders";
 import {
   fileInFolder,
   folderOf,
@@ -15,32 +15,31 @@ import {
   stepFolder,
   type ProjectUnit,
 } from "../shared/projects";
-import { blockDrop, blockGrip } from "./blockDrag";
+import type { ActivityRow } from "./activity";
+import { blockDrop } from "./blockDrag";
+import { folderCard, folderClosed, folderColors, newFolderModal, renameLook, setLook } from "./listFolders";
 import { openMenu, type MenuEntry } from "./menu";
 import { projects } from "./projects";
 import { textDialog } from "./sessionGroups";
 import { renderHosts } from "./sessions";
-import { saveConfig } from "./state";
+import { saveConfig, state } from "./state";
 
-const CLOSED_KEY = "pibar.closedProjectFolders";
+/** Up to 2.0.3 the closed folders were kept per device here */
+const OLD_CLOSED_KEY = "pibar.closedProjectFolders";
 
-function closedFolders(): Set<string> {
+/** Take the closed folders of an older version over into the config (once; called before the first render) */
+export function adoptClosedFolders() {
+  const raw = localStorage.getItem(OLD_CLOSED_KEY);
+  if (raw === null) return;
+  localStorage.removeItem(OLD_CLOSED_KEY);
   try {
-    const v: unknown = JSON.parse(localStorage.getItem(CLOSED_KEY) ?? "[]");
-    return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+    const names: unknown = JSON.parse(raw);
+    if (!Array.isArray(names)) return;
+    const known = projectFolders(projects());
+    for (const name of names)
+      if (known.includes(name) && !folderLook(state.config.folders, "p", name)) setLook("p", name, { collapsed: true });
   } catch {
-    return new Set();
-  }
-}
-
-function setClosed(name: string, closed: boolean) {
-  const s = closedFolders();
-  if (closed) s.add(name);
-  else s.delete(name);
-  try {
-    localStorage.setItem(CLOSED_KEY, JSON.stringify([...s]));
-  } catch {
-    /* storage refused: the state lasts until the next render */
+    /* unreadable: the folders start open */
   }
 }
 
@@ -70,53 +69,19 @@ function freeName(name: string, keep = ""): boolean {
 export function newFolderDialog(first?: Project) {
   const mains = projects().filter((p) => !p.parentId);
   if (!mains.length) return toast(t("Create a project first."), "err");
-  const input = h("input", { type: "text", placeholder: t("e.g. Customers or Private") }) as HTMLInputElement;
-  const boxes = mains.map((p) => {
-    const box = h("input", { type: "checkbox", style: "width:auto" }) as HTMLInputElement;
-    box.checked = p === first;
-    const where = folderOf(p);
-    return {
-      p,
-      box,
-      row: h(
-        "label",
-        { class: "check" },
-        box,
-        ` ${p.name}`,
-        where ? h("span", { class: "muted" }, ` · ${where}`) : null,
-      ),
-    };
+  newFolderModal({
+    title: t("New project folder"),
+    placeholder: t("e.g. Customers or Private"),
+    pick: t("Projects in the folder"),
+    hint: t("A folder exists as long as a project is in it. Drag projects in or out by their grip."),
+    items: mains.map((p) => ({ id: p.id, name: p.name, where: folderOf(p), checked: p === first })),
+    taken: (name) => (freeName(name) ? "" : t("A project folder with this name exists already.")),
+    none: t("Choose at least one project for the folder."),
+    save: (ids, name) => {
+      renameLook("p", name, ""); // a former folder of this name left its colour and state behind
+      fileProjects(ids, name);
+    },
   });
-  const done = () => {
-    const name = input.value.trim();
-    if (!name) return input.focus();
-    if (!freeName(name)) return toast(t("A project folder with this name exists already."), "err");
-    const ids = boxes.filter((b) => b.box.checked).map((b) => b.p.id);
-    if (!ids.length) return toast(t("Choose at least one project for the folder."), "err");
-    close();
-    fileProjects(ids, name);
-  };
-  input.addEventListener("keydown", (e) => e.key === "Enter" && done());
-  const close = openModal(
-    t("New project folder"),
-    h(
-      "div",
-      {},
-      h("div", { class: "row" }, h("label", {}, t("Name")), input),
-      h("p", { class: "hint" }, t("Projects in the folder")),
-      h("div", { class: "folder-pick" }, ...boxes.map((b) => b.row)),
-      h(
-        "p",
-        { class: "hint" },
-        t("A folder exists as long as a project is in it. Drag projects in or out by their grip."),
-      ),
-    ),
-    [
-      h("button", { class: "ghost", onclick: () => close() }, t("Cancel")),
-      h("button", { class: "primary", onclick: done }, t("Save")),
-    ],
-  );
-  setTimeout(() => input.focus(), 0);
 }
 
 /** Menu entries of a main project: file it in a folder or take it out */
@@ -140,15 +105,14 @@ function folderMenu(anchor: HTMLElement, name: string, at?: { x: number; y: numb
   openMenu(
     anchor,
     [
+      folderColors("p", name),
       {
         label: t("Rename …"),
         onSelect: () =>
           textDialog(t("Rename project folder"), t("Name"), name, (v) => {
             if (!v || v === name) return;
             if (!freeName(v, name)) return toast(t("A project folder with this name exists already."), "err");
-            const wasClosed = closedFolders().has(name);
-            setClosed(name, false);
-            setClosed(v, wasClosed);
+            renameLook("p", name, v);
             commit(renameFolder(projects(), name, v));
           }),
       },
@@ -159,7 +123,10 @@ function folderMenu(anchor: HTMLElement, name: string, at?: { x: number; y: numb
         label: t("Dissolve folder"),
         desc: t("The projects stay, only without a folder."),
         danger: true,
-        onSelect: () => commit(renameFolder(projects(), name, "")),
+        onSelect: () => {
+          renameLook("p", name, "");
+          commit(renameFolder(projects(), name, ""));
+        },
       },
     ],
     "right",
@@ -171,39 +138,23 @@ function folderMenu(anchor: HTMLElement, name: string, at?: { x: number; y: numb
 export function folderBlock(
   u: ProjectUnit,
   block: (p: Project) => HTMLElement | null,
+  rowsOf: (p: Project) => ActivityRow[],
   trimmed: boolean,
 ): HTMLElement | null {
-  const closed = closedFolders().has(u.folder);
   const inner = u.projects.map(block).filter((x): x is HTMLElement => !!x);
   if (trimmed && !inner.length) return null;
-  const toggle = () => {
-    setClosed(u.folder, !closed);
-    renderHosts();
-  };
-  const menu = (e: MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    folderMenu(
-      e.currentTarget as HTMLElement,
-      u.folder,
-      e.type === "contextmenu" ? { x: e.clientX, y: e.clientY } : undefined,
-    );
-  };
-  const box = h(
-    "div",
-    { class: `block pfolder ${closed ? "collapsed" : ""}` },
-    h(
-      "div",
-      { class: "block-head", oncontextmenu: menu },
-      blockGrip("folder", u.folder, u.folder),
-      h("button", { class: "chev", title: closed ? t("Expand") : t("Collapse"), onclick: toggle }, "▾"),
-      icon("folder", 14, "pfolder-icon"),
-      h("span", { class: "host-name", title: t("Project folder"), onclick: toggle }, u.folder),
-      h("span", { class: "count", title: t("Projects") }, String(u.projects.length)),
-      h("button", { class: "icon-btn", title: t("More …"), onclick: menu }, icon("more", 13)),
-    ),
-    closed ? null : h("div", { class: "block-body" }, ...inner),
-  );
+  const box = folderCard({
+    kind: "p",
+    name: u.folder,
+    block: "folder",
+    title: t("Project folder"),
+    count: u.projects.length,
+    countTitle: t("Projects"),
+    rows: u.projects.flatMap(rowsOf),
+    closed: folderClosed("p", u.folder),
+    inner,
+    menu: (anchor, at) => folderMenu(anchor, u.folder, at),
+  });
   // a dragged folder moves before or after this one; a dragged project goes into it
   blockDrop(box, ["folder", "project"], u.folder, (fromId, after, kind) =>
     kind === "folder" ? moveFolderTo(fromId, { folder: u.folder }, after) : fileProjects([fromId], u.folder),

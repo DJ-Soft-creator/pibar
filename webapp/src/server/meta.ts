@@ -1,6 +1,6 @@
 // Organisation of the session list, one per user (UserMetaStores: DATA_DIR/meta/<user id>.json) and synced with that
 // user's desktop apps: session metadata (name, colour, pin, group, model choice … – SessionMeta of src/shared/api.ts),
-// groups and projects. The older shared DATA_DIR/meta.json is only read: it seeds every user's own file once.
+// groups, projects, the look of the list's folders and the places of the hosts. The older shared DATA_DIR/meta.json is only read: it seeds every user's own file once.
 // Every entry carries `updatedAt` (ms); a deleted entry stays as a tombstone, so a sync can tell "deleted" from
 // "never seen". Merging two states: per entry the newer one wins (last writer wins).
 //
@@ -32,6 +32,22 @@ export interface ProjectValue {
   [k: string]: unknown;
 }
 
+/** Colour and state of a project folder ("p:<name>") or host folder ("h:<name>"), ListFolder of src/shared/api.ts */
+export interface FolderValue {
+  id: string;
+  color?: string;
+  collapsed?: boolean;
+  [k: string]: unknown;
+}
+
+/** Order and folder of a host in the user's list (HostPlace of src/shared/api.ts); id = webapp host id */
+export interface PlaceValue {
+  id: string;
+  folder?: string;
+  order?: number;
+  [k: string]: unknown;
+}
+
 export interface Entry<T> {
   /** null = deleted (tombstone) */
   value: T | null;
@@ -42,6 +58,8 @@ export interface MetaState {
   sessions: Record<string, Entry<SessionMetaValue>>;
   groups: Record<string, Entry<GroupValue>>;
   projects: Record<string, Entry<ProjectValue>>;
+  folders: Record<string, Entry<FolderValue>>;
+  places: Record<string, Entry<PlaceValue>>;
 }
 
 /** What the client sees: only live entries */
@@ -49,9 +67,14 @@ export interface MetaView {
   sessionMeta: Record<string, SessionMetaValue>;
   groups: GroupValue[];
   projects: ProjectValue[];
+  folders: FolderValue[];
+  places: PlaceValue[];
 }
 
-export const emptyState = (): MetaState => ({ sessions: {}, groups: {}, projects: {} });
+export const emptyState = (): MetaState => ({ sessions: {}, groups: {}, projects: {}, folders: {}, places: {} });
+
+/** "p:<name>" or "h:<name>" with a name */
+export const isFolderId = (v: unknown): v is string => typeof v === "string" && /^[ph]:./.test(v);
 
 /** Key of a session entry */
 export const sessionKey = (hostId: string, path: string) => `${hostId}|${path}`;
@@ -72,13 +95,19 @@ function parseSection<T>(v: unknown): Record<string, Entry<T>> {
 
 export function parseState(v: unknown): MetaState {
   if (!isRecord(v)) return emptyState();
-  return { sessions: parseSection(v.sessions), groups: parseSection(v.groups), projects: parseSection(v.projects) };
+  return {
+    sessions: parseSection(v.sessions),
+    groups: parseSection(v.groups),
+    projects: parseSection(v.projects),
+    folders: parseSection(v.folders),
+    places: parseSection(v.places),
+  };
 }
 
 /** Merge `incoming` into `base`: per entry the newer `updatedAt` wins (ties keep base). Returns whether base changed. */
 export function mergeState(base: MetaState, incoming: MetaState): boolean {
   let changed = false;
-  for (const section of ["sessions", "groups", "projects"] as const) {
+  for (const section of ["sessions", "groups", "projects", "folders", "places"] as const) {
     const target = base[section] as Record<string, Entry<unknown>>;
     for (const [k, e] of Object.entries(incoming[section] as Record<string, Entry<unknown>>)) {
       const cur = target[k];
@@ -148,7 +177,7 @@ export class MetaStore {
     for (const fn of this.listeners) fn();
   }
 
-  /** Live entries, filtered to the hosts a user may use (groups belong to no host) */
+  /** Live entries, filtered to the hosts a user may use (groups and folders belong to no host) */
   view(canUse: (hostId: string) => boolean): MetaView {
     const sessionMeta: Record<string, SessionMetaValue> = {};
     for (const [k, e] of Object.entries(this.state.sessions)) if (e.value && canUse(keyHost(k))) sessionMeta[k] = e.value;
@@ -158,7 +187,13 @@ export class MetaStore {
     const projects = Object.values(this.state.projects)
       .map((e) => e.value)
       .filter((p): p is ProjectValue => p !== null && canUse(p.hostId));
-    return { sessionMeta, groups, projects };
+    const folders = Object.values(this.state.folders)
+      .map((e) => e.value)
+      .filter((f): f is FolderValue => f !== null);
+    const places = Object.values(this.state.places)
+      .map((e) => e.value)
+      .filter((p): p is PlaceValue => p !== null && canUse(p.id));
+    return { sessionMeta, groups, projects, folders, places };
   }
 
   /** Replace the metadata of a session (null or {} deletes it) */
@@ -184,6 +219,17 @@ export class MetaStore {
 
   setProject(id: string, value: ProjectValue | null, now = Date.now()) {
     this.state.projects[id] = { value, updatedAt: now };
+    this.save();
+  }
+
+  setFolder(id: string, value: FolderValue | null, now = Date.now()) {
+    this.state.folders[id] = { value, updatedAt: now };
+    this.save();
+  }
+
+  /** Several hosts at once: a move numbers all of them */
+  setPlaces(values: PlaceValue[], now = Date.now()) {
+    for (const value of values) this.state.places[value.id] = { value, updatedAt: now };
     this.save();
   }
 

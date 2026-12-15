@@ -28,6 +28,7 @@ import { loadAllSessions, renderHosts, restoreLastSession } from "./sessions";
 import { updateBadge, wireActivity } from "./activity";
 import { renderQuickActions } from "./quickActions";
 import { wireConfigAutoSync } from "./configExchange";
+import { adoptClosedFolders } from "./projectFolders";
 import { state } from "./state";
 
 async function init() {
@@ -50,6 +51,7 @@ async function init() {
   wireChatView();
   applyUiPrefs();
   renderQuickActions();
+  adoptClosedFolders(); // saved by the first stamp of wireConfigAutoSync below
   renderHosts();
   wireFiles();
   wireTerminal();

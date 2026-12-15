@@ -357,7 +357,7 @@ export function renderProjects(shown: Project[], rowsOf: (p: Project) => ListRow
       "div",
       { class: "proj-rubric" },
       h("div", { class: "sec-head proj-head" }, t("Projects")),
-      ...units.map((u) => (u.folder ? folderBlock(u, block, trimmed) : block(u.projects[0]!))),
+      ...units.map((u) => (u.folder ? folderBlock(u, block, rowsOf, trimmed) : block(u.projects[0]!))),
       h("div", { class: "new-proj-row" }, add, addFolder),
     ),
   ];

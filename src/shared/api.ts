@@ -408,13 +408,45 @@ export interface Project {
 }
 
 /**
- * Deleted session entries, groups and projects with the time of the deletion (ms), so the webapp sync can tell
- * "deleted here" from "never seen" (src/shared/metaSync.ts). Keys: session key, group id, project id.
+ * Colour and open/closed state of a project folder or host folder (src/shared/listFolders.ts), synced with the webapp.
+ * Which projects or hosts lie in it stands at them (`Project.folder`, `HostPlace.folder`)
+ */
+export interface ListFolder {
+  /** "p:<name>" = project folder, "h:<name>" = host folder */
+  id: string;
+  /** A name of COLORS in src/shared/sessionColors.ts; unset = none */
+  color?: string;
+  /** Unset = never opened or closed by hand (shown open) */
+  collapsed?: boolean;
+  /** Last change (ms), for the webapp sync (src/shared/metaSync.ts) */
+  updatedAt?: number;
+}
+
+/**
+ * Place of a host in the list (src/shared/listFolders.ts). Not part of HostCfg: the webapp's hosts belong to all of
+ * its users, the arrangement to one user
+ */
+export interface HostPlace {
+  /** Host id */
+  id: string;
+  /** Host folder; unset = loose */
+  folder?: string;
+  /** Position in the list; unset = after the arranged ones */
+  order?: number;
+  /** Last change (ms), for the webapp sync (src/shared/metaSync.ts) */
+  updatedAt?: number;
+}
+
+/**
+ * Deleted entries with the time of the deletion (ms), so the webapp sync can tell "deleted here" from "never seen"
+ * (src/shared/metaSync.ts). Keys: session key, group id, project id, folder id, host id.
  */
 export interface SyncTombstones {
   sessions: Record<string, number>;
   groups: Record<string, number>;
   projects: Record<string, number>;
+  folders?: Record<string, number>;
+  places?: Record<string, number>;
 }
 
 /** Quick start preset of the new-session dialog: name and fixed working folder */
@@ -444,6 +476,10 @@ export interface AppConfig {
   groups: SessionGroup[];
   /** Named project folders in the left column, below the hosts */
   projects?: Project[];
+  /** Colour and open/closed state of the project folders and host folders */
+  folders?: ListFolder[];
+  /** Order and folders of the hosts in the list */
+  places?: HostPlace[];
   /** Colour profiles of the chat (thinking, tool calls, answers, own messages) */
   colorProfiles?: ColorProfile[];
   /** Quick action buttons under the input, on the right (src/main/quickActions.ts) */
@@ -457,6 +493,8 @@ export interface AppConfig {
     showThinking: boolean;
     selectedHost?: string;
     collapsedHosts?: string[];
+    /** The host switcher above the list shows only the chosen row */
+    hostTabsCollapsed?: boolean;
     /** Collapsed date or folder sections of the session list: "<hostId>|<date|folder>|<section>" */
     collapsedSections?: string[];
     /** Groups closed in a block of the list (host or project): "<block>|<group id>"; see sessionGroups.ts */

@@ -11,6 +11,7 @@ import { colorLabel } from "@shared/sessionColors";
 import { isSearching, matchesQuery } from "@shared/search";
 import { effectiveCollapsed, filterSet, passesFilter, scopedHosts } from "@shared/listFilter";
 import { go, isAdmin, state } from "../state";
+import type { HostRecord } from "../rest";
 import { button, empty, header } from "../ui";
 import { startNewSession } from "./newSession";
 import { journalButtons } from "./journal";
@@ -22,6 +23,7 @@ import {
   loadHost,
   loadLabels,
   loadMeta,
+  orderedHosts,
   prefs,
   projects,
   reloadAll,
@@ -36,6 +38,8 @@ import { newSessionInProject, projectDialog, projectSheet } from "./sessionsProj
 import { remindersBlock } from "./sessionsReminders";
 import { projectBlock } from "./sessionsProjects";
 import { folderBlock, newFolderDialog } from "./sessionsFolders";
+import { hostBlocks, hostSheet } from "./sessionsHostFolders";
+import { hostGrip } from "./sessionsArrange";
 import { projectUnits } from "@shared/projects";
 import { hostRows, marks, projectIdOf, sessionSections, type ListRow, type RowActions } from "./sessionsRows";
 import { hitsBlock, researchHosts, search, setQuery } from "./sessionsSearch";
@@ -70,7 +74,7 @@ function start() {
 
 function newSession() {
   const host = prefs().host;
-  const list = host ? state.hosts.filter((x) => x.id === host) : state.hosts;
+  const list = host ? state.hosts.filter((x) => x.id === host) : orderedHosts();
   if (list.length === 1 && list[0]) return startNewSession({ hostId: list[0].id, hostName: list[0].name });
   actionSheet(
     t("New session"),
@@ -187,7 +191,7 @@ function fill() {
   const filtering = filterSet(p.filter, p.colors);
   const trimmed = searching || filtering;
   // a set filter reaches across all hosts and projects, whatever host is picked (src/shared/listFilter.ts)
-  const hosts = scopedHosts(state.hosts, p.host, p.filter, p.colors);
+  const hosts = scopedHosts(orderedHosts(), p.host, p.filter, p.colors);
   for (const x of hosts) if (!state.sessions.has(x.id) && !state.sessionErrors.has(x.id)) void loadHost(x.id);
   const open = state.chat?.path ? keyOf(state.chat.hostId, state.chat.path) : "";
   const keep = (r: ListRow) =>
@@ -199,6 +203,8 @@ function fill() {
   const projectRows = (pr: Project) => (rowsByHost.get(pr.hostId) ?? []).filter((r) => projectIdOf(r) === pr.id);
   const inProject = new Set(shownProjects.flatMap((pr) => projectRows(pr).map((r) => r.key)));
   const visible: string[] = [];
+  // a single chosen host stands alone: its folder (maybe closed) would only hide it
+  const inFolders = hosts.length > 1;
 
   view.journal?.replaceChildren(...journalButtons());
   const out: (HTMLElement | null)[] = [];
@@ -219,50 +225,52 @@ function fill() {
   // while searching the hits take the top; the reminders come back with the whole list
   out.push(searching ? null : remindersBlock(), hitsBlock());
 
-  for (const host of hosts) {
-    const all = rowsByHost.get(host.id) ?? [];
-    const own = all.filter((r) => !inProject.has(r.key));
+  const ownRows = (host: HostRecord) => (rowsByHost.get(host.id) ?? []).filter((r) => !inProject.has(r.key));
+  const hostBlock = (host: HostRecord): HTMLElement | null => {
+    const own = ownRows(host);
     const err = state.sessionErrors.get(host.id);
     const list = state.sessions.get(host.id);
-    if (trimmed && !own.length && !err) continue;
+    if (trimmed && !own.length && !err) return null;
     visible.push(...own.map((r) => r.key));
     const id = `h:${host.id}`;
     // a collapsed host with hits is shown open while a filter is set; the saved state stays
     const closed = effectiveCollapsed(isCollapsed(id), own.length > 0, p.filter, p.colors);
     const where = `SSH · ${host.sshUser ? `${host.sshUser}@` : ""}${host.sshTarget}`;
-    out.push(
+    const box = h("section", { class: `sl-block sl-host ${closed ? "collapsed" : ""}` });
+    const folder = data.meta.places.find((x) => x.id === host.id)?.folder ?? "";
+    box.append(
       h(
-        "section",
-        { class: `sl-block sl-host ${closed ? "collapsed" : ""}` },
+        "div",
+        { class: "sl-block-row" },
+        inFolders && !searching ? hostGrip(box, host.id, host.name, folder) : null,
         h(
-          "div",
-          { class: "sl-block-row" },
-          h(
-            "button",
-            { type: "button", class: "sl-block-head", "aria-expanded": closed ? "false" : "true", onclick: () => toggleCollapsed(id) },
-            h("span", { class: "sl-chev" }, "▾"),
-            h("span", { class: "sl-block-name" }, host.name, h("small", {}, where)),
-            ...marks(own),
-            data.loading.has(host.id) ? h("span", { class: "sl-spin", title: t("Loading …") }) : null,
-            h("span", { class: "sl-count" }, list ? String(own.length) : "…"),
-          ),
-          iconBtn(t("New session on {host}", { host: host.name }), "+", () => startNewSession({ hostId: host.id, hostName: host.name }), "sl-add"),
+          "button",
+          { type: "button", class: "sl-block-head", "aria-expanded": closed ? "false" : "true", onclick: () => toggleCollapsed(id) },
+          h("span", { class: "sl-chev" }, "▾"),
+          h("span", { class: "sl-block-name" }, host.name, h("small", {}, where)),
+          ...marks(own),
+          data.loading.has(host.id) ? h("span", { class: "sl-spin", title: t("Loading …") }) : null,
+          h("span", { class: "sl-count" }, list ? String(own.length) : "…"),
         ),
-        closed
-          ? null
-          : h(
-              "div",
-              { class: "sl-block-body" },
-              err ? h("div", { class: "sl-error" }, err, " ", button(t("Reload"), () => void loadHost(host.id))) : null,
-              !list && !err ? h("div", { class: "sl-hint" }, t("Loading …")) : null,
-              ...sessionSections(own, id, actions, searching),
-              list && !own.length && !trimmed
-                ? h("div", { class: "sl-hint" }, list.length ? t("All sessions are in projects") : t("No sessions yet"))
-                : null,
-            ),
+        iconBtn(t("New session on {host}", { host: host.name }), "+", () => startNewSession({ hostId: host.id, hostName: host.name }), "sl-add"),
+        inFolders ? iconBtn(`${t("More …")} ${host.name}`, "⋯", () => hostSheet(host), "sl-add") : null,
       ),
+      closed
+        ? ""
+        : h(
+            "div",
+            { class: "sl-block-body" },
+            err ? h("div", { class: "sl-error" }, err, " ", button(t("Reload"), () => void loadHost(host.id))) : null,
+            !list && !err ? h("div", { class: "sl-hint" }, t("Loading …")) : null,
+            ...sessionSections(own, id, actions, searching),
+            list && !own.length && !trimmed
+              ? h("div", { class: "sl-hint" }, list.length ? t("All sessions are in projects") : t("No sessions yet"))
+              : null,
+          ),
     );
-  }
+    return box;
+  };
+  out.push(...(inFolders ? hostBlocks(hosts, hostBlock, ownRows) : hosts.map(hostBlock)));
 
   // main projects with their subprojects nested inside (sessionsProjects.ts)
   const projBlock = (pr: Project) => {
@@ -280,7 +288,7 @@ function fill() {
       const blocks = u.projects.map(projBlock).filter((x): x is HTMLElement => !!x);
       if (!u.folder) return blocks[0] ?? null;
       if (trimmed && !blocks.length) return null;
-      return folderBlock(u, isCollapsed(`f:${u.folder}`) ? [] : blocks);
+      return folderBlock(u, blocks, u.projects.flatMap(projectRows));
     })
     .filter((x): x is HTMLElement => !!x);
   if (!trimmed || projBlocks.length) {

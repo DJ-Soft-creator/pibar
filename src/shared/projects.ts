@@ -3,7 +3,8 @@
 // match by folder; a subproject takes sessions through their meta (src/shared/subprojects.ts).
 // Also the order of the list for desktop and webapp: `order` (synced) sorts the projects, main projects can be filed
 // in project folders (`folder`): a folder is one unit of the list, placed where its first project is. Moves renumber
-// `order` and return the changed projects (the webapp saves each of them). Tested in projects.test.ts.
+// `order` and return the changed projects (the webapp saves each of them). The same logic arranges the hosts
+// (`Placed`, src/shared/listFolders.ts). Tested in projects.test.ts.
 
 import type { Project } from "./api";
 import { inFolder } from "./format";
@@ -21,29 +22,37 @@ export function projectAt(list: Project[], hostId: string, cwd: string): Project
   return best;
 }
 
+/** What the order and the folders need to know of an entry (a Project or a HostPlace) */
+export interface Placed {
+  id: string;
+  parentId?: string;
+  folder?: string;
+  order?: number;
+}
+
 /** Folder name of a main project ("" = loose; subprojects never have one) */
-export function folderOf(p: Project): string {
+export function folderOf(p: Placed): string {
   return p.parentId ? "" : (p.folder ?? "").trim();
 }
 
 /** Sort the list in place by `order`; projects without one keep their list order after the arranged ones */
-export function sortProjects(list: Project[]): Project[] {
+export function sortProjects<T extends Placed>(list: T[]): T[] {
   const at = new Map(list.map((p, i) => [p, i]));
-  const key = (p: Project) => (typeof p.order === "number" && p.order > 0 ? p.order : 1e9 + (at.get(p) ?? 0));
+  const key = (p: T) => (typeof p.order === "number" && p.order > 0 ? p.order : 1e9 + (at.get(p) ?? 0));
   return list.sort((a, b) => key(a) - key(b) || (at.get(a) ?? 0) - (at.get(b) ?? 0));
 }
 
 /** A unit of the main list: one loose project or a project folder with its projects */
-export interface ProjectUnit {
+export interface ProjectUnit<T extends Placed = Project> {
   /** "" = a loose project */
   folder: string;
-  projects: Project[];
+  projects: T[];
 }
 
 /** The main projects in display order as units; a folder sits where its first project is */
-export function projectUnits(list: Project[]): ProjectUnit[] {
-  const units: ProjectUnit[] = [];
-  const byFolder = new Map<string, ProjectUnit>();
+export function projectUnits<T extends Placed>(list: T[]): ProjectUnit<T>[] {
+  const units: ProjectUnit<T>[] = [];
+  const byFolder = new Map<string, ProjectUnit<T>>();
   for (const p of sortProjects([...list])) {
     if (p.parentId) continue;
     const f = folderOf(p);
@@ -63,15 +72,15 @@ export function projectUnits(list: Project[]): ProjectUnit[] {
 }
 
 /** Folder names in display order */
-export function projectFolders(list: Project[]): string[] {
+export function projectFolders(list: Placed[]): string[] {
   return projectUnits(list)
     .filter((u) => u.folder)
     .map((u) => u.folder);
 }
 
 /** Give a sequence its places (steps of 10); returns the projects whose `order` changed */
-function number(seq: Project[]): Project[] {
-  const changed: Project[] = [];
+function number<T extends Placed>(seq: T[]): T[] {
+  const changed: T[] = [];
   seq.forEach((p, i) => {
     const o = (i + 1) * 10;
     if (p.order !== o) {
@@ -83,14 +92,14 @@ function number(seq: Project[]): Project[] {
 }
 
 /** Number the main projects in the order of the units; folder changes count as changed too */
-function numberUnits(units: ProjectUnit[], touched: Project[] = []): Project[] {
+function numberUnits<T extends Placed>(units: ProjectUnit<T>[], touched: T[] = []): T[] {
   const changed = number(units.flatMap((u) => u.projects));
   for (const p of touched) if (!changed.includes(p)) changed.push(p);
   return changed;
 }
 
 /** Siblings of a subproject in display order */
-function siblings(list: Project[], p: Project): Project[] {
+function siblings<T extends Placed>(list: T[], p: T): T[] {
   return sortProjects([...list]).filter((x) => (x.parentId ?? "") === (p.parentId ?? ""));
 }
 
@@ -98,7 +107,7 @@ function siblings(list: Project[], p: Project): Project[] {
  * Move a project before or after another one (drag). Subprojects only among their siblings; a main project dropped
  * on one in another folder moves into that folder. Returns the changed projects (empty = nothing moved).
  */
-export function moveProject(list: Project[], fromId: string, toId: string, after: boolean): Project[] {
+export function moveProject<T extends Placed>(list: T[], fromId: string, toId: string, after: boolean): T[] {
   const from = list.find((p) => p.id === fromId);
   const to = list.find((p) => p.id === toId);
   if (!from || !to || from === to || (from.parentId ?? "") !== (to.parentId ?? "")) return [];
@@ -109,7 +118,7 @@ export function moveProject(list: Project[], fromId: string, toId: string, after
     sortProjects(list);
     return changed;
   }
-  const touched: Project[] = [];
+  const touched: T[] = [];
   if (folderOf(from) !== folderOf(to)) {
     from.folder = folderOf(to) || undefined;
     touched.push(from);
@@ -128,7 +137,7 @@ export function moveProject(list: Project[], fromId: string, toId: string, after
  * One step up (-1) or down (+1): a subproject among its siblings, a project in a folder inside the folder, a loose
  * project past the next unit (a whole folder). Returns the changed projects.
  */
-export function stepProject(list: Project[], id: string, delta: -1 | 1): Project[] {
+export function stepProject<T extends Placed>(list: T[], id: string, delta: -1 | 1): T[] {
   const p = list.find((x) => x.id === id);
   if (!p) return [];
   if (p.parentId) {
@@ -161,7 +170,7 @@ export function stepProject(list: Project[], id: string, delta: -1 | 1): Project
 }
 
 /** A whole folder one step up or down among the units. Returns the changed projects */
-export function stepFolder(list: Project[], name: string, delta: -1 | 1): Project[] {
+export function stepFolder<T extends Placed>(list: T[], name: string, delta: -1 | 1): T[] {
   const units = projectUnits(list);
   const i = units.findIndex((u) => u.folder === name);
   const j = i + delta;
@@ -176,12 +185,12 @@ export function stepFolder(list: Project[], name: string, delta: -1 | 1): Projec
  * Move a whole folder before or after another unit (drag): `toFolder` names a folder, otherwise `toProjectId` a loose
  * project (a project inside a folder means its folder). Returns the changed projects.
  */
-export function moveFolder(
-  list: Project[],
+export function moveFolder<T extends Placed>(
+  list: T[],
   name: string,
   to: { folder?: string; projectId?: string },
   after: boolean,
-): Project[] {
+): T[] {
   const units = projectUnits(list);
   const from = units.find((u) => u.folder === name);
   if (!from) return [];
@@ -198,7 +207,7 @@ export function moveFolder(
  * File main projects in a folder ("" = take them out). They go to the end of the folder (a new folder: where the
  * first of them is). Returns the changed projects.
  */
-export function fileInFolder(list: Project[], ids: string[], folder: string): Project[] {
+export function fileInFolder<T extends Placed>(list: T[], ids: string[], folder: string): T[] {
   const name = folder.trim();
   const moving = list.filter((p) => ids.includes(p.id) && !p.parentId && folderOf(p) !== name);
   if (!moving.length) return [];
@@ -223,9 +232,9 @@ export function fileInFolder(list: Project[], ids: string[], folder: string): Pr
 }
 
 /** Rename a folder (or dissolve it with ""): returns the changed projects */
-export function renameFolder(list: Project[], from: string, to: string): Project[] {
+export function renameFolder<T extends Placed>(list: T[], from: string, to: string): T[] {
   const name = to.trim();
-  const changed: Project[] = [];
+  const changed: T[] = [];
   for (const p of list) {
     if (p.parentId || folderOf(p) !== from) continue;
     p.folder = name || undefined;

@@ -250,7 +250,7 @@ test("sync: every user has an own organisation and only the hosts they may use",
   assert.deepEqual(Object.keys(carolState.sessions), [sessionKey("w-mini", "/s/m.jsonl")]);
   assert.equal(carolState.groups["g-carol"]?.value?.name, "Carol's");
   // the admin's organisation is untouched and the admin's sync does not see Carol's
-  assert.deepEqual(ctx.meta.state, { sessions: {}, groups: {}, projects: {} });
+  assert.deepEqual(ctx.meta.state, { sessions: {}, groups: {}, projects: {}, folders: {}, places: {} });
   const adminOut = (await call(ctx, "POST", "/api/sync/meta", { hosts }, adminToken)).json as SyncResponse;
   assert.deepEqual(adminOut.groups, []);
   assert.deepEqual(adminOut.sessionMeta, {});
@@ -295,6 +295,8 @@ test("sync: only a valid API token of an existing user, no login token; revoked 
     { hosts: [], sessionMeta: { "vm|/a": "red" } },
     { hosts: [], groups: [{ name: "no id" }] },
     { hosts: [], projects: [{ id: "p", name: "n", hostId: "vm" }] },
+    { hosts: [], folders: [{ id: "no kind" }] },
+    { hosts: [], places: [{ order: 10 }] },
     { hosts: [], deleted: { sessions: [{ key: "vm|/a" }] } },
   ]) {
     assert.equal((await call(ctx, "POST", "/api/sync/meta", bad, secret)).status, 400, JSON.stringify(bad));
@@ -342,6 +344,30 @@ test("sync: host mapping – desktop ids in, webapp ids stored, desktop ids back
   ctx.meta.setSession(sessionKey("w-mini", "/s/c.jsonl"), { color: "red" });
   const again = (await sync(ctx, secret, {})).json as SyncResponse;
   assert.deepEqual(Object.keys(again.sessionMeta), ["vm|/home/user/.pi/agent/sessions/a.jsonl"]);
+});
+
+test("sync: folders travel both ways, places of the hosts in each side's ids; an older desktop sends neither", async (t) => {
+  const ctx = await start(t);
+  const { secret } = ctx.apiTokens.create("Desk", ctx.adminId);
+  const out = (await sync(ctx, secret, {
+    folders: [{ id: "p:Work", color: "red", collapsed: true, updatedAt: 100 }],
+    places: [
+      { id: "vm", folder: "Lab", order: 10, updatedAt: 100 },
+      { id: "mac", folder: "Lab", order: 20, updatedAt: 100 },
+    ],
+  })).json as SyncResponse;
+  assert.deepEqual(ctx.meta.state.places, { "w-vm": { value: { id: "w-vm", folder: "Lab", order: 10 }, updatedAt: 100 } });
+  assert.deepEqual(out.folders, [{ id: "p:Work", color: "red", collapsed: true, updatedAt: 100 }]);
+  assert.deepEqual(out.places, [{ id: "vm", folder: "Lab", order: 10, updatedAt: 100 }]);
+  // opened on the phone: the desktop gets it, and its older state does not close it again
+  ctx.meta.setFolder("p:Work", { id: "p:Work", color: "red", collapsed: false }, 200);
+  ctx.meta.setPlaces([{ id: "w-vm", order: 10 }], 200);
+  const older = (await sync(ctx, secret, {})).json as SyncResponse;
+  assert.equal(older.folders[0]?.collapsed, false);
+  assert.deepEqual(older.places, [{ id: "vm", order: 10, updatedAt: 200 }]);
+  const gone = (await sync(ctx, secret, { deleted: { folders: [{ id: "p:Work", updatedAt: 300 }] } })).json as SyncResponse;
+  assert.deepEqual(gone.folders, []);
+  assert.deepEqual(gone.deleted.folders, [{ id: "p:Work", updatedAt: 300 }]);
 });
 
 test("sync merge: both sides change different entries – both are kept on both sides", async (t) => {

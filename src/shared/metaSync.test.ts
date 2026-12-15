@@ -58,11 +58,19 @@ describe("stampChanges", () => {
     c.groups = [];
     delete c.sessionMeta["h|/a.jsonl"];
     ({ snap } = stampChanges(c, snap, 2000));
-    expect(c.syncDeleted).toEqual({ sessions: { "h|/a.jsonl": 2000 }, groups: { g1: 2000 }, projects: {} });
+    expect(c.syncDeleted).toEqual({
+      sessions: { "h|/a.jsonl": 2000 },
+      groups: { g1: 2000 },
+      projects: {},
+      folders: {},
+      places: {},
+    });
     expect(buildRequest(c, []).deleted).toEqual({
       sessions: [{ key: "h|/a.jsonl", updatedAt: 2000 }],
       groups: [{ id: "g1", updatedAt: 2000 }],
       projects: [],
+      folders: [],
+      places: [],
     });
     c.groups.push({ id: "g1", name: "Again", color: "", collapsed: false });
     ({ snap } = stampChanges(c, snap, 3000));
@@ -129,6 +137,45 @@ describe("applyResponse", () => {
     expect(isSyncResponse(answer())).toBe(true);
     expect(isSyncResponse({ sessionMeta: {}, groups: [], projects: [] })).toBe(false);
     expect(isSyncResponse(null)).toBe(false);
+  });
+});
+
+describe("folders and places of the hosts", () => {
+  const arranged = (): SyncConfig => ({
+    ...cfg(),
+    folders: [{ id: "p:Work", color: "red", collapsed: true }],
+    places: [{ id: "h", folder: "Lab", order: 10 }],
+  });
+
+  it("are stamped, sent and leave tombstones like the other sections", () => {
+    const c = arranged();
+    let { snap } = stampChanges(c, null, 1000);
+    expect(c.folders![0]!.updatedAt).toBe(1000);
+    expect(buildRequest(c, []).places).toEqual([{ id: "h", folder: "Lab", order: 10, updatedAt: 1000 }]);
+    c.folders![0]!.collapsed = false;
+    ({ snap } = stampChanges(c, snap, 2000));
+    expect(c.folders![0]!.updatedAt).toBe(2000);
+    expect(c.places![0]!.updatedAt).toBe(1000);
+    c.folders = [];
+    stampChanges(c, snap, 3000);
+    expect(buildRequest(c, []).deleted.folders).toEqual([{ id: "p:Work", updatedAt: 3000 }]);
+  });
+
+  it("take newer entries of the webapp; the answer of an older webapp leaves them alone", () => {
+    const c = arranged();
+    stampChanges(c, null, 1000);
+    expect(applyResponse(c, answer()).updated).toBe(0);
+    expect(c.folders).toHaveLength(1);
+    const r = applyResponse(
+      c,
+      answer({
+        folders: [{ id: "p:Work", collapsed: false, updatedAt: 2000 }],
+        places: [{ id: "h", order: 20, updatedAt: 500 }],
+      }),
+    );
+    expect(r.updated).toBe(1);
+    expect(c.folders![0]).toEqual({ id: "p:Work", collapsed: false, updatedAt: 2000 });
+    expect(c.places![0]!.order).toBe(10);
   });
 });
 

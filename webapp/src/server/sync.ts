@@ -4,14 +4,24 @@
 //
 // The desktop keys sessions as "<desktop host id>|<path>" and projects carry a desktop host id; both are mapped with
 // mapDesktopHost (same name or same SSH address). Entries of hosts without a match are neither taken nor answered.
-// Groups are global.
+// Groups and folders are global; the place of a host in the list is mapped like its projects.
 import type { HostRecord } from "./hosts.js";
-import { emptyState, mapDesktopHost, sessionKey, type Entry, type GroupValue, type MetaState, type ProjectValue, type SessionMetaValue } from "./meta.js";
+import {
+  emptyState,
+  isFolderId,
+  mapDesktopHost,
+  sessionKey,
+  type Entry,
+  type GroupValue,
+  type MetaState,
+  type ProjectValue,
+  type SessionMetaValue,
+} from "./meta.js";
 import { isHostKind, isRecord, isString } from "./validation.js";
 
 /** A desktop clock this far ahead is not trusted: its entries count as written now */
 export const MAX_CLOCK_SKEW_MS = 5 * 60_000;
-const LIMITS = { hosts: 200, sessions: 50_000, groups: 2_000, projects: 2_000, valueBytes: 32 * 1024 };
+const LIMITS = { hosts: 200, sessions: 50_000, groups: 2_000, projects: 2_000, folders: 2_000, valueBytes: 32 * 1024 };
 
 export interface DesktopHost {
   id: string;
@@ -21,7 +31,7 @@ export interface DesktopHost {
 }
 
 export interface Tombstone {
-  /** session key or group/project id */
+  /** session key or the id of a group, project, folder or host */
   key: string;
   updatedAt: number;
 }
@@ -32,7 +42,10 @@ export interface SyncRequest {
   sessionMeta: Record<string, Record<string, unknown>>;
   groups: Record<string, unknown>[];
   projects: Record<string, unknown>[];
-  deleted: { sessions: Tombstone[]; groups: Tombstone[]; projects: Tombstone[] };
+  /** Absent in the request of an older desktop, like their deletions */
+  folders: Record<string, unknown>[];
+  places: Record<string, unknown>[];
+  deleted: { sessions: Tombstone[]; groups: Tombstone[]; projects: Tombstone[]; folders: Tombstone[]; places: Tombstone[] };
 }
 
 /** Answer: the merged state for the desktop's mapped hosts, in the desktop's ids */
@@ -40,10 +53,14 @@ export interface SyncResponse {
   sessionMeta: Record<string, Record<string, unknown>>;
   groups: Record<string, unknown>[];
   projects: Record<string, unknown>[];
+  folders: Record<string, unknown>[];
+  places: Record<string, unknown>[];
   deleted: {
     sessions: { key: string; updatedAt: number }[];
     groups: { id: string; updatedAt: number }[];
     projects: { id: string; updatedAt: number }[];
+    folders: { id: string; updatedAt: number }[];
+    places: { id: string; updatedAt: number }[];
   };
   /** Per desktop host: the webapp host it was matched with (name), null = not synced */
   hosts: { id: string; webappHost: string | null }[];
@@ -110,6 +127,12 @@ export function parseSyncRequest(body: unknown): SyncRequest | string {
       return "projects need id, name, hostId and dir";
     }
   }
+  const folders = records(body.folders, "folders", LIMITS.folders);
+  if (typeof folders === "string") return folders;
+  if (!folders.every((f) => isFolderId(f.id))) return "folders need an id p:<name> or h:<name>";
+  const places = records(body.places, "places", LIMITS.folders);
+  if (typeof places === "string") return places;
+  for (const p of places) if (!isString(p.id) || !p.id) return "places need a host id";
   const del = body.deleted ?? {};
   if (!isRecord(del)) return "deleted must be an object";
   const ds = tombstones(del.sessions, "key", LIMITS.sessions);
@@ -118,7 +141,19 @@ export function parseSyncRequest(body: unknown): SyncRequest | string {
   if (typeof dg === "string") return dg;
   const dp = tombstones(del.projects, "id", LIMITS.projects);
   if (typeof dp === "string") return dp;
-  return { hosts, sessionMeta, groups, projects, deleted: { sessions: ds, groups: dg, projects: dp } };
+  const df = tombstones(del.folders, "id", LIMITS.folders);
+  if (typeof df === "string") return df;
+  const dh = tombstones(del.places, "id", LIMITS.folders);
+  if (typeof dh === "string") return dh;
+  return {
+    hosts,
+    sessionMeta,
+    groups,
+    projects,
+    folders,
+    places,
+    deleted: { sessions: ds, groups: dg, projects: dp, folders: df, places: dh },
+  };
 }
 
 export function hostMapping(hosts: DesktopHost[], webHosts: HostRecord[]): HostMapping {
@@ -212,6 +247,19 @@ export function incomingState(req: SyncRequest, map: HostMapping, now = Date.now
     put(st.projects, value.id, { value, updatedAt: clampTime(updatedAt, now) });
   }
   for (const t of req.deleted.projects) put(st.projects, t.key, { value: null, updatedAt: clampTime(t.updatedAt, now) });
+  for (const { updatedAt, ...f } of req.folders) {
+    const id = String(f.id);
+    put(st.folders, id, { value: { ...f, id }, updatedAt: clampTime(updatedAt, now) });
+  }
+  for (const t of req.deleted.folders) put(st.folders, t.key, { value: null, updatedAt: clampTime(t.updatedAt, now) });
+  for (const { updatedAt, ...p } of req.places) {
+    const id = map.toWeb.get(String(p.id));
+    if (id) put(st.places, id, { value: { ...p, id }, updatedAt: clampTime(updatedAt, now) });
+  }
+  for (const t of req.deleted.places) {
+    const id = map.toWeb.get(t.key);
+    if (id) put(st.places, id, { value: null, updatedAt: clampTime(t.updatedAt, now) });
+  }
   return st;
 }
 
@@ -221,7 +269,9 @@ export function outgoingPayload(state: MetaState, map: HostMapping, hosts: Deskt
     sessionMeta: {},
     groups: [],
     projects: [],
-    deleted: { sessions: [], groups: [], projects: [] },
+    folders: [],
+    places: [],
+    deleted: { sessions: [], groups: [], projects: [], folders: [], places: [] },
     hosts: hosts.map((h) => {
       const web = map.toWeb.get(h.id);
       return { id: h.id, webappHost: web ? (webHosts.find((w) => w.id === web)?.name ?? null) : null };
@@ -247,6 +297,16 @@ export function outgoingPayload(state: MetaState, map: HostMapping, hosts: Deskt
     }
     const desk = map.toDesktop.get(e.value.hostId);
     if (desk) out.projects.push({ ...e.value, hostId: desk, updatedAt: e.updatedAt });
+  }
+  for (const [id, e] of Object.entries(state.folders)) {
+    if (e.value) out.folders.push({ ...e.value, updatedAt: e.updatedAt });
+    else out.deleted.folders.push({ id, updatedAt: e.updatedAt });
+  }
+  for (const [host, e] of Object.entries(state.places)) {
+    const id = map.toDesktop.get(host);
+    if (!id) continue;
+    if (e.value) out.places.push({ ...e.value, id, updatedAt: e.updatedAt });
+    else out.deleted.places.push({ id, updatedAt: e.updatedAt });
   }
   return out;
 }

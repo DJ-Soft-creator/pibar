@@ -1,21 +1,27 @@
 // Data behind the session list: session lists of all hosts, the shared organisation (meta_get: session metadata,
-// groups, projects), the colour descriptions of the shared settings, which sessions Pi is working on (pi_list plus
+// groups, projects, folders, places of the hosts), the colour descriptions of the shared settings, which sessions Pi is working on (pi_list plus
 // the "activity" socket messages) and which finished unseen, and the user's own list settings (order, sections,
 // filters, collapsed blocks – saved with the account, so every device shows the same list).
-import { api, type Project, type SessionGroup, type SessionInfo, type SessionMeta } from "@shared/api";
+import { api, type HostPlace, type ListFolder, type Project, type SessionGroup, type SessionInfo, type SessionMeta } from "@shared/api";
 import { errMsg } from "@shared/dom";
+import { folderId, folderLook, orderHosts, patchedLook, placesOf, storePlaces, type FolderKind } from "@shared/listFolders";
 import { COLORS } from "@shared/sessionColors";
 import { sortProjects } from "@shared/projects";
 import type { SessionGroupBy, SessionSort } from "@shared/sessionOrder";
 import { invoke } from "../bridge";
 import { onSocketMessage, onSocketOpen } from "../socketBus";
 import { currentRoute, saveSettings, settings, state } from "../state";
+import type { HostRecord } from "../rest";
 
 /** What meta_get answers (server meta.ts MetaView) */
 export interface MetaView {
   sessionMeta: Record<string, SessionMeta & { remindAt?: number; remindNote?: string; project?: string }>;
   groups: SessionGroup[];
   projects: Project[];
+  /** Colour and open/closed state of the project folders and host folders */
+  folders: ListFolder[];
+  /** Order and folders of the hosts in this user's list */
+  places: HostPlace[];
 }
 
 export type FilterMode = "all" | "active";
@@ -89,7 +95,7 @@ export function toggleGroup(block: string, g: SessionGroup) {
 // ---------------------------------------------------------------- shared data
 
 export const data = {
-  meta: { sessionMeta: {}, groups: [], projects: [] } as MetaView,
+  meta: { sessionMeta: {}, groups: [], projects: [], folders: [], places: [] } as MetaView,
   metaError: "",
   /** Colour name → own description (app_config_get sessionColorLabels) */
   labels: {} as Record<string, string>,
@@ -119,6 +125,26 @@ export function groups(): SessionGroup[] {
 /** Projects in the saved order (@shared/projects sortProjects) */
 export function projects(): Project[] {
   return sortProjects(data.meta.projects);
+}
+
+/** Saved colour and state of a folder */
+export function lookOf(kind: FolderKind, name: string): ListFolder | undefined {
+  return folderLook(data.meta.folders, kind, name);
+}
+
+/** Closed by hand, here or on the desktop; up to 2.0.3 the webapp kept it for itself ("f:<name>" in the list settings) */
+export function folderClosed(kind: FolderKind, name: string): boolean {
+  return lookOf(kind, name)?.collapsed ?? (kind === "p" && isCollapsed(`f:${name}`));
+}
+
+/** The user's hosts in the order of the list */
+export function orderedHosts(): HostRecord[] {
+  return orderHosts(state.hosts, data.meta.places);
+}
+
+/** One place per host, in the order of the list (copies: savePlaces stores what a move changed) */
+export function places(): HostPlace[] {
+  return placesOf(orderedHosts(), data.meta.places);
 }
 
 /** Title shown in the list: own name, otherwise Pi's name or the first message */
@@ -295,6 +321,43 @@ export async function saveProjects(list: Project[]) {
   if (!list.length) return;
   for (const p of list) await invoke("meta_save_project", { project: p });
   await loadMeta();
+}
+
+/** Change colour or state of a folder: shown at once, then saved (a failed save brings the saved state back) */
+export async function saveFolderLook(kind: FolderKind, name: string, patch: Pick<ListFolder, "color" | "collapsed">) {
+  const folder = patchedLook(data.meta.folders, kind, name, patch);
+  data.meta.folders = [...data.meta.folders.filter((f) => f.id !== folder.id), folder];
+  rerender();
+  await invoke("meta_save_folder", { folder }).catch(reloadAndThrow);
+}
+
+/** Forget colour and state of a folder */
+export async function dropFolderLook(kind: FolderKind, name: string) {
+  if (!lookOf(kind, name)) return;
+  const id = folderId(kind, name);
+  data.meta.folders = data.meta.folders.filter((f) => f.id !== id);
+  await invoke("meta_delete_folder", { id }).catch(reloadAndThrow);
+}
+
+/** A folder got another name ("" = dissolved): colour and state go along */
+export async function renameFolderLook(kind: FolderKind, from: string, to: string) {
+  const { color } = lookOf(kind, from) ?? {};
+  const collapsed = folderClosed(kind, from);
+  if (to && (color || collapsed)) await saveFolderLook(kind, to, { color, collapsed });
+  await dropFolderLook(kind, from);
+}
+
+/** Save the places of the hosts a move changed */
+export async function savePlaces(changed: HostPlace[]) {
+  if (!changed.length) return;
+  data.meta.places = storePlaces(data.meta.places, changed);
+  rerender();
+  await invoke("meta_save_places", { places: changed }).catch(reloadAndThrow);
+}
+
+async function reloadAndThrow(e: unknown): Promise<never> {
+  await loadMeta();
+  throw e;
 }
 
 /**

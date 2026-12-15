@@ -1,28 +1,32 @@
-// Project folders in the webapp's session list (like src/main/projectFolders.ts): a named container that files
-// main projects together. A folder is the `folder` field of its projects (@shared/projects projectUnits), so it
-// syncs with the desktop through them. Open/closed is a list setting ("f:<name>"), like the other blocks.
+// Folders in the webapp's session list (like src/main/listFolders.ts and src/main/projectFolders.ts): the collapsible
+// frame with counters and colour that project folders and host folders (sessionsHostFolders.ts) share, their dialogs,
+// and the project folders themselves. Which projects lie in a folder is the `folder` field of the projects
+// (@shared/projects projectUnits); colour and open/closed state are saved per folder (@shared/listFolders). Both sync
+// with the desktop.
 import type { Project } from "@shared/api";
 import { h, openModal, toast } from "@shared/dom";
 import { t } from "@shared/i18n";
+import type { FolderKind } from "@shared/listFolders";
 import { fileInFolder, folderOf, projectFolders, renameFolder, type ProjectUnit } from "@shared/projects";
 import { button } from "../ui";
 import { folderGrip, stepFolderBy } from "./sessionsArrange";
-import { isCollapsed, projects, saveProjects, toggleCollapsed } from "./sessionsData";
-import { actionSheet, run, type SheetItem } from "./sessionsUi";
+import { dropFolderLook, folderClosed, lookOf, projects, renameFolderLook, saveFolderLook, saveProjects } from "./sessionsData";
+import { marks, type ListRow } from "./sessionsRows";
+import { actionSheet, run, swatches, type SheetItem } from "./sessionsUi";
 
 const save = (changed: Project[]) => run(() => saveProjects(changed));
 
-const taken = (name: string, keep = "") => name !== keep && projectFolders(projects()).includes(name);
+// ---------------------------------------------------------------- shared by project folders and host folders
 
-/** Ask for a name; `then` gets the trimmed, free name */
-function nameDialog(title: string, value: string, then: (name: string) => void, keep = "") {
-  const input = h("input", { type: "text", value, placeholder: t("e.g. Customers or Private") });
+/** Ask for another name; `taken` answers with a message when it is in use, `then` gets the trimmed, free name */
+export function renameFolderDialog(title: string, value: string, taken: (name: string) => string, then: (name: string) => void) {
+  const input = h("input", { type: "text", value });
   const done = () => {
     const name = input.value.trim();
     if (!name) return input.focus();
-    if (taken(name, keep)) return toast(t("A project folder with this name exists already."), "err");
+    if (name !== value && taken(name)) return toast(taken(name), "err");
     close();
-    then(name);
+    if (name !== value) then(name);
   };
   input.addEventListener("keydown", (e) => e.key === "Enter" && done());
   const close = openModal(
@@ -33,37 +37,132 @@ function nameDialog(title: string, value: string, then: (name: string) => void, 
   setTimeout(() => input.focus(), 0);
 }
 
-/** New folder: a name and the projects to file in it */
-export function newFolderDialog(first?: Project) {
-  const mains = projects().filter((p) => !p.parentId);
-  if (!mains.length) return toast(t("Create a project first."), "err");
-  const input = h("input", { type: "text", placeholder: t("e.g. Customers or Private") });
-  const boxes = mains.map((p) => {
+export interface NewFolder {
+  title: string;
+  placeholder: string;
+  /** Heading over the boxes and the hint under them */
+  pick: string;
+  hint: string;
+  /** What can go in, `where` = the folder it lies in now */
+  items: { id: string; name: string; where: string; checked: boolean }[];
+  taken: (name: string) => string;
+  /** Message for an empty choice */
+  none: string;
+  save: (ids: string[], name: string) => void;
+}
+
+/** Dialog for a new folder: a name and what goes in */
+export function newFolderModal(o: NewFolder) {
+  const input = h("input", { type: "text", placeholder: o.placeholder });
+  const boxes = o.items.map((it) => {
     const box = h("input", { type: "checkbox" });
-    box.checked = p === first;
-    const where = folderOf(p);
-    return { p, box, row: h("label", { class: "check" }, box, ` ${p.name}`, where ? h("small", {}, ` · ${where}`) : null) };
+    box.checked = it.checked;
+    return { id: it.id, box, row: h("label", { class: "check" }, box, ` ${it.name}`, it.where ? h("small", {}, ` · ${it.where}`) : null) };
   });
   const done = () => {
     const name = input.value.trim();
     if (!name) return input.focus();
-    if (taken(name)) return toast(t("A project folder with this name exists already."), "err");
-    const ids = boxes.filter((b) => b.box.checked).map((b) => b.p.id);
-    if (!ids.length) return toast(t("Choose at least one project for the folder."), "err");
+    if (o.taken(name)) return toast(o.taken(name), "err");
+    const ids = boxes.filter((b) => b.box.checked).map((b) => b.id);
+    if (!ids.length) return toast(o.none, "err");
     close();
-    save(fileInFolder(projects(), ids, name));
+    o.save(ids, name);
   };
   const close = openModal(
-    t("New project folder"),
+    o.title,
     h(
       "div",
       { class: "form" },
       h("label", { class: "field" }, h("span", { class: "field-label" }, t("Name")), input),
-      h("div", { class: "field" }, h("span", { class: "field-label" }, t("Projects in the folder")), h("div", { class: "sl-folder-pick" }, ...boxes.map((b) => b.row))),
-      h("p", { class: "hint" }, t("A folder exists as long as a project is in it.")),
+      h("div", { class: "field" }, h("span", { class: "field-label" }, o.pick), h("div", { class: "sl-folder-pick" }, ...boxes.map((b) => b.row))),
+      h("p", { class: "hint" }, o.hint),
     ),
     [button(t("Cancel"), () => close()), button(t("Save"), done, "primary")],
   );
+}
+
+/** Sheet of a folder: its colour on top, then `items` */
+export function folderSheet(kind: FolderKind, name: string, items: SheetItem[]) {
+  actionSheet(name, items, (close) =>
+    h(
+      "div",
+      { class: "sl-sheet-top" },
+      h("p", { class: "sl-sheet-where" }, t("Colour of the folder")),
+      swatches(lookOf(kind, name)?.color ?? "", (c) => {
+        close();
+        run(() => saveFolderLook(kind, name, { color: c }));
+      }),
+    ),
+  );
+}
+
+export interface FolderFrame {
+  kind: FolderKind;
+  name: string;
+  /** Number of projects or hosts in it, with the tooltip of the number */
+  count: number;
+  countTitle: string;
+  /** Sessions of everything in it, for the counters */
+  rows: ListRow[];
+  closed: boolean;
+  blocks: HTMLElement[];
+  grip: (box: HTMLElement) => HTMLElement | null;
+  sheet: () => void;
+}
+
+/** A folder with its blocks inside. Open, the unread sessions are counted at the blocks inside, not here too */
+export function folderFrame(f: FolderFrame): HTMLElement {
+  const color = lookOf(f.kind, f.name)?.color;
+  const box = h("section", { class: `sl-folder ${f.closed ? "collapsed" : ""} ${color ? `sl-fc pc-${color}` : ""}` });
+  box.append(
+    h(
+      "div",
+      { class: "sl-folder-row" },
+      f.grip(box),
+      h(
+        "button",
+        {
+          type: "button",
+          class: "sl-folder-head",
+          "aria-expanded": f.closed ? "false" : "true",
+          onclick: () => run(() => saveFolderLook(f.kind, f.name, { collapsed: !folderClosed(f.kind, f.name) })),
+        },
+        h("span", { class: "sl-chev" }, "▾"),
+        h("span", { class: "sl-folder-icon", "aria-hidden": "true" }, "📁"),
+        h("span", { class: "sl-folder-name" }, f.name),
+        ...marks(f.closed ? f.rows : f.rows.filter((r) => r.running)),
+        h("span", { class: "sl-count", title: f.countTitle }, String(f.count)),
+      ),
+      h("button", { type: "button", class: "icon-btn sl-add", title: t("More …"), "aria-label": `${t("More …")} ${f.name}`, onclick: f.sheet }, "⋯"),
+    ),
+    f.closed ? "" : h("div", { class: "sl-folder-body" }, ...f.blocks),
+  );
+  return box;
+}
+
+// ---------------------------------------------------------------- project folders
+
+const taken = (name: string) =>
+  projectFolders(projects()).includes(name) ? t("A project folder with this name exists already.") : "";
+
+/** New folder: a name and the projects to file in it */
+export function newFolderDialog(first?: Project) {
+  const mains = projects().filter((p) => !p.parentId);
+  if (!mains.length) return toast(t("Create a project first."), "err");
+  newFolderModal({
+    title: t("New project folder"),
+    placeholder: t("e.g. Customers or Private"),
+    pick: t("Projects in the folder"),
+    hint: t("A folder exists as long as a project is in it."),
+    items: mains.map((p) => ({ id: p.id, name: p.name, where: folderOf(p), checked: p === first })),
+    taken,
+    none: t("Choose at least one project for the folder."),
+    save: (ids, name) =>
+      run(async () => {
+        await dropFolderLook("p", name); // a former folder of this name left its colour and state behind
+        await saveProjects(fileInFolder(projects(), ids, name));
+      }),
+  });
 }
 
 /** Sheet entries of a main project: into another folder, a new one, out of its folder */
@@ -80,12 +179,17 @@ export function folderItems(p: Project): SheetItem[] {
   ];
 }
 
-function folderSheet(name: string) {
-  actionSheet(name, [
+/** Another name for a project folder ("" dissolves it); colour and state go along */
+async function renameTo(from: string, to: string) {
+  await renameFolderLook("p", from, to);
+  await saveProjects(renameFolder(projects(), from, to));
+}
+
+function projectFolderSheet(name: string) {
+  folderSheet("p", name, [
     {
       label: t("Rename …"),
-      onSelect: () =>
-        nameDialog(t("Rename project folder"), name, (v) => save(renameFolder(projects(), name, v)), name),
+      onSelect: () => renameFolderDialog(t("Rename project folder"), name, taken, (v) => run(() => renameTo(name, v))),
     },
     { label: t("Move up"), onSelect: () => stepFolderBy(name, -1) },
     { label: t("Move down"), onSelect: () => stepFolderBy(name, 1) },
@@ -93,36 +197,22 @@ function folderSheet(name: string) {
       label: t("Dissolve folder"),
       desc: t("The projects stay, only without a folder."),
       danger: true,
-      onSelect: () => save(renameFolder(projects(), name, "")),
+      onSelect: () => renameTo(name, ""),
     },
   ]);
 }
 
-/** A folder block with its project blocks inside (none while it is closed) */
-export function folderBlock(u: ProjectUnit, blocks: HTMLElement[]): HTMLElement {
-  const id = `f:${u.folder}`;
-  const closed = isCollapsed(id);
-  const box = h("section", { class: `sl-folder ${closed ? "collapsed" : ""}` });
-  box.append(
-    h(
-      "div",
-      { class: "sl-folder-row" },
-      folderGrip(box, u.folder),
-      h(
-        "button",
-        { type: "button", class: "sl-folder-head", "aria-expanded": closed ? "false" : "true", onclick: () => toggleCollapsed(id) },
-        h("span", { class: "sl-chev" }, "▾"),
-        h("span", { class: "sl-folder-icon", "aria-hidden": "true" }, "📁"),
-        h("span", { class: "sl-folder-name" }, u.folder),
-        h("span", { class: "sl-count", title: t("Projects") }, String(u.projects.length)),
-      ),
-      h(
-        "button",
-        { type: "button", class: "icon-btn sl-add", title: t("More …"), "aria-label": `${t("More …")} ${u.folder}`, onclick: () => folderSheet(u.folder) },
-        "⋯",
-      ),
-    ),
-    closed ? "" : h("div", { class: "sl-folder-body" }, ...blocks),
-  );
-  return box;
+/** A project folder with its project blocks inside */
+export function folderBlock(u: ProjectUnit, blocks: HTMLElement[], rows: ListRow[]): HTMLElement {
+  return folderFrame({
+    kind: "p",
+    name: u.folder,
+    count: u.projects.length,
+    countTitle: t("Projects"),
+    rows,
+    closed: folderClosed("p", u.folder),
+    blocks,
+    grip: (box) => folderGrip(box, u.folder),
+    sheet: () => projectFolderSheet(u.folder),
+  });
 }

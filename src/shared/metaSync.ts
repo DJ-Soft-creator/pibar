@@ -1,12 +1,21 @@
-// Two-way sync of the session-list organisation (session metadata, groups, projects) between the desktop and the
-// webapp (POST /api/sync/meta, webapp/src/server/sync.ts). Pure logic, tested in metaSync.test.ts; the requests
+// Two-way sync of the session-list organisation (session metadata, groups, projects, folders, places of the hosts)
+// between the desktop and the webapp (POST /api/sync/meta, webapp/src/server/sync.ts). Pure logic, tested in metaSync.test.ts; the requests
 // and timers live in src/main/configExchange.ts.
 //
-// Every entry carries `updatedAt` (ms). Instead of touching every place that edits sessionMeta, groups or projects,
+// Every entry carries `updatedAt` (ms). Instead of touching every place that edits one of these sections,
 // stampChanges() compares the config with a snapshot of the last look before each save: new or changed entries get
 // the current time, vanished ones a tombstone in `syncDeleted`. Merging: per entry the newer `updatedAt` wins (on
 // the server and here alike), a tombstone competes with its deletion time.
-import type { AppConfig, HostCfg, Project, SessionGroup, SessionMeta, SyncTombstones } from "./api";
+import type {
+  AppConfig,
+  HostCfg,
+  HostPlace,
+  ListFolder,
+  Project,
+  SessionGroup,
+  SessionMeta,
+  SyncTombstones,
+} from "./api";
 import { isPendingKey } from "./pendingSessions";
 
 /** Tombstones older than this are dropped (every desktop has synced long before) */
@@ -29,14 +38,14 @@ export function hostInfo(h: Pick<HostCfg, "id" | "name" | "kind" | "sshTarget" |
 }
 
 /** What the sync needs of the config (AppConfig or a test object) */
-export type SyncConfig = Pick<AppConfig, "sessionMeta" | "groups" | "projects" | "syncDeleted">;
+export type SyncConfig = Pick<AppConfig, "sessionMeta" | "groups" | "projects" | "folders" | "places" | "syncDeleted">;
+
+/** The synced sections of the config */
+const SECTIONS = ["sessions", "groups", "projects", "folders", "places"] as const;
+type Section = (typeof SECTIONS)[number];
 
 /** JSON of every entry without its updatedAt, as seen at the last stamp */
-export interface Snapshot {
-  sessions: Map<string, string>;
-  groups: Map<string, string>;
-  projects: Map<string, string>;
-}
+export type Snapshot = Record<Section, Map<string, string>>;
 
 type Stamped = { updatedAt?: number };
 
@@ -59,27 +68,33 @@ function body(v: Stamped): string {
   return stable(rest);
 }
 
-function tombstones(cfg: SyncConfig): SyncTombstones {
-  cfg.syncDeleted ??= { sessions: {}, groups: {}, projects: {} };
-  cfg.syncDeleted.sessions ??= {};
-  cfg.syncDeleted.groups ??= {};
-  cfg.syncDeleted.projects ??= {};
-  return cfg.syncDeleted;
+function tombstones(cfg: SyncConfig): Required<SyncTombstones> {
+  const dead = (cfg.syncDeleted ??= { sessions: {}, groups: {}, projects: {} });
+  for (const section of SECTIONS) dead[section] ??= {};
+  return dead as Required<SyncTombstones>;
 }
 
-/** The three sections as key → entry; sessions without a file (pending keys) never take part in the sync */
-function sections(cfg: SyncConfig): Record<keyof Snapshot, Map<string, Stamped>> {
+/** The sections as key → entry; sessions without a file (pending keys) never take part in the sync */
+function sections(cfg: SyncConfig): Record<Section, Map<string, Stamped>> {
   return {
     sessions: new Map(Object.entries(cfg.sessionMeta ?? {}).filter(([k]) => !isPendingKey(k))),
     groups: new Map((cfg.groups ?? []).map((g) => [g.id, g])),
     projects: new Map((cfg.projects ?? []).map((p) => [p.id, p])),
+    folders: new Map((cfg.folders ?? []).map((f) => [f.id, f])),
+    places: new Map((cfg.places ?? []).map((p) => [p.id, p])),
   };
 }
 
 export function snapshot(cfg: SyncConfig): Snapshot {
   const s = sections(cfg);
   const map = (m: Map<string, Stamped>) => new Map([...m].map(([k, v]) => [k, body(v)]));
-  return { sessions: map(s.sessions), groups: map(s.groups), projects: map(s.projects) };
+  return {
+    sessions: map(s.sessions),
+    groups: map(s.groups),
+    projects: map(s.projects),
+    folders: map(s.folders),
+    places: map(s.places),
+  };
 }
 
 /**
@@ -96,7 +111,7 @@ export function stampChanges(
   const dead = tombstones(cfg);
   let changed = false;
   const cur = sections(cfg);
-  for (const section of ["sessions", "groups", "projects"] as const) {
+  for (const section of SECTIONS) {
     const before = prev?.[section];
     for (const [k, v] of cur[section]) {
       const isNew = before ? before.get(k) !== body(v) : !v.updatedAt;
@@ -124,16 +139,22 @@ export function stampChanges(
   return { snap: snapshot(cfg), changed };
 }
 
+type Deleted = { id: string; updatedAt: number }[];
+
 /** Body of POST /api/sync/meta */
 export interface SyncRequest {
   hosts: HostInfo[];
   sessionMeta: Record<string, SessionMeta>;
   groups: SessionGroup[];
   projects: Project[];
+  folders: ListFolder[];
+  places: HostPlace[];
   deleted: {
     sessions: { key: string; updatedAt: number }[];
-    groups: { id: string; updatedAt: number }[];
-    projects: { id: string; updatedAt: number }[];
+    groups: Deleted;
+    projects: Deleted;
+    folders: Deleted;
+    places: Deleted;
   };
 }
 
@@ -142,7 +163,13 @@ export interface SyncResponse {
   sessionMeta: Record<string, SessionMeta>;
   groups: SessionGroup[];
   projects: Project[];
-  deleted: SyncRequest["deleted"];
+  /** Absent in the answer of an older webapp, like their deletions */
+  folders?: ListFolder[];
+  places?: HostPlace[];
+  deleted: Pick<SyncRequest["deleted"], "sessions" | "groups" | "projects"> & {
+    folders?: Deleted;
+    places?: Deleted;
+  };
   /** Per desktop host: the webapp host it matched (name), null = not synced */
   hosts: { id: string; webappHost: string | null }[];
   serverTime: number;
@@ -150,16 +177,22 @@ export interface SyncResponse {
 
 export function buildRequest(cfg: SyncConfig, hosts: HostInfo[]): SyncRequest {
   const dead = tombstones(cfg);
+  const gone = (section: Exclude<Section, "sessions">) =>
+    Object.entries(dead[section]).map(([id, updatedAt]) => ({ id, updatedAt }));
   return {
     hosts,
     // placeholders of sessions without a file are desktop-only: the webapp must not see them as sessions
     sessionMeta: Object.fromEntries(Object.entries(cfg.sessionMeta ?? {}).filter(([k]) => !isPendingKey(k))),
     groups: cfg.groups ?? [],
     projects: cfg.projects ?? [],
+    folders: cfg.folders ?? [],
+    places: cfg.places ?? [],
     deleted: {
       sessions: Object.entries(dead.sessions).map(([key, updatedAt]) => ({ key, updatedAt })),
-      groups: Object.entries(dead.groups).map(([id, updatedAt]) => ({ id, updatedAt })),
-      projects: Object.entries(dead.projects).map(([id, updatedAt]) => ({ id, updatedAt })),
+      groups: gone("groups"),
+      projects: gone("projects"),
+      folders: gone("folders"),
+      places: gone("places"),
     },
   };
 }
@@ -188,6 +221,8 @@ export interface ApplyCounts {
   /** entries removed because the webapp deleted them later */
   removed: number;
 }
+
+type Item = SessionGroup | Project | ListFolder | HostPlace;
 
 /** Local time of an entry: its stamp, or the time it was deleted here; -1 = unknown here */
 function localTime(entry: Stamped | undefined, deletedAt: number | undefined): number {
@@ -224,10 +259,12 @@ export function applyResponse(cfg: SyncConfig, res: SyncResponse): ApplyCounts &
   const lists = [
     ["groups", (cfg.groups ??= []), res.groups, res.deleted.groups],
     ["projects", (cfg.projects ??= []), res.projects, res.deleted.projects],
+    ["folders", (cfg.folders ??= []), res.folders ?? [], res.deleted.folders ?? []],
+    ["places", (cfg.places ??= []), res.places ?? [], res.deleted.places ?? []],
   ] as const;
   for (const [section, list, incoming, deleted] of lists) {
-    const items = list as (SessionGroup | Project)[];
-    for (const v of incoming as (SessionGroup | Project)[]) {
+    const items = list as Item[];
+    for (const v of incoming as Item[]) {
       const at = v.updatedAt ?? 0;
       const i = items.findIndex((x) => x.id === v.id);
       if (at > localTime(i >= 0 ? items[i] : undefined, dead[section][v.id])) {

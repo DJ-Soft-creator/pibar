@@ -195,6 +195,9 @@ pub struct UiPrefs {
     /// Hosts collapsed in the "All" view
     #[serde(default)]
     pub collapsed_hosts: Vec<String>,
+    /// The host switcher above the list shows only the chosen row
+    #[serde(default)]
+    pub host_tabs_collapsed: bool,
     /// Collapsed date or folder sections of the session list: "<hostId>|<date|folder>|<section>"
     #[serde(default)]
     pub collapsed_sections: Vec<String>,
@@ -385,6 +388,7 @@ impl Default for UiPrefs {
             language: auto(),
             selected_host: all(),
             collapsed_hosts: vec![],
+            host_tabs_collapsed: false,
             collapsed_sections: vec![],
             group_collapsed: HashMap::new(),
             left_collapsed: false,
@@ -569,7 +573,45 @@ pub struct Project {
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
-/// Deleted session entries, groups and projects with the time of the deletion (ms), so the webapp sync can tell
+/// Colour and open/closed state of a project folder or host folder (src/shared/listFolders.ts)
+#[derive(Clone, Serialize, Deserialize, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ListFolder {
+    /// "p:<name>" = project folder, "h:<name>" = host folder
+    pub id: String,
+    /// Colour name such as "blue", empty = none
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub color: String,
+    /// None = never opened or closed by hand
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub collapsed: Option<bool>,
+    /// Last change (ms) for the webapp sync (src/shared/metaSync.ts)
+    pub updated_at: u64,
+    /// Unknown fields (newer UI, webapp) are kept
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
+}
+
+/// Place of a host in the list (src/shared/listFolders.ts)
+#[derive(Clone, Serialize, Deserialize, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HostPlace {
+    /// Host id
+    pub id: String,
+    /// Host folder, empty = loose
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub folder: String,
+    /// Position in the list, None = after the arranged ones
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub order: Option<f64>,
+    /// Last change (ms) for the webapp sync (src/shared/metaSync.ts)
+    pub updated_at: u64,
+    /// Unknown fields (newer UI, webapp) are kept
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
+}
+
+/// Deleted entries of the synced sections with the time of the deletion (ms), so the webapp sync can tell
 /// "deleted here" from "never seen" (src/shared/metaSync.ts)
 #[derive(Clone, Serialize, Deserialize, Debug, Default)]
 #[serde(default)]
@@ -577,6 +619,8 @@ pub struct SyncTombstones {
     pub sessions: HashMap<String, u64>,
     pub groups: HashMap<String, u64>,
     pub projects: HashMap<String, u64>,
+    pub folders: HashMap<String, u64>,
+    pub places: HashMap<String, u64>,
 }
 
 /// Speech to text (dictation). Used by src-tauri/src/voice.rs.
@@ -747,6 +791,12 @@ pub struct AppConfig {
     /// Named project folders in the left column, below the hosts
     #[serde(default)]
     pub projects: Vec<Project>,
+    /// Colour and open/closed state of the project folders and host folders
+    #[serde(default)]
+    pub folders: Vec<ListFolder>,
+    /// Order and folders of the hosts in the list
+    #[serde(default)]
+    pub places: Vec<HostPlace>,
     /// Colour profiles for the chat (thinking, tool calls, answers, own messages)
     #[serde(default)]
     pub color_profiles: Vec<ColorProfile>,
@@ -782,6 +832,8 @@ impl Default for AppConfig {
             session_meta: HashMap::new(),
             groups: vec![],
             projects: vec![],
+            folders: vec![],
+            places: vec![],
             color_profiles: vec![],
             quick_actions: vec![],
             sync_deleted: SyncTombstones::default(),
@@ -935,7 +987,9 @@ mod tests {
             "remindAt":1800000000000,"remindNote":"call","versionsCollapsed":true}},
             "groups":[{"id":"g","name":"W","updatedAt":5,"future":{"a":1}}],
             "projects":[{"id":"p","name":"P","hostId":"h","dir":"~","updatedAt":6}],
-            "syncDeleted":{"sessions":{"h|/old.jsonl":7},"groups":{},"projects":{"q":8}}}"#;
+            "folders":[{"id":"p:F","color":"red","updatedAt":9},{"id":"h:F","collapsed":false}],
+            "places":[{"id":"h","folder":"F","order":10,"updatedAt":4},{"id":"i"}],
+            "syncDeleted":{"sessions":{"h|/old.jsonl":7},"groups":{},"projects":{"q":8},"folders":{"p:G":3}}}"#;
         let cfg: AppConfig = serde_json::from_str(json).unwrap();
         let m = &cfg.session_meta["h|/s.jsonl"];
         assert_eq!((m.updated_at, m.order, m.color.as_str()), (1700000000000, 3.0, "red"));
@@ -949,9 +1003,16 @@ mod tests {
         assert_eq!(back["groups"][0]["future"]["a"], 1);
         assert_eq!(back["projects"][0]["updatedAt"], 6);
         assert_eq!(back["syncDeleted"]["sessions"]["h|/old.jsonl"], 7);
+        assert_eq!(back["syncDeleted"]["folders"]["p:G"], 3);
+        // an unset state or order stays unset: "never touched" is not "open"
+        assert_eq!(back["folders"][0], serde_json::json!({"id":"p:F","color":"red","updatedAt":9}));
+        assert_eq!(back["folders"][1]["collapsed"], false);
+        assert_eq!(back["places"][0], serde_json::json!({"id":"h","folder":"F","order":10.0,"updatedAt":4}));
+        assert_eq!(back["places"][1], serde_json::json!({"id":"i","updatedAt":0}));
         // older files without the sync fields still load
         let old: AppConfig = serde_json::from_str(r#"{"hosts":[]}"#).unwrap();
         assert!(old.sync_deleted.sessions.is_empty());
+        assert!(old.folders.is_empty() && old.places.is_empty() && old.sync_deleted.places.is_empty());
     }
 
     /// An older config file has no `ui.bar`: it loads with the defaults of spec 2.1 and nothing else changes

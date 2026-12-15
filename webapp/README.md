@@ -81,7 +81,7 @@ printed **once** to the server log — copy it from there.
 
 ## Desktop sync
 
-Every user has an own organisation of the session list (names, colours, pins, groups, projects …) in
+Every user has an own organisation of the session list (names, colours, pins, groups, projects, folders …) in
 `DATA_DIR/meta/<user id>.json`. A user without that file starts with a copy of the older shared `DATA_DIR/meta.json`
 (if there is one), so nothing is lost when updating. The desktop signs in under Settings → Webapp (address, user
 name, password; the password is not kept) and then sends its state at start, debounced after every change, every
@@ -94,12 +94,16 @@ its WebView. Body of `POST /api/sync/meta` (ids are the desktop's):
   "sessionMeta": { "vm|/home/user/.pi/agent/sessions/x.jsonl": { "name": "…", "color": "blue", "updatedAt": 1700000000000 } },
   "groups": [{ "id": "g1", "name": "Work", "color": "teal", "collapsed": false, "updatedAt": 1700000000000 }],
   "projects": [{ "id": "p1", "name": "PiBar", "hostId": "vm", "dir": "~/pibar", "collapsed": false, "updatedAt": 1700000000000 }],
+  "folders": [{ "id": "p:Work", "color": "red", "collapsed": true, "updatedAt": 1700000000000 }],
+  "places": [{ "id": "vm", "folder": "Lab", "order": 10, "updatedAt": 1700000000000 }],
   "deleted": { "sessions": [{ "key": "vm|/…/old.jsonl", "updatedAt": 1700000000000 }], "groups": [{ "id": "g0", "updatedAt": 1 }], "projects": [] }
 }
 ```
 
 - Desktop hosts are matched to the webapp hosts **the user may use** by name (case-insensitive) or SSH address
   (`mapDesktopHost`); entries of unmatched hosts are neither stored nor answered. Groups belong to no host.
+- `folders` hold colour and open/closed state of project folders (`p:<name>`) and host folders (`h:<name>`), `places`
+  order and folder of the hosts (id = host). Both may be missing (older desktop), their deletions too.
 - Merge per entry: the newer `updatedAt` wins (ties keep the webapp's), a deletion (tombstone) competes with its
   time. Timestamps more than 5 minutes in the future count as "now". Empty defaults of the desktop ("", false, 0,
   []) are not stored (`tools: []` and `temperature` are kept); unknown fields travel unchanged in both directions.

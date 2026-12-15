@@ -144,7 +144,17 @@ test("meta commands: host rights on session keys and projects; every user has an
   assert.deepEqual(Object.keys(view.sessionMeta), ["h1|/s/a.jsonl"]);
   assert.equal(view.groups.length, 1);
   const otherView = (await reg.get("meta_get")?.run({ user: other } as never, {})) as { sessionMeta: object; groups: unknown[] };
-  assert.deepEqual(otherView, { sessionMeta: {}, groups: [], projects: [] });
+  assert.deepEqual(otherView, { sessionMeta: {}, groups: [], projects: [], folders: [], places: [] });
+  // folders belong to no host, the place of a host needs the right to it
+  await run("meta_save_folder", { folder: { id: "h:Lab", color: "red" } });
+  assert.throws(() => run("meta_save_folder", { folder: { id: "Lab" } }), /p:<name>/);
+  await run("meta_save_places", { places: [{ id: "h1", folder: "Lab", order: 10 }] });
+  assert.throws(() => run("meta_save_places", { places: [{ id: "h1" }, { id: "h2" }] }), /No access/);
+  const arranged = (await run("meta_get", {})) as { folders: unknown[]; places: unknown[] };
+  assert.deepEqual(arranged.folders, [{ id: "h:Lab", color: "red" }]);
+  assert.deepEqual(arranged.places, [{ id: "h1", folder: "Lab", order: 10 }]);
+  await run("meta_delete_folder", { id: "h:Lab" });
+  assert.deepEqual(((await run("meta_get", {})) as { folders: unknown[] }).folders, []);
   const cfg = (await run("app_config_get", {})) as { presets: unknown[] };
   assert.deepEqual(cfg.presets, []);
 });

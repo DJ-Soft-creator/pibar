@@ -929,7 +929,7 @@
   color: color-mix(in srgb, var(--pc) 70%, var(--text));
 }
 
-/* project folders (sessionsFolders.ts): a plain container around project blocks */
+/* folders (sessionsFolders.ts): a plain container around project blocks or host blocks */
 .sl-folder {
   margin: 0 0 12px;
   border: 1px dashed var(--border);
@@ -968,7 +968,24 @@
   transform: rotate(-90deg);
 }
 .sl-folder-body {
+  --pc: initial;
   padding: 0 8px 0 14px;
+}
+/* own colour of a folder: frame, band of the heading and name; what lies in it keeps its own colours */
+.sl-fc {
+  border: 1px solid color-mix(in srgb, var(--pc) 45%, var(--border));
+  border-left: 5px solid var(--pc);
+}
+.sl-fc > .sl-folder-row {
+  background: color-mix(in srgb, var(--pc) 15%, var(--surface));
+  border-radius: calc(var(--radius) - 5px) calc(var(--radius) - 1px) calc(var(--radius) - 1px) calc(var(--radius) - 5px);
+}
+.sl-fc:not(.collapsed) > .sl-folder-row {
+  border-radius: calc(var(--radius) - 5px) calc(var(--radius) - 1px) 0 0;
+  margin-bottom: 8px;
+}
+.sl-fc > .sl-folder-row .sl-folder-name {
+  color: color-mix(in srgb, var(--pc) 70%, var(--text));
 }
 .sl-new-proj-row {
   display: flex;

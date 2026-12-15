@@ -1,4 +1,4 @@
-// Move whole blocks in the left column (a host, a project or a subproject among its siblings) by dragging its grip:
+// Move whole blocks in the left column (a host, a project, a subproject among its siblings, a folder) by its grip:
 // the new position is saved in the config and stays after a restart. Session drags keep their own MIME type
 // (src/main/sessionSelect.ts).
 import { icon } from "../shared/icons";
@@ -6,7 +6,7 @@ import { t } from "../shared/i18n";
 
 const MIME = "application/x-pibar-block";
 
-export type BlockKind = "host" | "project" | "subproject" | "folder";
+export type BlockKind = "host" | "project" | "subproject" | "folder" | "hostfolder";
 type Kind = BlockKind;
 
 /** Block being dragged right now; same-window drags only, so no data round trip is needed on drop */

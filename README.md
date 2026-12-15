@@ -158,6 +158,10 @@ License
   run in the background whose tab is closed); rename, change the folder, the preset, the view or delete via right
   click or `⋯`
   (the sessions stay)
+- **Folders**: file projects in project folders and hosts in host folders – drag a card by its grip onto the folder, or
+  right click it. A folder can have a colour and closes with a click; it counts the sessions that are working and,
+  while it is closed, the unread ones. Order, colour and open/closed state are the same in the webapp. The host switcher
+  above the list shrinks to the chosen host with its `▾`
 - **Project prompt**: a project can carry a **specification** (goal, stack, conventions) that goes into Pi's system
   prompt in every session of the project, and choose **Pi's system prompt**: Pi's default (the specification is
   appended), an **own system prompt** instead of Pi's, or **none** – then only the specification; a badge at the

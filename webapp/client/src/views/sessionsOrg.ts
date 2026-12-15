@@ -11,6 +11,7 @@ import { state } from "../state";
 import { button } from "../ui";
 import { data, deleteGroup, metaOf, prefs, saveGroup, setPrefs, type ListPrefs } from "./sessionsData";
 import { newFolderDialog } from "./sessionsFolders";
+import { newHostFolderDialog } from "./sessionsHostFolders";
 import { projectDialog } from "./sessionsProjectDialog";
 import { ARCHIVE } from "./sessionsRows";
 import { archiveKeys, newGroup } from "./sessionsSheet";
@@ -266,6 +267,7 @@ export function viewSheet() {
       action(t("New group …"), () => void newGroup().catch((e: unknown) => toast(errMsg(e), "err"))),
       action(t("New project …"), () => projectDialog()),
       action(t("New project folder …"), () => newFolderDialog()),
+      ...(state.hosts.length > 1 ? [action(t("New host folder …"), () => newHostFolderDialog())] : []),
       action(t("Tidy up sessions"), () => cleanupDialog()),
     ], false),
   );

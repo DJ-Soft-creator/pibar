@@ -65,6 +65,8 @@ import { answerStarted } from "./autoScroll";
 import { applyChatColors } from "./colors";
 import { broadcastActive } from "./quickBridge";
 import { blockDrop, blockGrip } from "./blockDrag";
+import { hostBlocks, hostMenu, moveHost, moveHostFolder, newHostFolderDialog, orderedHosts } from "./hostFolders";
+import { folderClosed } from "./listFolders";
 import { projects, projectOf, renderProjects } from "./projects";
 import { colorLabelsFor, resolvedById, subprojectOfKey } from "./subprojects";
 import { reminderFor, reminderDialog, renderReminders } from "./reminders";
@@ -228,47 +230,57 @@ function sessionCount(hostId: string): number {
   return (state.sessionsByHost.get(hostId)?.length ?? 0) + unsavedTabs(hostId).length + pending;
 }
 
+function toggleHostTabs() {
+  state.config.ui.hostTabsCollapsed = !state.config.ui.hostTabsCollapsed;
+  saveConfig();
+  renderHosts();
+}
+
 function renderHostTabs() {
   const sel = selectedHost();
   // two or more hosts no longer fit side by side in the narrow column: one row per host, names in full
-  elHostTabs.classList.toggle("stacked", state.config.hosts.length >= 2);
+  const stacked = state.config.hosts.length >= 2;
+  // closed, the rows shrink to the chosen one; a click on it (or on the chevron) brings the others back
+  const closed = stacked && !!state.config.ui.hostTabsCollapsed;
+  elHostTabs.classList.toggle("stacked", stacked);
+  elHostTabs.classList.toggle("collapsed", closed);
   const tab = (id: string, label: string, count: number, st?: { state: string; error?: string }) =>
     h(
       "button",
-      { class: `host-tab ${sel === id ? "active" : ""}`, onclick: () => selectHost(id), title: label },
+      {
+        class: `host-tab ${sel === id ? "active" : ""}`,
+        onclick: () => (closed ? toggleHostTabs() : selectHost(id)),
+        title: closed ? t("Show all hosts") : label,
+      },
       hostStatusDot(st),
       h("span", { class: "host-tab-name" }, label),
       ...hostMarks(id === "all" ? undefined : id),
       h("span", { class: "count" }, String(count)),
     );
-  elHostTabs.replaceChildren(
+  const rows = [
     tab(
       "all",
       t("All"),
       state.config.hosts.reduce((n, x) => n + sessionCount(x.id), 0),
     ),
-    ...state.config.hosts.map((x) => tab(x.id, x.name, sessionCount(x.id), state.hostStatus.get(x.id))),
+    ...orderedHosts().map((x) => tab(x.id, x.name, sessionCount(x.id), state.hostStatus.get(x.id))),
+  ];
+  if (!stacked) return elHostTabs.replaceChildren(...rows);
+  const shown = closed ? rows.filter((x) => x.classList.contains("active")) : rows;
+  const chev = h(
+    "button",
+    {
+      class: "chev",
+      title: closed ? t("Show all hosts") : t("Show only the chosen host"),
+      "aria-expanded": closed ? "false" : "true",
+      onclick: toggleHostTabs,
+    },
+    "▾",
   );
+  elHostTabs.replaceChildren(h("div", { class: "host-tab-first" }, chev, shown[0]!), ...shown.slice(1));
 }
 
 // ---------- List ----------
-
-/** Move a host block before or after another one (drag by the grip); the order in the config is saved */
-function moveHost(fromId: string, toId: string, after: boolean) {
-  const list = state.config.hosts;
-  const from = list.findIndex((x) => x.id === fromId);
-  if (from < 0 || fromId === toId) return;
-  const [moved] = list.splice(from, 1);
-  let to = list.findIndex((x) => x.id === toId);
-  if (to < 0) {
-    list.splice(from, 0, moved);
-    return;
-  }
-  if (after) to += 1;
-  list.splice(to, 0, moved);
-  saveConfig();
-  renderHosts();
-}
 
 /** Session rows of a host: open sessions without a file first, persistent placeholders, then Pi's session list */
 export function hostRows(host: HostCfg): ListRow[] {
@@ -374,7 +386,7 @@ export function renderHosts() {
     : t("Filter the list: what I am working on, or colours");
   const sel = selectedHost();
   // a set filter reaches across all hosts and projects, whatever host tab is chosen (src/shared/listFilter.ts)
-  const hosts = scopedHosts(state.config.hosts, sel, filterMode(), filterColors());
+  const hosts = scopedHosts(orderedHosts(), sel, filterMode(), filterColors());
   const collapsed = new Set(state.config.ui.collapsedHosts ?? []);
   // while searching, the list keeps only what matches the query (the messages themselves are in the block above)
   const query = state.search.query;
@@ -407,80 +419,98 @@ export function renderHosts() {
   const shownProjects = trimmed ? shown.filter((p) => rowsOfProject(p).length > 0) : shown;
   const hitsBlock = searchHitsBlock();
   const chip = only ? filterChip() : null;
+  // sessions in a project's folder are shown under the project, not at the host
+  const ownRows = (host: HostCfg) => rowsOf(host.id).filter((r) => !inProject.has(refKey(r.ref)));
+  // a single chosen host stands alone: its folder (maybe closed) would only hide it
+  const inFolders = hosts.length > 1;
+  const hostBlock = (host: HostCfg) => {
+    const st = state.hostStatus.get(host.id);
+    const list = state.sessionsByHost.get(host.id) ?? [];
+    const openNew = unsavedTabs(host.id);
+    const isCollapsed = effectiveCollapsed(
+      collapsed.has(host.id),
+      rowsOf(host.id).length > 0,
+      filterMode(),
+      filterColors(),
+    );
+    const own = ownRows(host);
+    const where =
+      host.kind === "ssh" ? `SSH · ${host.sshUser ? host.sshUser + "@" : ""}${host.sshTarget}` : t("This computer");
+    // only this heading's own sessions: what runs in a project is counted at the project
+    const act = activityOfRows(own);
+    const menu = (e: MouseEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      hostMenu(e.currentTarget as HTMLElement, host, { x: e.clientX, y: e.clientY });
+    };
+    const box = h(
+      "div",
+      { class: `block host ${isCollapsed ? "collapsed" : ""} ${act.working ? "working" : ""}` },
+      h(
+        "div",
+        { class: "block-head host-head", ...(inFolders ? { oncontextmenu: menu } : {}) },
+        blockGrip("host", host.id, host.name),
+        h(
+          "button",
+          {
+            class: "chev",
+            title: isCollapsed ? t("Expand") : t("Collapse"),
+            onclick: () => toggleCollapsed(host.id),
+          },
+          "▾",
+        ),
+        hostStatusDot(st),
+        h(
+          "span",
+          { class: "host-name", title: hostStatusTitle(st), onclick: () => toggleCollapsed(host.id) },
+          host.name,
+          h("span", { class: "host-where" }, where),
+        ),
+        ...marks(act),
+        h("span", { class: "count" }, String(own.length)),
+        h("button", { class: "icon-btn", title: t("Reload"), onclick: () => loadSessions(host.id) }, "↻"),
+        h(
+          "button",
+          {
+            class: "icon-btn",
+            title: t("New session on {host}", { host: host.name }),
+            onclick: () => newSessionDialog(host.id),
+          },
+          "＋",
+        ),
+      ),
+      isCollapsed
+        ? null
+        : h(
+            "div",
+            { class: "block-body" },
+            st?.state === "err" ? h("div", { class: "host-err" }, st.error ?? "") : null,
+            ...sessionSections(own, "", `h:${host.id}`),
+            own.length || trimmed
+              ? null
+              : list.length === 0 && openNew.length === 0
+                ? st?.state === "ok"
+                  ? h("div", { class: "hint-line" }, t("No sessions yet"))
+                  : null
+                : h("div", { class: "hint-line" }, t("All sessions are in projects")),
+          ),
+    );
+    // a loose host also takes a dragged folder (it moves before or after the host)
+    const loose = !state.config.places?.find((p) => p.id === host.id)?.folder;
+    blockDrop(box, loose ? ["host", "hostfolder"] : "host", host.id, (fromId, after, kind) =>
+      kind === "hostfolder" ? moveHostFolder(fromId, { projectId: host.id }, after) : moveHost(fromId, host.id, after),
+    );
+    return box;
+  };
+  const folderShut = (folder: string, rows: unknown[]) =>
+    effectiveCollapsed(folderClosed("h", folder), rows.length > 0, filterMode(), filterColors());
   elHostList.replaceChildren(
     ...(chip ? [chip] : []),
     ...(hitsBlock ? [hitsBlock] : []),
-    ...shownHosts.map((host) => {
-      const st = state.hostStatus.get(host.id);
-      const list = state.sessionsByHost.get(host.id) ?? [];
-      const openNew = unsavedTabs(host.id);
-      const isCollapsed = effectiveCollapsed(
-        collapsed.has(host.id),
-        rowsOf(host.id).length > 0,
-        filterMode(),
-        filterColors(),
-      );
-      // sessions in a project's folder are shown under the project, not here
-      const own = rowsOf(host.id).filter((r) => !inProject.has(refKey(r.ref)));
-      const where =
-        host.kind === "ssh" ? `SSH · ${host.sshUser ? host.sshUser + "@" : ""}${host.sshTarget}` : t("This computer");
-      // only this heading's own sessions: what runs in a project is counted at the project
-      const act = activityOfRows(own);
-      const box = h(
-        "div",
-        { class: `block host ${isCollapsed ? "collapsed" : ""} ${act.working ? "working" : ""}` },
-        h(
-          "div",
-          { class: "block-head host-head" },
-          blockGrip("host", host.id, host.name),
-          h(
-            "button",
-            {
-              class: "chev",
-              title: isCollapsed ? t("Expand") : t("Collapse"),
-              onclick: () => toggleCollapsed(host.id),
-            },
-            "▾",
-          ),
-          hostStatusDot(st),
-          h(
-            "span",
-            { class: "host-name", title: hostStatusTitle(st), onclick: () => toggleCollapsed(host.id) },
-            host.name,
-            h("span", { class: "host-where" }, where),
-          ),
-          ...marks(act),
-          h("span", { class: "count" }, String(own.length)),
-          h("button", { class: "icon-btn", title: t("Reload"), onclick: () => loadSessions(host.id) }, "↻"),
-          h(
-            "button",
-            {
-              class: "icon-btn",
-              title: t("New session on {host}", { host: host.name }),
-              onclick: () => newSessionDialog(host.id),
-            },
-            "＋",
-          ),
-        ),
-        isCollapsed
-          ? null
-          : h(
-              "div",
-              { class: "block-body" },
-              st?.state === "err" ? h("div", { class: "host-err" }, st.error ?? "") : null,
-              ...sessionSections(own, "", `h:${host.id}`),
-              own.length || trimmed
-                ? null
-                : list.length === 0 && openNew.length === 0
-                  ? st?.state === "ok"
-                    ? h("div", { class: "hint-line" }, t("No sessions yet"))
-                    : null
-                  : h("div", { class: "hint-line" }, t("All sessions are in projects")),
-            ),
-      );
-      blockDrop(box, "host", host.id, (fromId, after) => moveHost(fromId, host.id, after));
-      return box;
-    }),
+    ...(inFolders ? hostBlocks(shownHosts, hostBlock, ownRows, folderShut) : shownHosts.map(hostBlock)),
+    ...(inFolders && !trimmed
+      ? [h("button", { class: "new-proj", onclick: () => newHostFolderDialog() }, `＋ ${t("New host folder …")}`)]
+      : []),
     ...renderProjects(shownProjects, rowsOfProject, trimmed),
   );
   // a view with nothing in it explains itself (and offers the way back to everything)

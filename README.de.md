@@ -168,6 +168,10 @@ MIT-Lizenz
   bleibt; arbeitet eine Session im Projekt, zeigt der Projektkopf den Spinner und die Zähler und die Karte ist eingefärbt
   (auch bei zugeklapptem Projekt und für einen Hintergrund-Lauf, dessen Tab geschlossen ist); per Rechtsklick oder `⋯`
   umbenennen, Ordner, Preset, Ansicht oder das Projekt ändern bzw. löschen (die Sessions bleiben)
+- **Ordner**: Projekte lassen sich in Projektordner sortieren, Hosts in Host-Ordner – Karte am Griff auf den Ordner
+  ziehen oder per Rechtsklick. Ein Ordner kann eine Farbe haben und klappt per Klick zu; er zählt die arbeitenden
+  Sessions und, solange er zugeklappt ist, die ungelesenen. Reihenfolge, Farbe und Auf-/Zuklapp-Status sind in der Webapp
+  dieselben. Der Host-Umschalter über der Liste schrumpft mit `▾` auf den gewählten Host
 - **Projekt-Prompt**: ein Projekt kann eine **Spezifikation** tragen (Ziel, Stack, Konventionen), die in jeder Session
   des Projekts in Pis Systemprompt kommt, und **Pis Systemprompt** wählen: Pi-Standard (die Spezifikation wird
   angehängt), einen **eigenen Systemprompt** statt Pis oder **keinen** – dann nur die Spezifikation; ein Badge am
