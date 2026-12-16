@@ -240,7 +240,7 @@ mod tests {
             color_profile: String::new(),
             default_preset: String::new(),
         };
-        let pre = crate::lock::write_prefix("desktop:1", "/s/a.jsonl");
+        let pre = crate::lock::write_prefix("desktop:1", &crate::lock::path("/s/a.jsonl"));
         let s = pi_script(&h, "~/w", &["--session".into(), "/s/a.jsonl".into()], &pre);
         assert!(s.starts_with("mkdir -p \"$HOME\"/.pibar && echo 'desktop:1' \"$$\""));
         assert!(s.ends_with("cd \"$HOME\"/'w' && exec pi --mode rpc '--session' '/s/a.jsonl'"));

@@ -31,3 +31,5 @@ tokio = { version = "1", features = ["sync", "time"] }
 core-graphics = { version = "0.24", features = ["highsierra"] }
 libc = "0.2"
 core-foundation = "0.10"
+# the quick bar as a panel, so it also opens over apps in full screen (src-tauri/src/barpanel.rs)
+tauri-nspanel = "2.1.1"

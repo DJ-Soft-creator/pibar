@@ -1,8 +1,10 @@
 // Session lock on the host (tasks B9/D1) – the same scripts as src-tauri/src/lock.rs. A session must never run in
 // two Pi processes at once (desktop and webapp). The script that starts Pi writes ~/.pibar/<hash>.lock
 // ("<owner> <pid> <unix seconds>", hash = FNV-1a of the session path as in bg.rs) and then becomes Pi (`exec`), so
-// the pid in the file is Pi's. A lock counts only while that process lives and its command line names the session
-// file (pid reuse); a stale lock is ignored. Owners: "desktop:<instance>" or "webapp:<instance>".
+// the pid in the file is Pi's. A lock counts only while that process lives and is the one that wrote it (pid reuse):
+// it started before the time in the lock. Pi renames its process, so the command line does not tell. A stale lock is
+// ignored. A session without a file yet locks "new-<token>.lock", which moves to its name once Pi has saved it.
+// Owners: "desktop:<instance>" or "webapp:<instance>".
 import { randomBytes } from "node:crypto";
 import { CommandError } from "../commands.js";
 import { sq, type HostExec, type HostTarget } from "./hostexec.js";
@@ -22,16 +24,27 @@ export function lockPath(session: string): string {
   return `"$HOME"/.pibar/${fnv1a(session)}.lock`;
 }
 
+/** Lock file of a Pi process whose session has no file yet */
+export function pendingLockPath(): string {
+  return `"$HOME"/.pibar/new-${randomBytes(8).toString("hex")}.lock`;
+}
+
 /** A new owner id for this process ("webapp:<8 hex>"), so its own locks never block it */
 export function newLockOwner(kind: "webapp" | "desktop"): string {
   return `${kind}:${randomBytes(4).toString("hex")}`;
 }
 
-/** Shell condition: process "$p" lives and its command line names the session file */
-function aliveCheck(session: string): string {
+/**
+ * Shell condition: process "$p" lives and is the one the lock of time "$t" was written for: its command line names the
+ * session file, or it runs since before "$t" (a process that got the pid later started later; 5 s for rounding).
+ */
+export function aliveCheck(session: string): string {
   return (
     `[ -n "$p" ] && kill -0 "$p" 2>/dev/null && ` +
-    `{ ps -ww -p "$p" -o args= 2>/dev/null || ps -p "$p" -o args= 2>/dev/null; } | grep -qF -e ${sq(session)}`
+    `{ { ps -ww -p "$p" -o args= 2>/dev/null || ps -p "$p" -o args= 2>/dev/null; } | grep -qF -e ${sq(session)} || ` +
+    `ps -o etime= -p "$p" 2>/dev/null | awk -v t="\${t%% *}" -v now="$(date +%s)" ` +
+    `'{ n = split($1, a, /[-:]/); s = a[n] + a[n-1] * 60; if (n > 2) s += a[n-2] * 3600; if (n > 3) s += a[n-3] * 86400 } ` +
+    `END { exit !(NR && t > 0 && now - s <= t + 5) }'; }`
   );
 }
 
@@ -53,10 +66,22 @@ export function lockTakeoverScript(session: string): string {
   );
 }
 
-/** Put in front of the Pi start script: writes the lock with the pid of the shell that then becomes Pi */
-export function lockWritePrefix(owner: string, session: string): string {
-  const clean = owner.replace(/[^A-Za-z0-9:._-]/g, "") || "unknown";
-  return `mkdir -p "$HOME"/.pibar && echo ${sq(clean)} "$$" "$(date +%s)" > ${lockPath(session)} && `;
+const cleanOwner = (owner: string) => owner.replace(/[^A-Za-z0-9:._-]/g, "") || "unknown";
+
+/** Put in front of the Pi start script: writes the lock (`file`) with the pid of the shell that then becomes Pi */
+export function lockWritePrefix(owner: string, file: string): string {
+  return `mkdir -p "$HOME"/.pibar && echo ${sq(cleanOwner(owner))} "$$" "$(date +%s)" > ${file} && `;
+}
+
+/**
+ * A running Pi works on another file now (a new session got its file, a fork, another branch): move its lock `file` to
+ * that session, so the old one is free and the new one held. A session another live Pi holds keeps its lock ("held").
+ */
+export function lockMoveScript(owner: string, file: string, session: string): string {
+  return (
+    `a=${file}; f=${lockPath(session)}; if [ -s "$a" ]; then o=; p=; t=; [ -s "$f" ] && read -r o p t < "$f"; ` +
+    `if [ "$o" != ${sq(cleanOwner(owner))} ] && ${aliveCheck(session)}; then echo held; else mv -f "$a" "$f"; fi; fi; true`
+  );
 }
 
 export interface LockHolder {

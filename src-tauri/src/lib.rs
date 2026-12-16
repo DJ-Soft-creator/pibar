@@ -1,5 +1,6 @@
 mod agents;
 mod barcfg;
+mod barpanel;
 mod bg;
 mod config;
 mod diag;
@@ -21,6 +22,7 @@ mod subsession;
 mod temp;
 mod terminal;
 mod voice;
+mod watch;
 mod webapp;
 
 use config::AppConfig;
@@ -186,6 +188,23 @@ async fn pi_open(
     }
     let prompts = pi::Prompts { append: append_prompt, system: system_prompt };
     mgr.open(&app, &host, &cwd, session_path, tools, prompts, screen.as_deref())
+}
+
+/// The session's Pi works on this file now (new session saved, fork, other branch): its lock follows
+#[tauri::command]
+async fn pi_session(app: AppHandle, host_id: String, handle: u32, path: String) -> Result<(), String> {
+    let host = config::find_host(&app, &host_id)?;
+    tauri::async_runtime::spawn_blocking(move || app.state::<PiManager>().move_lock(&host, handle, &path))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// What happened to an open session on the host: size, messages, run in the background, another Pi holding it
+/// (src-tauri/src/watch.rs; src/shared/sessionSync.ts decides what follows)
+#[tauri::command]
+async fn session_watch(app: AppHandle, host_id: String, path: String) -> Result<watch::SessionWatch, String> {
+    let host = config::find_host(&app, &host_id)?;
+    tauri::async_runtime::spawn_blocking(move || watch::look(&host, &path)).await.map_err(|e| e.to_string())?
 }
 
 // ---------- Subagent definitions (src-tauri/src/agents.rs) ----------
@@ -834,7 +853,10 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
 pub fn run() {
     // started as helper for a child process (see disclaim.rs): becomes that program, never returns
     disclaim::run_if_requested();
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.plugin(tauri_nspanel::init());
+    let app = builder
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
         .manage(PiManager::default())
@@ -847,6 +869,7 @@ pub fn run() {
             let handle = app.handle().clone();
             let cfg = config::load(&handle);
             i18n::set(&cfg.ui.language);
+            barpanel::setup(&handle);
             if let Err(e) = quick::register_hotkey(&handle, &cfg.ui.quick_hotkey) {
                 eprintln!("{e}");
             }
@@ -894,6 +917,8 @@ pub fn run() {
             agent_prompt_file,
             project_prompt_file,
             pi_open,
+            pi_session,
+            session_watch,
             pi_send,
             pi_reply,
             pi_close,

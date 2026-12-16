@@ -24,7 +24,8 @@ import { startReminderClock } from "./reminders";
 import { restoreOpenTabs } from "./sessionTabs";
 import { wireSearch } from "./search";
 import { wireToolbarJournal } from "./toolbarJournal";
-import { loadAllSessions, renderHosts, restoreLastSession } from "./sessions";
+import { loadAllSessions, refreshSessionLists, renderHosts, restoreLastSession } from "./sessions";
+import { syncAfterExit, wireSessionSync } from "./sessionSync";
 import { updateBadge, wireActivity } from "./activity";
 import { renderQuickActions } from "./quickActions";
 import { wireConfigAutoSync } from "./configExchange";
@@ -66,7 +67,9 @@ async function init() {
     const tab = state.tabsByHandle.get(e.payload.handle);
     // only the tab that still owns this handle ends here – a restart drops the old handle first, so its
     // late pi-exit (Rust kills asynchronously) cannot mark the new, living Pi as stopped
-    if (exitTargetsTab(tab, e.payload.handle)) tab.onExit(e.payload.stderr);
+    if (!exitTargetsTab(tab, e.payload.handle)) return;
+    tab.onExit(e.payload.stderr);
+    void syncAfterExit(tab);
   });
 
   // Quick bar
@@ -111,6 +114,8 @@ async function init() {
   // the minutes to wait are read from the settings: the bar's countdown follows a change right away
   onConfigSaved(() => void collector.refresh().catch((e) => console.warn("collector refresh failed", e)));
 
+  // open sessions follow what other devices write into them (webapp, another PiBar)
+  wireSessionSync(refreshSessionLists);
   startReminderClock();
   wireActivity();
   window.addEventListener("pibar-activity", () => renderHosts());

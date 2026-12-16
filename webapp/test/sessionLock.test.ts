@@ -17,6 +17,7 @@ import {
   claimSession,
   fnv1a,
   lockCheckScript,
+  lockMoveScript,
   lockPath,
   lockTakeoverScript,
   lockWritePrefix,
@@ -24,6 +25,7 @@ import {
   SessionLockedError,
 } from "../src/server/host/lock.js";
 import { PiManager } from "../src/server/host/pi.js";
+import { watchSession } from "../src/server/host/watch.js";
 import { toTarget, type HostRecord } from "../src/server/hosts.js";
 import { Store } from "../src/server/store.js";
 import { fakeHost, type FakeHost } from "./fakeHost.js";
@@ -68,8 +70,8 @@ test("scripts quote the session path and owner", () => {
   for (const s of [lockCheckScript(evil), lockTakeoverScript(evil)]) {
     assert.ok(s.includes(`-e '/tmp/$(touch pwned)'\\''x.jsonl'`), s);
   }
-  assert.ok(!lockWritePrefix("desktop:1", evil).includes("touch pwned"));
-  assert.ok(lockWritePrefix("webapp:a b;rm", "/x.jsonl").includes("'webapp:abrm'"));
+  assert.ok(!lockWritePrefix("desktop:1", lockPath(evil)).includes("touch pwned"));
+  assert.ok(lockWritePrefix("webapp:a b;rm", lockPath("/x.jsonl")).includes("'webapp:abrm'"));
   assert.deepEqual(parseLockLine("desktop:ab12 4242 1700000000\n"), { owner: "desktop:ab12", kind: "desktop", pid: 4242, since: 1700000000 });
   assert.equal(parseLockLine(""), null);
   assert.equal(parseLockLine("garbage"), null);
@@ -100,8 +102,66 @@ test("lock: written by the start script with Pi's pid; stale and foreign-process
   pi.close(handle);
   const again = await pi.openChecked(f.host, "~", { sessionPath: path });
   assert.equal(again.joined, false);
-  // new sessions (no file yet) write no lock
-  await pi.openChecked(f.host, "~", {});
+});
+
+test("lock: a new session holds one as soon as it has a file; the old file of a switched process is free", async (t) => {
+  const f = fakeHost(t);
+  const web = manager(t, f, "webapp:srv");
+  const desktop = manager(t, f, "desktop:mac");
+  const n = await web.pi.openChecked(f.host, "~", {});
+  await web.pi.send(n.handle, { type: "prompt", message: "hi" });
+  await until(() => !!web.pi.info(n.handle)?.sessionPath);
+  const path = web.pi.info(n.handle)?.sessionPath ?? "";
+  await lockWritten(f, path);
+  await assert.rejects(desktop.pi.openChecked(f.host, "~", { sessionPath: path }), /session-locked:webapp:/);
+
+  // the process moves on to another file (fork, other branch): its lock goes along
+  const next = session(f, "next.jsonl");
+  const out = await f.exec.runShell(f.host, lockMoveScript("webapp:srv", lockPath(path), next));
+  assert.equal(out.trim(), "");
+  assert.ok(!existsSync(lockFile(f, path)));
+  assert.match(readFileSync(lockFile(f, next), "utf8"), /^webapp:srv /);
+  // a session somebody else holds is not taken that way
+  const held = session(f, "held.jsonl");
+  const d = await desktop.pi.openChecked(f.host, "~", { sessionPath: held });
+  await desktop.pi.send(d.handle, { type: "get_state" });
+  await lockWritten(f, held);
+  assert.equal((await f.exec.runShell(f.host, lockMoveScript("webapp:srv", lockPath(next), held))).trim(), "held");
+  assert.match(readFileSync(lockFile(f, held), "utf8"), /^desktop:mac /);
+});
+
+test("session_watch: messages, foreign holder, own runs", async (t) => {
+  const f = fakeHost(t);
+  const path = session(f);
+  const web = manager(t, f, "webapp:srv");
+  const desktop = manager(t, f, "desktop:mac");
+  const look = () => watchSession(f.exec, f.host, web.pi, path);
+  const empty = await look();
+  assert.deepEqual({ ...empty, size: 0 }, { size: 0, messages: 0, background: false, holder: "", since: 0, run: "", busy: false });
+  assert.ok(empty.size > 0);
+
+  const d = await desktop.pi.openChecked(f.host, "~", { sessionPath: path });
+  await desktop.pi.send(d.handle, { type: "prompt", message: "hi" });
+  await until(() => desktop.pi.info(d.handle)?.streaming === false && readFileSync(path, "utf8").includes('"stop"'));
+  const held = await look();
+  assert.equal(held.holder, "desktop");
+  assert.equal(held.messages, 4);
+  assert.ok(held.size > empty.size);
+
+  // taken over: the own lock does not count, own answers change `run`
+  const w = await web.pi.openChecked(f.host, "~", { sessionPath: path, force: true });
+  await web.pi.send(w.handle, { type: "get_state" });
+  const own = await look();
+  assert.equal(own.holder, "");
+  await web.pi.send(w.handle, { type: "prompt", message: "again" });
+  await until(() => web.pi.info(w.handle)?.streaming === true);
+  assert.equal((await look()).busy, true);
+  await until(() => web.pi.info(w.handle)?.streaming === false);
+  const after = await look();
+  assert.equal(after.busy, false);
+  assert.notEqual(after.run, own.run);
+  // a file that is gone is no error
+  assert.equal((await watchSession(f.exec, f.host, web.pi, "/x/sessions/gone.jsonl")).messages, 0);
 });
 
 test("lock: a live foreign owner blocks; force stops it and takes over", async (t) => {

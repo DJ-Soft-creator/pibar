@@ -58,16 +58,19 @@ pub fn start(h: &HostCfg, cwd: &str, session: &str, args: &[String]) -> Result<(
 
 /// Is the session's run still going? false if no pid file exists or the process is gone
 pub fn running(h: &HostCfg, session: &str) -> Result<bool, String> {
+    Ok(hostexec::run_shell(h, &running_script(h, session), None)?.trim() == "yes")
+}
+
+/// Prints "yes" or "no" (see [`running`])
+pub fn running_script(h: &HostCfg, session: &str) -> String {
     let (_, pid) = paths(session);
-    let script = format!(
+    format!(
         "p=$(cat {pid} 2>/dev/null); \
          if [ -n \"$p\" ] && kill -0 \"$p\" 2>/dev/null && ps -p \"$p\" -o args= 2>/dev/null | grep -qF -e {name}; \
          then echo yes; else echo no; fi",
         pid = pid,
         name = sq(&pi_name(h))
-    );
-    let out = hostexec::run_shell(h, &script, None)?;
-    Ok(out.trim() == "yes")
+    )
 }
 
 /// Stop the session's run (SIGTERM) and drop its pid file; the session file keeps whatever Pi wrote so far

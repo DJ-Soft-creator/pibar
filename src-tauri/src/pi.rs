@@ -68,6 +68,8 @@ struct PiProc {
     pending: Pending,
     /// Last ~4000 characters Pi wrote to stderr (warnings, network errors)
     stderr_tail: Arc<Mutex<String>>,
+    /// Its lock file on the host (shell snippet, src-tauri/src/lock.rs); empty for a follower
+    lock_file: Mutex<String>,
 }
 
 /// Pi's tool flags: None = Pi's default, empty = no tools, otherwise an allowlist ("read,bash,…")
@@ -119,6 +121,8 @@ pub struct PiManager {
     procs: Mutex<HashMap<u32, Arc<PiProc>>>,
     next_handle: AtomicU32,
     next_req: AtomicU64,
+    /// Numbers the locks of sessions without a file yet
+    next_lock: AtomicU32,
 }
 
 impl PiManager {
@@ -142,12 +146,32 @@ impl PiManager {
         // project prompt and agent prompt of a subagent session (src-tauri/src/agents.rs)
         args.extend(prompts.args());
         // the start script writes the session lock with Pi's pid (src-tauri/src/lock.rs); lib.rs::pi_open checked it
-        let lock =
-            session_path.as_deref().map(|p| crate::lock::write_prefix(crate::lock::owner(), p)).unwrap_or_default();
+        let lock_file = match session_path.as_deref() {
+            Some(p) => crate::lock::path(p),
+            None => crate::lock::pending_path(self.next_lock.fetch_add(1, Ordering::SeqCst)),
+        };
+        let lock = crate::lock::write_prefix(crate::lock::owner(), &lock_file);
         // screen sharing (src-tauri/src/screen.rs): the extension registers its tools only with PIBAR_SCREEN set
         let pre = format!("{}{lock}", crate::screen::env_prefix(screen));
         let child = hostexec::spawn_pi(host, cwd, &args, &pre)?;
-        self.register(app, child)
+        self.register(app, child, lock_file)
+    }
+
+    /// The process works on this session file now (a new session got its file, a fork, another branch): its lock on
+    /// the host follows. Another live Pi holding that session keeps its lock; the UI then finds out with
+    /// `session_watch`.
+    pub fn move_lock(&self, host: &HostCfg, handle: u32, session: &str) -> Result<(), String> {
+        let Some(proc) = lock(&self.procs).get(&handle).cloned() else { return Ok(()) };
+        let mut file = lock(&proc.lock_file);
+        let target = crate::lock::path(session);
+        if file.is_empty() || *file == target {
+            return Ok(());
+        }
+        let script = crate::lock::move_script(crate::lock::owner(), &file, session);
+        if hostexec::run_shell(host, &script, None)?.trim() != "held" {
+            *file = target;
+        }
+        Ok(())
     }
 
     /// Follow a background run (src-tauri/src/bg.rs): print its log file and stream it like a live Pi, so the UI
@@ -159,11 +183,11 @@ impl PiManager {
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped());
         let child = cmd.spawn().map_err(|e| tr(format!("Start failed: {e}"), format!("Start fehlgeschlagen: {e}")))?;
-        self.register(app, child)
+        self.register(app, child, String::new())
     }
 
     /// Take a spawned Pi (or a follower of a background run) and start its reader and reaper threads
-    fn register(&self, app: &AppHandle, mut child: Child) -> Result<u32, String> {
+    fn register(&self, app: &AppHandle, mut child: Child, lock_file: String) -> Result<u32, String> {
         let stdin = child.stdin.take();
         let stdout = child.stdout.take().ok_or("no stdout")?;
         let stderr = child.stderr.take().ok_or("no stderr")?;
@@ -206,7 +230,7 @@ impl PiManager {
         }
 
         let stdin = stdin.map(Mutex::new);
-        let proc = Arc::new(PiProc { stdin, child, pending, stderr_tail });
+        let proc = Arc::new(PiProc { stdin, child, pending, stderr_tail, lock_file: Mutex::new(lock_file) });
         lock(&self.procs).insert(handle, proc);
         Ok(handle)
     }

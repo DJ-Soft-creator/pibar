@@ -240,6 +240,10 @@ function looking(key: string): boolean {
   return currentRoute() === "chat" && !!c?.path && keyOf(c.hostId, c.path) === key && document.visibilityState === "visible";
 }
 
+/** Session lists older than this are read again when the page comes back on screen */
+const LISTS_MS = 60_000;
+let listsAt = Date.now();
+
 let wired = false;
 /** Listen to the socket once: organisation changes, shared settings, activity of Pi processes */
 export function wireData() {
@@ -261,6 +265,12 @@ export function wireData() {
     }
   });
   onSocketOpen(() => void loadActivity());
+  // back on screen after a while: sessions started or continued on the desktop turn up without pulling to refresh
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible" || Date.now() - listsAt < LISTS_MS) return;
+    listsAt = Date.now();
+    for (const id of state.sessions.keys()) void loadHost(id);
+  });
 }
 
 // ---------------------------------------------------------------- writing the organisation

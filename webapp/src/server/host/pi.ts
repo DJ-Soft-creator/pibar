@@ -13,7 +13,7 @@ import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { createInterface } from "node:readline";
 import { followScript } from "./bg.js";
 import type { HostExec, HostTarget } from "./hostexec.js";
-import { claimSession, lockWritePrefix, newLockOwner } from "./lock.js";
+import { claimSession, lockMoveScript, lockPath, lockWritePrefix, newLockOwner, pendingLockPath } from "./lock.js";
 
 /** How long a single RPC command may take until Pi answers (pi.rs: RPC_TIMEOUT) */
 const RPC_TIMEOUT_MS = 60_000;
@@ -63,6 +63,11 @@ interface PiProc extends PiInfo {
   asking: boolean;
   /** Model the process works with, as far as its answers told (get_state, set_model, cycle_model); null = not known yet */
   model: { provider: string; id: string } | null;
+  /** The host it runs on and its lock file there (shell snippet, lock.ts); "" = none (a follower) */
+  host: HostTarget;
+  lockFile: string;
+  /** Answers started so far */
+  runs: number;
 }
 
 export interface PiListener {
@@ -142,7 +147,7 @@ export class PiManager {
   info(handle: number): PiInfo | null {
     const p = this.procs.get(handle);
     if (!p) return null;
-    const { child: _c, pending: _p, stderr: _s, buffer: _b, seq: _q, lastActivity: _l, asking: _a, model: _m, ...info } = p;
+    const { child: _c, pending: _p, stderr: _s, buffer: _b, seq: _q, lastActivity: _l, asking: _a, model: _m, host: _h, lockFile: _l2, runs: _r, ...info } = p;
     return info;
   }
 
@@ -203,11 +208,12 @@ export class PiManager {
     args.push(...toolArgs(o.tools ?? null));
     args.push(...promptArgs(o));
     // the start script writes the session lock before it becomes Pi (lock.ts)
-    const child = this.exec.spawnPi(host, cwd, args, sessionPath ? lockWritePrefix(this.lockOwner, sessionPath) : "");
-    return { handle: this.register(host, cwd, sessionPath, child, false), joined: false };
+    const lockFile = sessionPath ? lockPath(sessionPath) : pendingLockPath();
+    const child = this.exec.spawnPi(host, cwd, args, lockWritePrefix(this.lockOwner, lockFile));
+    return { handle: this.register(host, cwd, sessionPath, child, false, lockFile), joined: false };
   }
 
-  private register(host: HostTarget, cwd: string, sessionPath: string | null, child: ChildProcessWithoutNullStreams, follow: boolean): number {
+  private register(host: HostTarget, cwd: string, sessionPath: string | null, child: ChildProcessWithoutNullStreams, follow: boolean, lockFile = ""): number {
     const handle = this.nextHandle++;
     const proc: PiProc = {
       handle,
@@ -226,6 +232,9 @@ export class PiManager {
       lastActivity: Date.now(),
       asking: false,
       model: null,
+      host,
+      lockFile,
+      runs: 0,
     };
     this.procs.set(handle, proc);
     this.pump(proc);
@@ -293,7 +302,10 @@ export class PiManager {
   }
 
   private event(p: PiProc, msg: Record<string, unknown>) {
-    if (msg.type === "agent_start") p.streaming = true;
+    if (msg.type === "agent_start") {
+      p.streaming = true;
+      p.runs++;
+    }
     else if (msg.type === "agent_settled") p.streaming = false;
     p.lastActivity = Date.now();
     const seq = ++p.seq;
@@ -348,8 +360,26 @@ export class PiManager {
     if (typeof d.messageCount === "number" && d.messageCount <= 0) return;
     if (d.sessionFile === p.sessionPath) return;
     p.sessionPath = d.sessionFile;
+    void this.moveLock(p, d.sessionFile);
     this.listener?.onPath?.(p.handle);
     for (const l of this.extra) l.onPath?.(p.handle);
+  }
+
+  /** The lock of a process follows its session file (lock.ts: lockMoveScript) */
+  private async moveLock(p: PiProc, session: string) {
+    if (!p.lockFile || p.lockFile === lockPath(session)) return;
+    try {
+      const out = await this.exec.runShell(p.host, lockMoveScript(this.lockOwner, p.lockFile, session), { timeoutMs: 20_000 });
+      if (out.trim() !== "held") p.lockFile = lockPath(session);
+    } catch {
+      /* host not reachable: the session stays without a lock, the next change of the file tries again */
+    }
+  }
+
+  /** What the webapp's own Pi does with a session (watch.ts): answers started so far, and whether it works now */
+  ownRun(hostId: string, sessionPath: string): { run: string; busy: boolean } {
+    const p = this.procs.get(this.findSession(hostId, sessionPath) ?? -1);
+    return p ? { run: `${p.handle}:${p.runs}`, busy: p.streaming } : { run: "", busy: false };
   }
 
   /**

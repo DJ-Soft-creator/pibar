@@ -1,8 +1,10 @@
 //! Session lock on the host (task D1): a session must never run in two Pi processes at once (desktop and webapp).
 //! The script that starts Pi writes `~/.pibar/<hash>.lock` ("<owner> <pid> <unix seconds>", hash as in bg.rs) and
-//! then becomes Pi (`exec`), so the pid in the file is Pi's. A lock counts only while that process lives and its
-//! command line names the session file (pid reuse); stale locks are ignored. Same scripts as the webapp's
-//! webapp/src/server/host/lock.ts. Owners: "desktop:<instance>" (this app run) or "webapp:<instance>".
+//! then becomes Pi (`exec`), so the pid in the file is Pi's. A lock counts only while that process lives and is the
+//! one that wrote it (pid reuse): it started before the time in the lock. Pi renames its process, so the command line
+//! does not tell. Stale locks are ignored. A session without a file yet locks "new-<token>.lock", which moves to its
+//! name once Pi has saved it ([`move_script`]). Same scripts as the webapp's webapp/src/server/host/lock.ts.
+//! Owners: "desktop:<instance>" (this app run) or "webapp:<instance>".
 
 use crate::bg;
 use crate::config::HostCfg;
@@ -15,6 +17,11 @@ pub fn path(session: &str) -> String {
     format!("\"$HOME\"/.pibar/{}.lock", bg::hash(session))
 }
 
+/// Lock file of a Pi process whose session has no file yet; `n` tells the processes of this app run apart
+pub fn pending_path(n: u32) -> String {
+    format!("\"$HOME\"/.pibar/new-{}-{n}.lock", owner().trim_start_matches("desktop:"))
+}
+
 /// Owner id of this app run, so its own locks never block it (a reopen after a close or a crash of Pi)
 pub fn owner() -> &'static str {
     static OWNER: OnceLock<String> = OnceLock::new();
@@ -25,11 +32,17 @@ pub fn owner() -> &'static str {
     })
 }
 
-/// Shell condition: process "$p" lives and its command line names the session file
+/// Is the process of "$p" older than the lock's time "$t"? (`etime` is [[dd-]hh:]mm:ss on Linux and macOS; a process
+/// that got the pid later started later; 5 s for rounding)
+const OLDER_THAN_LOCK: &str = r#"ps -o etime= -p "$p" 2>/dev/null | awk -v t="${t%% *}" -v now="$(date +%s)" '{ n = split($1, a, /[-:]/); s = a[n] + a[n-1] * 60; if (n > 2) s += a[n-2] * 3600; if (n > 3) s += a[n-3] * 86400 } END { exit !(NR && t > 0 && now - s <= t + 5) }'"#;
+
+/// Shell condition: process "$p" lives and is the one the lock was written for – its command line names the session
+/// file, or it runs since before the lock's time
 fn alive_check(session: &str) -> String {
     format!(
         "[ -n \"$p\" ] && kill -0 \"$p\" 2>/dev/null && \
-         {{ ps -ww -p \"$p\" -o args= 2>/dev/null || ps -p \"$p\" -o args= 2>/dev/null; }} | grep -qF -e {}",
+         {{ {{ ps -ww -p \"$p\" -o args= 2>/dev/null || ps -p \"$p\" -o args= 2>/dev/null; }} | grep -qF -e {} || \
+         {OLDER_THAN_LOCK}; }}",
         sq(session)
     )
 }
@@ -54,11 +67,31 @@ pub fn takeover_script(session: &str) -> String {
     )
 }
 
-/// Put in front of the Pi start script: writes the lock with the pid of the shell that then becomes Pi
-pub fn write_prefix(owner: &str, session: &str) -> String {
+fn clean_owner(owner: &str) -> String {
     let clean: String = owner.chars().filter(|c| c.is_ascii_alphanumeric() || ":._-".contains(*c)).collect();
-    let clean = if clean.is_empty() { "unknown".to_string() } else { clean };
-    format!("mkdir -p \"$HOME\"/.pibar && echo {} \"$$\" \"$(date +%s)\" > {} && ", sq(&clean), path(session))
+    if clean.is_empty() {
+        "unknown".to_string()
+    } else {
+        clean
+    }
+}
+
+/// Put in front of the Pi start script: writes the lock (`file`) with the pid of the shell that then becomes Pi
+pub fn write_prefix(owner: &str, file: &str) -> String {
+    format!("mkdir -p \"$HOME\"/.pibar && echo {} \"$$\" \"$(date +%s)\" > {file} && ", sq(&clean_owner(owner)))
+}
+
+/// A running Pi works on another file now (a new session got its file, a fork, another branch): move its lock `file`
+/// to that session, so the old one is free and the new one held. Prints "held" and changes nothing when another live
+/// Pi holds the new one.
+pub fn move_script(owner: &str, file: &str, session: &str) -> String {
+    format!(
+        "a={file}; f={}; if [ -s \"$a\" ]; then o=; p=; t=; [ -s \"$f\" ] && read -r o p t < \"$f\"; \
+         if [ \"$o\" != {} ] && {}; then echo held; else mv -f \"$a\" \"$f\"; fi; fi; true",
+        path(session),
+        sq(&clean_owner(owner)),
+        alive_check(session)
+    )
 }
 
 /// Holder of a live lock
@@ -130,12 +163,13 @@ mod tests {
             assert!(s.contains("-e '/tmp/$(touch pwned)'\\''x.jsonl'"), "{s}");
             assert!(s.contains("kill -0 \"$p\""));
         }
-        assert!(!write_prefix("desktop:1", evil).contains("touch"));
+        assert!(move_script("desktop:1", &pending_path(1), evil).contains("-e '/tmp/$(touch pwned)'\\''x.jsonl'"));
+        assert!(!write_prefix("desktop:1", &path(evil)).contains("touch"));
     }
 
     #[test]
     fn prefix_writes_owner_pid_and_time_before_pi() {
-        let p = write_prefix("desktop:ab;rm -rf", "/s.jsonl");
+        let p = write_prefix("desktop:ab;rm -rf", &path("/s.jsonl"));
         assert!(p.starts_with("mkdir -p \"$HOME\"/.pibar && echo 'desktop:abrm-rf' \"$$\" \"$(date +%s)\" > "));
         assert!(p.ends_with(".lock && "));
     }
@@ -151,6 +185,33 @@ mod tests {
         assert_eq!(parse("x y"), None);
         let e = locked_error(&parse("webapp:1 2 3").unwrap());
         assert!(e.starts_with("session-locked:webapp:3 "));
+    }
+
+    /// Run the check on this computer for a lock with this pid and time
+    #[cfg(unix)]
+    fn check_here(pid: u32, time: u64) -> bool {
+        let script = format!("p={pid}; t={time}; if {}; then echo yes; fi", alive_check("/no/such/session.jsonl"));
+        let out = std::process::Command::new("sh").arg("-c").arg(script).output().unwrap();
+        String::from_utf8_lossy(&out.stdout).trim() == "yes"
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_renamed_process_still_holds_its_lock_but_a_younger_one_does_not() {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+        let mut child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
+        assert!(check_here(child.id(), now + 1));
+        assert!(!check_here(child.id(), now - 3600)); // the pid was reused after the lock was written
+        assert!(!check_here(child.id(), 0));
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(!check_here(child.id(), now + 1));
+    }
+
+    #[test]
+    fn pending_locks_differ_per_process() {
+        assert_ne!(pending_path(1), pending_path(2));
+        assert!(pending_path(1).starts_with("\"$HOME\"/.pibar/new-"));
     }
 
     #[test]

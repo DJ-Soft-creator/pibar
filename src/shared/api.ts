@@ -1,4 +1,5 @@
 // Interface to the Rust core: types and all invoke() calls (counterpart: src-tauri/src/lib.rs)
+import type { SessionWatch } from "./sessionSync";
 import type { CallCfg } from "./callVad";
 import { invoke } from "@tauri-apps/api/core";
 import type { PiResult } from "./piProtocol";
@@ -863,6 +864,10 @@ export const api = {
   bgFollow: (hostId: string, session: string) => invoke<number>("bg_follow", { hostId, session }),
   /** Is the session's run in the background still going? */
   bgRunning: (hostId: string, session: string) => invoke<boolean>("bg_running", { hostId, session }),
+  /** What happened to an open session on the host since the last look (src/shared/sessionSync.ts) */
+  sessionWatch: (hostId: string, path: string) => invoke<SessionWatch>("session_watch", { hostId, path }),
+  /** Desktop: the session's Pi works on this file now (saved, fork, other branch) – its lock on the host follows */
+  piSession: (hostId: string, handle: number, path: string) => invoke<void>("pi_session", { hostId, handle, path }),
   /** Stop the session's run in the background */
   bgStop: (hostId: string, session: string) => invoke<void>("bg_stop", { hostId, session }),
   /** Interactive shell in a pty (src-tauri/src/terminal.rs); returns the terminal id */

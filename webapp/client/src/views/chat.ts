@@ -18,6 +18,7 @@ import { onSocketMessage, onSocketOpen, socketSend } from "../socketBus";
 import { go, openChat, rememberChat, state, type ChatTarget } from "../state";
 import { button } from "../ui";
 import { ChatCall } from "./chatCall";
+import { ChatSync } from "./chatSync";
 import { takeArmedCall } from "./journal";
 import { Composer } from "./chatComposer";
 import { diagnoseDialog, questionDialog, uiRequest } from "./chatDialogs";
@@ -34,6 +35,12 @@ export class ChatView {
   readonly session: ChatSession;
   readonly composer: Composer;
   private readonly call: ChatCall;
+  /** Follows what other devices write into this session */
+  private readonly sync: ChatSync;
+  /** Another Pi holds the session: its file is shown read only */
+  private locked: SessionLock | null = null;
+  /** Pi is being started or joined, or a look's result is being applied */
+  private starting = true;
   private readonly titleEl: HTMLElement;
   private readonly subEl: HTMLElement;
   private readonly modelChip: HTMLButtonElement;
@@ -107,6 +114,22 @@ export class ChatView {
           ? this.callFallback(retry)
           : toast(t("No access to the microphone – allow it for this page in the browser settings."), "err"),
     });
+    this.sync = new ChatSync({
+      target: () => {
+        const s = this.session;
+        const path = this.target.path;
+        // a working subsession holds its own lock; taking part would stop it
+        const busy = this.disposed || this.starting || s.streaming || s.detached || this.locked?.holder === "subsession";
+        return path && !busy ? { hostId: this.target.hostId, path } : null;
+      },
+      mode: () => (this.locked ? "reading" : this.session.alive ? "live" : "stopped"),
+      readOnly: (lock, text) => this.yieldTo(lock, text),
+      background: () => this.followElsewhere(),
+      reload: async () => {
+        await this.dropPi();
+        await this.reattach();
+      },
+    });
     this.statusLine = h("button", { class: "status-line", type: "button", "aria-label": t("Session statistics"), onclick: () => void statsSheet(this.session) });
     this.el = h("div", { class: "chat" }, head, this.scroller, this.activity, this.undoBar, this.questionBar, this.composer.el, this.statusLine);
   }
@@ -136,6 +159,7 @@ export class ChatView {
     try {
       a = await this.session.open();
     } catch (e) {
+      this.starting = false;
       const lock = parseSessionLock(e);
       if (!lock) throw e;
       await this.showLocked(lock);
@@ -163,14 +187,31 @@ export class ChatView {
 
   /**
    * The session runs in another Pi right now (desktop app or another webapp): show its history read-only from the
-   * session file and offer to take it over (the other Pi is stopped then).
+   * session file and offer to take it over (the other Pi is stopped then). ChatSync keeps the view up to date (`text`:
+   * the file as it has just read it).
    */
-  private async showLocked(lock: SessionLock) {
-    this.list.clear();
+  private async showLocked(lock: SessionLock, text?: string) {
+    const again = !!this.locked;
+    this.locked = lock;
+    this.session.alive = false;
+    this.session.streaming = false;
     const path = this.target.path;
+    let jsonl = text ?? "";
+    let failed = "";
+    if (path && text === undefined) {
+      try {
+        jsonl = await api.readSessionFile(this.target.hostId, path);
+      } catch (e) {
+        failed = errMsg(e);
+      }
+      if (this.locked !== lock) return;
+    }
+    this.sync.shown(jsonl);
+    const top = this.scroller.scrollTop;
+    this.list.clear();
     if (path) {
       try {
-        const jsonl = await api.readSessionFile(this.target.hostId, path);
+        if (failed) throw new Error(failed);
         const messages = branchMessages(jsonl);
         for (const m of messages) this.list.renderStored(m);
         // no Pi here: show the model the session works with (from its newest answer)
@@ -184,7 +225,7 @@ export class ChatView {
     const box = h(
       "div",
       { class: "chat-note hint locked" },
-      `${sessionLockText(lock)}${since} ${t("Read only – take it over to write here; the other Pi is stopped then.")}`,
+      `${sessionLockText(lock)}${since} ${t("Read only, new messages appear by themselves. Take it over to write here; the other Pi is stopped then.")}`,
       h(
         "div",
         { class: "err-acts" },
@@ -199,21 +240,54 @@ export class ChatView {
       ),
     );
     this.list.append(box);
-    this.scrollDown(true);
+    // reading further up while new messages come in: stay there
+    if (again && !this.stick) this.scroller.scrollTop = top;
+    else this.scrollDown(true);
+    this.refresh();
+  }
+
+  /** Let go of the webapp's Pi for this chat, so its late pi-exit is not for us */
+  private async dropPi() {
+    const old = this.session.handle;
+    this.session.handle = 0;
+    if (!old) return;
+    socketSend({ type: "unsubscribe", handle: old });
+    await api.piClose(old).catch(() => {});
+  }
+
+  private async yieldTo(lock: SessionLock, text: string) {
+    void this.dropPi();
+    this.questions = [];
+    await this.showLocked(lock, text);
+  }
+
+  /** A run in the background started elsewhere: follow it here */
+  private async followElsewhere() {
+    this.starting = true;
+    try {
+      await this.dropPi();
+      const a = await this.session.follow();
+      await this.afterAttach(a.joined);
+    } finally {
+      this.starting = false;
+    }
   }
 
   private async takeOver() {
+    this.starting = true;
     try {
       this.list.note(t("Starting Pi on {host} …", { host: this.target.hostName }), "loading");
       const a = await this.session.attach(true);
       this.composer.setQuickActions(this.session.shared.quickActions);
       await this.afterAttach(a.joined);
     } catch (e) {
+      this.starting = false;
       this.list.note(errMsg(e), "error");
     }
   }
 
   private async afterAttach(joined: boolean) {
+    this.locked = null;
     this.waiting = [];
     socketSend({ type: "subscribe", handle: this.session.handle, since: this.session.seq });
     this.list.setMode(this.session.viewMode());
@@ -226,17 +300,22 @@ export class ChatView {
       await this.session.ready(joined);
       if (this.target.path) void refreshBranches(this);
     }
+    this.starting = false;
+    this.sync.reset();
+    void this.sync.now();
     this.refresh();
   }
 
   /** Start Pi again (after it stopped, a tool change, a run in the background) */
   async reattach() {
+    this.starting = true;
     try {
       this.list.clear();
       this.list.note(t("Starting Pi on {host} …", { host: this.target.hostName }), "loading");
       const a = await this.session.attach();
       await this.afterAttach(a.joined);
     } catch (e) {
+      this.starting = false;
       const lock = parseSessionLock(e);
       if (lock) await this.showLocked(lock);
       else this.list.note(errMsg(e), "error");
@@ -274,6 +353,7 @@ export class ChatView {
 
   dispose() {
     this.disposed = true;
+    this.sync.stop();
     this.call.end();
     for (const u of this.unlisten) u();
     this.unlisten = [];
@@ -303,11 +383,14 @@ export class ChatView {
     }
     switch (ev.type) {
       case "agent_start":
+        this.sync.reset();
         this.questions = [];
         this.undoBar.hidden = true;
         if (chatSettings().autoScroll !== "off") this.stick = true;
         break;
       case "agent_settled":
+        this.sync.reset();
+        void this.sync.now();
         this.list.endTurn();
         this.questions = findQuestions(this.list.lastText);
         this.call.answered(this.list.lastText);
@@ -344,6 +427,8 @@ export class ChatView {
     );
     this.list.append(box);
     this.refresh();
+    // probably another device took the session over: then show what happens there
+    void this.sync.afterExit();
   }
 
   private async backgroundDone(ok: boolean, stderr: string) {
@@ -454,7 +539,7 @@ export class ChatView {
   async send(text: string, att: FileAttachment[], when: QueueWhen): Promise<boolean> {
     const s = this.session;
     if (!s.alive) {
-      toast(t("Pi has stopped."), "err");
+      toast(this.locked ? t("This session is in use on another device. Take it over to write here.") : t("Pi has stopped."), "err");
       return false;
     }
     const images = att.filter((a) => a.kind === "image").map((a) => ({ data: (a as { data: string }).data, mimeType: a.mimeType }));
@@ -464,6 +549,13 @@ export class ChatView {
     if (images.length && !s.modelTakesImages()) toast(t("This model may not read images."));
     this.questions = [];
     try {
+      // what another device wrote meanwhile comes first, otherwise the history would split
+      if (!s.streaming) await this.sync.beforeSend();
+      if (this.locked || (s.detached && !s.background)) {
+        toast(t("This session is in use on another device. Take it over to write here."), "err");
+        return false;
+      }
+      this.sync.reset();
       if (s.background && !s.streaming && !images.length && s.target.path) {
         const live = s.handle;
         const ok = await s.sendToBackground(message);

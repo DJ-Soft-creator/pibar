@@ -55,7 +55,10 @@ import { icon, IconName } from "../shared/icons";
 import type { Attachment } from "./composerTools";
 import { diagnoseDialog } from "./diagnose";
 import { branchMessages, lastModel, parseSessionLock, type SessionLock } from "../shared/sessionLock";
+import { freshSync, turnDone } from "../shared/sessionSync";
+import { keepScroll } from "./autoScroll";
 import { askSessionLock, readOnlyBanner } from "./sessionLock";
+import { syncBeforeSend } from "./sessionSync";
 import { saveConfig, state } from "./state";
 import { newPendingId } from "../shared/pendingSessions";
 
@@ -297,6 +300,14 @@ export class SessionTab {
   readOnly: SessionLock | null = null;
   /** The next start takes the session over from the other Pi (lock on the host) */
   private forceOpen = false;
+  /** The next start reads along without asking when another Pi holds the session (it was not the user who started it) */
+  private quietOpen = false;
+  /** What the last look at the session file on the host showed (src/main/sessionSync.ts) */
+  sync = freshSync();
+  /** Counts what this tab does with the session itself; a look that overlaps with it does not count */
+  syncEpoch = 0;
+  /** The read-only view ends with a complete answer */
+  fileDone = true;
   /** The current run in the background reported agent_settled (otherwise it ended without an answer) */
   private bgSettled = false;
   /** The user stopped the current run in the background (no answer is not an error then) */
@@ -395,7 +406,19 @@ export class SessionTab {
 
   // ---------- Lifecycle ----------
 
+  /** Pi is being started again right now */
+  get isRestarting(): boolean {
+    return this.restarting !== null;
+  }
+
+  /** This tab changes the session itself: compare the file only with what comes after that */
+  private resetSync() {
+    this.sync = freshSync();
+    this.syncEpoch++;
+  }
+
   async start(onHandle?: (tab: SessionTab) => void) {
+    this.resetSync();
     this.note(this.sessionPath ? t("Loading session …") : t("Starting new session …"));
     const handle = await this.openPi();
     if (handle === null) return;
@@ -415,6 +438,7 @@ export class SessionTab {
     await this.applyChoice();
     await this.applyContext();
     await this.applyTemperature();
+    this.resetSync();
     this.cb.onStateChange(this);
   }
 
@@ -446,14 +470,16 @@ export class SessionTab {
     const open = (force: boolean) =>
       api.piOpen(this.hostId, this.cwd, this.sessionPath ?? undefined, this.toolset, prompts, force, this.screenMode);
     const force = this.forceOpen;
+    const quiet = this.quietOpen;
     this.forceOpen = false;
+    this.quietOpen = false;
     try {
       return await open(force);
     } catch (e) {
       const lock = parseSessionLock(e);
       if (!lock || !this.sessionPath) throw e;
       // a subsession that is still working: watch it live, no question (taking over would stop the run)
-      if (lock.holder !== "subsession" && (await askSessionLock(lock)) === "takeover") return open(true);
+      if (!quiet && lock.holder !== "subsession" && (await askSessionLock(lock)) === "takeover") return open(true);
       await this.showReadOnly(lock);
       return null;
     }
@@ -465,8 +491,14 @@ export class SessionTab {
     this.alive = false;
     const text = await api.readSessionFile(this.hostId, this.sessionPath ?? "");
     if (lock.holder === "subsession") this.followSubsession(text);
-    this.el.querySelectorAll(".msg.note.loading").forEach((n) => n.remove());
+    keepScroll(() => this.renderReadOnly(lock, text));
+    this.cb.onStateChange(this);
+  }
+
+  private renderReadOnly(lock: SessionLock, text: string) {
+    this.clearView();
     const messages = branchMessages(text);
+    this.fileDone = turnDone(messages);
     for (const m of messages) this.renderStored(m);
     // no Pi here: show the model the session works with (from its newest answer), not an empty or default one
     const lm = lastModel(messages);
@@ -478,7 +510,50 @@ export class SessionTab {
         this.restart().catch((e) => toast(errMsg(e), "err"));
       }),
     );
+  }
+
+  /** Let go of this tab's Pi process; its late pi-exit cannot end the tab any more (see restart) */
+  private async dropPi() {
+    const old = this.handle;
+    this.handle = 0;
+    if (!old) return;
+    state.tabsByHandle.delete(old);
+    // also after Pi ended by itself: frees its entry in the Rust core
+    await api.piClose(old).catch(() => {});
+  }
+
+  /**
+   * Another device works in this session: show its file (`text`) read only, also again when it has changed. A Pi
+   * process still running here is out of date and ends, so the two never write into the same file.
+   */
+  yieldTo(lock: SessionLock, text: string) {
+    void this.dropPi();
+    this.readOnly = lock;
+    this.alive = false;
+    this.queue = { steering: [], followUp: [] };
+    this.questions = [];
+    keepScroll(() => this.renderReadOnly(lock, text));
     this.cb.onStateChange(this);
+  }
+
+  /** A run in the background started on another device: follow it like one of this tab */
+  async followElsewhere(): Promise<void> {
+    await this.dropPi();
+    this.readOnly = null;
+    this.el.querySelectorAll(".readonly-lock").forEach((n) => n.remove());
+    await this.followBackground();
+  }
+
+  /** Start Pi again because the session changed elsewhere (not asked for by the user, so without a question) */
+  async reload(): Promise<void> {
+    this.quietOpen = true;
+    try {
+      await this.restart();
+    } catch (e) {
+      // the view is empty by now: say why, with the button to connect again
+      this.readOnly = null;
+      this.onExit(errMsg(e));
+    }
   }
 
   /** Start Pi again in the same session (after a crash, a lost connection or a tool change); the model chosen here
@@ -491,13 +566,7 @@ export class SessionTab {
       if (prev) await prev.catch(() => {});
       // Drop the old handle before pi_close (like detach/closeSession): Rust emits its pi-exit asynchronously
       // afterwards, and that late event must not end this tab – the new Pi is starting or already alive
-      const old = this.handle;
-      this.handle = 0;
-      if (old) {
-        state.tabsByHandle.delete(old);
-        // also after Pi ended by itself: frees its entry in the Rust core
-        await api.piClose(old).catch(() => {});
-      }
+      await this.dropPi();
       this.clearView();
       await this.keepModel(() => this.start(this.cb.onHandle));
     })();
@@ -531,7 +600,6 @@ export class SessionTab {
       }
       const text = await api.readSessionFile(this.hostId, this.sessionPath ?? "").catch(() => shown);
       if (text === shown) return this.followSubsession(shown);
-      this.clearView();
       await this.showReadOnly(lock);
     }, 2000);
   }
@@ -563,6 +631,7 @@ export class SessionTab {
       if (r?.cancelled) return null;
       const st = await api.pi(this.handle, { type: "get_state" });
       this.sessionPath = (st.messageCount ?? 0) > 0 ? (st.sessionFile ?? null) : null;
+      this.moveLock();
       this.model = st.model ?? this.model;
       this.thinkingLevel = st.thinkingLevel ?? this.thinkingLevel;
       this.sessionId = st.sessionId ?? "";
@@ -612,6 +681,7 @@ export class SessionTab {
       if (r?.cancelled) return false;
       await this.refreshState();
       this.sessionPath = path;
+      this.moveLock();
       this.clearView();
       await this.loadHistory();
       this.cb.onStateChange(this);
@@ -651,8 +721,18 @@ export class SessionTab {
     this.thinkingLevel = st.thinkingLevel ?? "";
     this.sessionId = st.sessionId ?? "";
     this.streaming = !!st.isStreaming;
-    if (st.sessionFile && (st.messageCount ?? 0) > 0) this.sessionPath = st.sessionFile;
+    if (st.sessionFile && (st.messageCount ?? 0) > 0 && st.sessionFile !== this.sessionPath) {
+      this.sessionPath = st.sessionFile;
+      this.moveLock();
+    }
     if (st.sessionName) this.title = st.sessionName;
+  }
+
+  /** Pi works on another file now (new session saved, fork, other branch): the session lock on the host follows */
+  private moveLock() {
+    this.resetSync();
+    if (!this.sessionPath || !this.handle) return;
+    api.piSession(this.hostId, this.handle, this.sessionPath).catch((e) => console.warn("session lock not moved", e));
   }
 
   async refreshModels() {
@@ -731,6 +811,7 @@ export class SessionTab {
       await this.sendToBackground(text, images, when);
       return;
     }
+    if (!this.streaming) await this.catchUp();
     this.questions = [];
     // the state before this message, so "go back" can restore the files Pi is about to change
     if (!this.streaming) await this.rememberFiles();
@@ -742,7 +823,18 @@ export class SessionTab {
       cmd.streamingBehavior = when;
       if (images.length) this.queuedImages.set(message, images);
     }
+    this.resetSync();
     await api.pi(this.handle, cmd);
+  }
+
+  /**
+   * Before a message: load what another device wrote into this session meanwhile. Throws when somebody works in it
+   * right now – the message then stays with the caller (the input, the queue).
+   */
+  private async catchUp() {
+    await syncBeforeSend(this);
+    if (this.readOnly || this.detached)
+      throw new Error(t("This session is in use on another device. Take it over to write here."));
   }
 
   /** No Git repository (or no Git): no file states for this session, "go back" then only touches the conversation */
@@ -794,6 +886,14 @@ export class SessionTab {
     if (!this.sessionPath) {
       await this.send(text, images);
       return true;
+    }
+    if (!this.detached) {
+      try {
+        await this.catchUp();
+      } catch (e) {
+        toast(errMsg(e), "err");
+        return false;
+      }
     }
     await this.rememberFiles();
     const message = withPlanMode(withAnswerStyle(text, state.config.ui.answerMode), this.planMode);
@@ -1342,6 +1442,7 @@ export class SessionTab {
         this.reqStart = performance.now();
         this.firstToken = 0;
         if (ev.type === "turn_start") break;
+        this.resetSync();
         this.cb.onAnswerStart(this);
         this.lastText = "";
         this.failed = false;
@@ -1355,6 +1456,7 @@ export class SessionTab {
           void this.finishBackground("");
           break;
         }
+        this.resetSync();
         this.streaming = false;
         this.activity = "";
         this.questions = findQuestions(this.lastText);

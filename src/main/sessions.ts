@@ -103,6 +103,7 @@ import {
 } from "./sessionSelect";
 import { SessionTab, TabCallbacks, UserAction } from "./sessionTab";
 import { settingsDialog } from "./settings";
+import { syncTab } from "./sessionSync";
 import { saveConfig, state } from "./state";
 import { focusSessionTab, refreshTermTabs } from "./terminal";
 
@@ -146,6 +147,20 @@ export async function loadSessions(hostId: string) {
     state.hostStatus.set(hostId, { state: "err", error: errMsg(e) });
   }
   renderHosts();
+}
+
+/** Read the lists of all hosts again without showing it: sessions started on another device turn up (sessionSync.ts) */
+export async function refreshSessionLists(): Promise<void> {
+  const changed = await Promise.all(
+    state.config.hosts.map(async (x) => {
+      const list = await api.listSessions(x.id).catch(() => null);
+      if (!list || JSON.stringify(list) === JSON.stringify(state.sessionsByHost.get(x.id))) return false;
+      state.sessionsByHost.set(x.id, list);
+      state.hostStatus.set(x.id, { state: "ok" });
+      return true;
+    }),
+  );
+  if (changed.includes(true)) renderHosts();
 }
 
 export function loadAllSessions() {
@@ -1416,6 +1431,8 @@ export const tabCallbacks: TabCallbacks = {
     renderHosts();
     // the answer ends with a choice question: open the answer dialog right away (the bar above the input reopens it)
     if (x === state.active && x.questions.length && document.hasFocus()) openQuestions(x);
+    // remember the file as it is now: what comes on top of that was written on another device
+    void syncTab(x);
   },
 };
 
@@ -1475,6 +1492,7 @@ export async function openSession(
     }
   }
   state.tabs.set(tab.key, tab);
+  void syncTab(tab);
   renderToolbar();
   renderHosts();
   renderFiles();
@@ -1491,6 +1509,8 @@ export function activate(tab: SessionTab) {
   clearUnread(tab.key);
   broadcastActive();
   showTab(tab, prev);
+  // it may have gone on elsewhere while another session was on screen
+  void syncTab(tab);
   focusSessionTab(tab);
   closeEditor();
   renderToolbar();

@@ -1328,8 +1328,8 @@ const de = {
   "Back to the model's default": "Zurück zum Standard des Modells",
   "Needs PiBar's temperature extension on this host.": "Braucht PiBars Temperatur-Erweiterung auf diesem Host.",
   since: "seit",
-  "Read only – take it over to write here; the other Pi is stopped then.":
-    "Nur lesen – übernimm sie, um hier zu schreiben; der andere Pi wird dann beendet.",
+  "Read only, new messages appear by themselves. Take it over to write here; the other Pi is stopped then.":
+    "Nur lesen, neue Nachrichten erscheinen von selbst. Übernimm sie, um hier zu schreiben; der andere Pi wird dann beendet.",
   // (end of webapp: chat)
   // webapp: sessions & organisation – new keys go above the end line of this section
   "(shortened)": "(gekürzt)",
@@ -1391,6 +1391,9 @@ const de = {
     "Melde dich mit deinem Benutzer der Webapp an; abgeglichen werden dann deine eigenen Namen, Farben, Gruppen und Projekte.",
   "This session is open in the desktop app right now.": "Diese Session ist gerade in der Desktop-App offen.",
   "This session is open in the webapp right now.": "Diese Session ist gerade in der Webapp offen.",
+  "This session is being continued somewhere else right now.": "Diese Session wird gerade woanders weitergeführt.",
+  "This session is in use on another device. Take it over to write here.":
+    "Diese Session wird gerade auf einem anderen Gerät benutzt. Übernimm sie, um hier zu schreiben.",
   "Not synced yet.": "Noch nicht abgeglichen.",
   "Last sync {when} failed: {error}": "Letzter Abgleich {when} fehlgeschlagen: {error}",
   "Last sync {when}: {updated} received, {removed} removed.":
@@ -1411,7 +1414,7 @@ const de = {
     "„Nur lesen“ zeigt den Verlauf, ohne Pi zu starten. „Übernehmen“ beendet Pi dort und macht hier weiter.",
   "Read only": "Nur lesen",
   "Take over": "Übernehmen",
-  "Read only – Pi is not started here.": "Nur lesen – Pi wird hier nicht gestartet.",
+  "Read only, new messages appear by themselves.": "Nur lesen, neue Nachrichten erscheinen von selbst.",
   "Read only – take the session over to write.": "Nur lesen – übernimm die Session, um zu schreiben.",
   // (end of webapp: desktop sync & tokens)
   // webapp: settings & extras – new keys go above the end line of this section

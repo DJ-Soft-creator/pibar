@@ -67,7 +67,8 @@ function busyProviders(): Set<string> {
 
 /** Hand the messages that may start now to their sessions */
 export function pumpSendQueue(): void {
-  for (const it of [...items]) if (!it.tab.alive) items.splice(items.indexOf(it), 1);
+  // a session another device uses right now keeps its messages until it is free again
+  for (const it of [...items]) if (!it.tab.alive && !it.tab.readOnly) items.splice(items.indexOf(it), 1);
   const picks = nextToStart(items, { provider: providerOf, idle, busy: busyProviders() });
   if (!picks.length) return;
   const started = picks.map((i) => items[i]!);

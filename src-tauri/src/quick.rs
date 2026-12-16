@@ -1,5 +1,5 @@
 //! Quick launcher: global hotkey, floating input bar, screenshot and OCR. The bar's own settings
-//! (`ui.bar.pinned`, `ui.bar.call_tap`) live in barcfg.rs.
+//! (`ui.bar.pinned`, `ui.bar.call_tap`) live in barcfg.rs, its macOS panel in barpanel.rs.
 
 use base64::Engine;
 use serde::Serialize;
@@ -127,8 +127,7 @@ pub fn show_quick(app: &AppHandle) {
             let _ = w.set_position(PhysicalPosition::new(x, y));
         }
     }
-    let _ = w.show();
-    let _ = w.set_focus();
+    crate::barpanel::present(app, &w);
     let _ = app.emit_to(QUICK, "quick-show", ());
 }
 
@@ -240,11 +239,10 @@ pub fn capture(app: &AppHandle, mode: &str) -> Result<Option<Capture>, String> {
     };
 
     if let Some(w) = &quick {
-        let _ = w.show();
+        crate::barpanel::present(app, w);
         if let Some(p) = pos {
             let _ = w.set_position(p);
         }
-        let _ = w.set_focus();
     }
     status.map_err(|e| tr(format!("Screenshot failed: {e}"), format!("Screenshot fehlgeschlagen: {e}")))?;
     if !path.exists() {

@@ -50,7 +50,7 @@ export function readOnlyBanner(lock: SessionLock, takeOver: () => void): HTMLEle
     h(
       "div",
       { class: "error" },
-      `${sessionLockText(lock)} ${t("Read only – Pi is not started here.")}`,
+      `${sessionLockText(lock)} ${t("Read only, new messages appear by themselves.")}`,
       h("div", {}, h("button", { class: "ghost", onclick: takeOver }, t("Take over"))),
     ),
   );

@@ -13,6 +13,7 @@ per decision, numbered. A superseded decision is not deleted but set to "superse
 | [0006](0006-quick-tasks.md) | Quick tasks bar in the right pane | proposed |
 | [0007](0007-webapp.md) | Mobile webapp as its own Pi client over SSH | accepted |
 | [0008](0008-bar-as-journal.md) | Quick bar as a journal: target resolved in the main window, day session by name, journal settings on the project | accepted |
+| [0009](0009-quick-bar-panel.md) | Quick bar as a non-activating panel on macOS | accepted |
 
 Template for new ADRs:
 

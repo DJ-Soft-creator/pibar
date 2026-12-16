@@ -59,6 +59,9 @@ MIT-Lizenz
   Tool-Aufrufen und Kontext-Auslastung, und nach dem Lauf kann man darin selbst weiterschreiben (während des Laufs nur
   lesend). Ansteuerung per Prompt, z. B. „arbeite die Todos in eigenständigen Subsessions ab, Todo 1 mit Sonnet und hohem
   Thinking“ – Agent, Modell und Thinking-Stufe sind pro Subsession optional (sonst die des Agenten, sonst der Session)
+- **Eine Session auf mehreren Geräten**: Eine Session, die am Mac und in der Webapp offen ist, hat einen Pi. Das andere
+  Gerät liest mit, neue Nachrichten erscheinen von selbst, und „Übernehmen“ macht dort weiter. Was woanders geschrieben
+  wurde, wird geladen, bevor deine nächste Nachricht rausgeht
 - **LLM-Limits (Webapp)**: der Admin legt pro Provider (der Teil vor dem `/` im Modellnamen) fest, wie viele Anfragen
   gleichzeitig laufen dürfen – z. B. `macmini` = 1, `pc` = 2, ein Cloud-Provider = 4 – und optional, wie viele pro User
   (Mehr → LLM-Limits). Weitere Anfragen warten in einer Warteschlange, die die User abwechselnd bedient: der Chat zeigt
@@ -266,7 +269,8 @@ MIT-Lizenz
 
 ### Quick-Leiste
 
-- Doppeltipp ⌥⌥ (macOS, Taste wählbar) oder ⌥⇧Leertaste (änderbar in den Einstellungen)
+- Doppeltipp ⌥⌥ (macOS, Taste wählbar) oder ⌥⇧Leertaste (änderbar in den Einstellungen), auch über
+  einer App im Vollbild
 - Breite Eingabezeile; Ziel darunter: aktuelle Session, neue Session auf einem Host, angepinnte oder letzte Sessions
 - Preset oder Modell und Denkaufwand, minimalistisch; bei einer bestehenden Session bleibt deren Modell, außer man wählt
   eins

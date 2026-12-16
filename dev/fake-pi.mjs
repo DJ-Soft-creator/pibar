@@ -8,6 +8,8 @@ import path from "node:path";
 import readline from "node:readline";
 
 const args = process.argv.slice(2);
+// like the real Pi: it names its process, so `ps` no longer shows the command line (the session lock must cope)
+process.title = "pi";
 if (args.includes("--list-models")) {
   console.log("provider  model       context  max-out  thinking  images");
   console.log("fake      fake-fast   128K     8K       no        no");
@@ -22,10 +24,13 @@ const id = Math.random().toString(16).slice(2, 10);
 let sessionFile = sessionArg ?? path.join(dir, `${new Date().toISOString().replace(/[:.]/g, "-")}_${id}.jsonl`);
 let messages = [];
 let written = false;
+// entries form a tree like in Pi's session files: every entry names its parent
+let leaf = null;
 if (sessionArg && fs.existsSync(sessionArg)) {
   for (const line of fs.readFileSync(sessionArg, "utf8").split("\n")) {
     try {
       const e = JSON.parse(line);
+      if (e.type !== "session" && e.id) leaf = e.id;
       if (e.type === "message") messages.push(e.message);
     } catch {
       // skip empty or broken lines
@@ -68,7 +73,9 @@ function persist(msg) {
     );
     written = true;
   }
-  fs.appendFileSync(sessionFile, JSON.stringify({ type: "message", message: msg }) + "\n");
+  const entry = { type: "message", id: Math.random().toString(16).slice(2, 10), parentId: leaf, message: msg };
+  leaf = entry.id;
+  fs.appendFileSync(sessionFile, JSON.stringify(entry) + "\n");
 }
 
 async function run(text, images = []) {

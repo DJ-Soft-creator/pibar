@@ -2,9 +2,10 @@
 // handle check that the user may use the host the process runs on. pi_open joins a session that already runs in the
 // webapp instead of starting it twice (see host/pi.ts); a session another Pi holds (desktop app, lock file on the
 // host, host/lock.ts) fails with "session-locked:…" (409) unless `force: true` takes it over.
-import { argOptBool, argOptString, argOptStringArray, CommandError, type CommandContext, type CommandRegistry } from "../commands.js";
+import { argOptBool, argOptString, argOptStringArray, argString, CommandError, type CommandContext, type CommandRegistry } from "../commands.js";
 import { canUseHost } from "../helpers.js";
 import type { PiManager } from "../host/pi.js";
+import { watchSession } from "../host/watch.js";
 import type { LlmGate } from "../llmGate.js";
 import { isSessionFile } from "../host/sessions.js";
 import { isRecord } from "../validation.js";
@@ -78,6 +79,15 @@ export function registerPiCommands(registry: CommandRegistry, pi: PiManager, gat
       if (!isRecord(args.msg)) throw new CommandError(400, "msg must be an object");
       pi.reply(handle, args.msg);
       return null;
+    },
+  });
+  /** What happened to an open session on the host since the last look (host/watch.ts, src/shared/sessionSync.ts) */
+  registry.register("session_watch", {
+    host: true,
+    run: (ctx, args) => {
+      const path = argString(args, "path");
+      if (!isSessionFile(path)) throw new CommandError(400, `Not a Pi session file: ${path}`);
+      return watchSession(ctx.exec, ctx.host, pi, path);
     },
   });
   registry.register("pi_stderr", {

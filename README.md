@@ -56,6 +56,9 @@ License
   and context use, and once the run is done you can write in it yourself (read only while it works). Steer it from the
   prompt, e.g. "work through the todos in separate subsessions, todo 1 with Sonnet and high thinking" – agent, model
   and thinking level are optional per subsession (else the agent's, else the session's)
+- **One session on several devices**: a session open on the Mac and in the webapp has one Pi. The other device reads
+  along, new messages appear by themselves, and "Take over" continues there. What was written elsewhere is loaded
+  before your next message goes out
 - **LLM limits (webapp)**: the admin sets per provider (the part before the `/` of the model name) how many prompts may
   run at the same time – e.g. `macmini` = 1, `pc` = 2, a cloud provider = 4 – and optionally how many per user (More →
   LLM limits). Further prompts wait in a queue that serves the users in turn: the chat shows "Waiting for macmini –
@@ -247,7 +250,8 @@ License
 
 ### Quick bar
 
-- Double tap ⌥⌥ (macOS, key selectable) or shortcut ⌥⇧Space (changeable in the settings)
+- Double tap ⌥⌥ (macOS, key selectable) or shortcut ⌥⇧Space (changeable in the settings), also above an app in full
+  screen
 - Wide input line; target below: current session, new session on a host, pinned or recent sessions
 - Preset or model and thinking level, minimal; for an existing session it keeps the session's model unless you pick
   one

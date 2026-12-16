@@ -114,10 +114,12 @@ its WebView. Body of `POST /api/sync/meta` (ids are the desktop's):
 
 A session must never run in two Pi processes. The script that starts Pi (webapp and desktop alike) writes
 `~/.pibar/<FNV-1a of the session path>.lock` on the host (`<owner> <pid> <unix seconds>`) and then `exec`s Pi.
-`pi_open` / `pi_attach` check it first: a live pid whose command line names the session file holds the session
-(stale locks are ignored, the server's own locks are free) and the command fails with 409
+`pi_open` / `pi_attach` check it first: a live pid that is older than the lock holds the session (Pi renames its
+process, so the command line does not tell; stale locks are ignored, the server's own locks are free) and the command fails with 409
 `session-locked:<desktop|webapp>:<since> …` (recognise it with `parseSessionLock` from `src/shared/sessionLock.ts`).
-`force: true` takes the session over: the other Pi process is stopped.
+`force: true` takes the session over: the other Pi process is stopped. A new session locks `new-<token>.lock` until Pi
+has saved it. An open chat asks `session_watch` while it is on screen and follows what others write into the session.
+Desktop and webapp should run the same version: an older one takes the locks of the other side for stale.
 
 ## Shared settings (admin → More)
 

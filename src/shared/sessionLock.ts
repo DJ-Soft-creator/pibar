@@ -6,7 +6,10 @@ import { t } from "./i18n";
 import type { PiMessage } from "./piProtocol";
 
 export interface SessionLock {
-  /** Who holds the session: "desktop" (a PiBar desktop app), "webapp" or "subsession" (a run of the extension) */
+  /**
+   * Who holds the session: "desktop" (a PiBar desktop app), "webapp", "subsession" (a run of the extension) or "other"
+   * (someone writes in it without a lock, src/shared/sessionSync.ts)
+   */
   holder: string;
   /** Since when (ms), 0 = unknown */
   since: number;
@@ -23,6 +26,7 @@ export function parseSessionLock(e: unknown): SessionLock | null {
 /** Readable sentence for the dialog */
 export function sessionLockText(lock: SessionLock): string {
   if (lock.holder === "subsession") return t("This subsession is still working – started by its parent session.");
+  if (lock.holder === "other") return t("This session is being continued somewhere else right now.");
   return lock.holder === "desktop"
     ? t("This session is open in the desktop app right now.")
     : t("This session is open in the webapp right now.");
