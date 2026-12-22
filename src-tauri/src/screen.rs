@@ -329,6 +329,12 @@ pub fn act(app: &AppHandle, a: &Action, hide: bool, show_after: bool) -> Result<
         }
         let res = (|| {
             if a.action != "view" {
+                if matches!(a.action.as_str(), "click" | "scroll") {
+                    // the red pointer gets there first, so the user sees where it happens
+                    let (x, y) = mac::spot(a)?;
+                    crate::glow::point(app, x, y, a.action == "click");
+                    std::thread::sleep(Duration::from_millis(350));
+                }
                 mac::perform(a)?;
                 // let the app react before the screenshot
                 std::thread::sleep(Duration::from_millis(700));
@@ -445,10 +451,16 @@ mod mac {
         CGEventSource::new(CGEventSourceStateID::HIDSystemState).map_err(|_| failed())
     }
 
-    /// Point of the screenshot → point on the main display
+    /// Point of the screenshot → point on the main display, from its top left corner
+    pub fn spot(a: &Action) -> Result<(f64, f64), String> {
+        let b = CGDisplay::main().bounds();
+        map_point(a.x, a.y, a.img_w, a.img_h, b.size.width, b.size.height)
+    }
+
+    /// Point of the screenshot → point for an event
     fn point(a: &Action) -> Result<CGPoint, String> {
         let b = CGDisplay::main().bounds();
-        let (x, y) = map_point(a.x, a.y, a.img_w, a.img_h, b.size.width, b.size.height)?;
+        let (x, y) = spot(a)?;
         Ok(CGPoint::new(b.origin.x + x, b.origin.y + y))
     }
 

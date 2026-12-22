@@ -8,5 +8,11 @@
   <body>
     <!-- red frame around the screen while Pi uses it (src-tauri/src/glow.rs) -->
     <div class="glow"></div>
+    <!-- where Pi clicks or scrolls (src/glow/glow.ts) -->
+    <div id="ring" class="ring"></div>
+    <svg id="pointer" class="pointer" width="30" height="36" viewBox="0 0 30 36" hidden>
+      <path d="M2 2v26l6.5-6 4.3 10 5-2.2-4.2-9.8H23z" />
+    </svg>
+    <script type="module" src="/src/glow/glow.ts"></script>
   </body>
 </html>

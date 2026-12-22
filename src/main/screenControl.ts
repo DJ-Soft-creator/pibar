@@ -50,8 +50,25 @@ const MODES: [ScreenMode, Msg, Msg][] = [
 
 type Choice = "allow" | "while" | "region" | "deny" | "stop";
 
-/** "Allow for …" in the approval dialog */
-const DIALOG_MINUTES = 15;
+/** "Allow for …" in the approval dialog: the time chosen last is offered first (this window's localStorage) */
+const DIALOG_TIME = "pibar.screen.dialogMinutes";
+const DEFAULT_DIALOG_MINUTES = 15;
+
+function dialogMinutes(): number {
+  try {
+    return grantMinutes(localStorage.getItem(DIALOG_TIME) ?? "", "min") ?? DEFAULT_DIALOG_MINUTES;
+  } catch {
+    return DEFAULT_DIALOG_MINUTES;
+  }
+}
+
+function rememberDialogMinutes(minutes: number) {
+  try {
+    localStorage.setItem(DIALOG_TIME, String(minutes));
+  } catch {
+    /* only the preselection is lost */
+  }
+}
 
 let status: ScreenStatus | null = null;
 let rerender: () => void = () => {};
@@ -359,7 +376,9 @@ async function handle(tab: SessionTab, req: UiRequest) {
   if (!a) return void reply(screenAnswer(null, "PiBar could not read the request."));
   if (!allowedIn(tab.screenMode, a)) return void reply(screenAnswer(null, refusal(tab.screenMode)));
   // an allowed time covers what the mode allows; otherwise the user decides about this one request
-  const choice = isGranted(tab.screenUntil, Date.now()) ? "allow" : await approve(tab, a);
+  const { choice, minutes } = isGranted(tab.screenUntil, Date.now())
+    ? { choice: "allow" as Choice, minutes: 0 }
+    : await approve(tab, a);
   if (choice === "deny") return void reply(screenAnswer(null, "The user declined this. Ask what to do instead."));
   if (choice === "stop") {
     void reply(
@@ -368,7 +387,7 @@ async function handle(tab: SessionTab, req: UiRequest) {
     await setScreenMode(tab, "off");
     return;
   }
-  if (choice === "while") await setScreenMode(tab, tab.screenMode, DIALOG_MINUTES);
+  if (choice === "while") await setScreenMode(tab, tab.screenMode, minutes);
   // the mode may have changed while the dialog was open
   if (!allowedIn(tab.screenMode, a)) return void reply(screenAnswer(null, refusal(tab.screenMode)));
   const share = tab.screenMode === "share";
@@ -387,8 +406,69 @@ async function handle(tab: SessionTab, req: UiRequest) {
   }
 }
 
+/** Time without questions in the approval dialog: the presets of the header menu or a time of one's own */
+function timeChoice(changed: (minutes: number | null) => void) {
+  const start = dialogMinutes();
+  let own = !GRANT_PRESETS.includes(start);
+  let preset = own ? DEFAULT_DIALOG_MINUTES : start;
+  const value = h("input", { type: "number", min: "1", step: "any", value: String(start) }) as HTMLInputElement;
+  const unit = h(
+    "select",
+    {},
+    h("option", { value: "min" }, t("minutes")),
+    h("option", { value: "h" }, t("hours")),
+  ) as HTMLSelectElement;
+  const ownRow = h("span", { class: "grant-own" }, value, unit);
+  const minutes = () => (own ? grantMinutes(value.value, unit.value as GrantUnit) : preset);
+  const chip = (label: string, on: () => boolean, choose: () => void) => {
+    const el = h("button", { type: "button", class: "grant-chip", onclick: () => (choose(), draw()) }, label);
+    return { el, on };
+  };
+  const chips = [
+    ...GRANT_PRESETS.map((m) =>
+      chip(
+        minutesLabel(m),
+        () => !own && preset === m,
+        () => {
+          own = false;
+          preset = m;
+        },
+      ),
+    ),
+    chip(
+      t("Own time…"),
+      () => own,
+      () => {
+        own = true;
+        setTimeout(() => value.select(), 0);
+      },
+    ),
+  ];
+  const draw = () => {
+    for (const c of chips) {
+      c.el.classList.toggle("on", c.on());
+      c.el.setAttribute("aria-pressed", String(c.on()));
+    }
+    ownRow.hidden = !own;
+    const m = minutes();
+    if (m !== null) rememberDialogMinutes(m);
+    changed(m);
+  };
+  value.addEventListener("input", draw);
+  unit.addEventListener("change", draw);
+  const el = h(
+    "div",
+    { class: "grant-time" },
+    h("span", { class: "muted" }, t("Without questions for:")),
+    ...chips.map((c) => c.el),
+    ownRow,
+  );
+  draw();
+  return { el, minutes };
+}
+
 /** The approval dialog: what Pi wants, why, where (marked on the last screenshot). Closing it declines. */
-function approve(tab: SessionTab, a: ScreenAction): Promise<Choice> {
+function approve(tab: SessionTab, a: ScreenAction): Promise<{ choice: Choice; minutes: number }> {
   return new Promise((resolve) => {
     // PiBar comes to the front, also when it hid itself for the previous action
     void api.screenShow().catch(() => {});
@@ -398,6 +478,12 @@ function approve(tab: SessionTab, a: ScreenAction): Promise<Choice> {
       close();
     };
     const control = tab.screenMode === "control";
+    const allowFor = h("button", { class: "ghost", onclick: () => pick("while") });
+    const time = timeChoice((minutes) => {
+      allowFor.textContent =
+        minutes === null ? t("Allow for a while") : t("Allow for {time}", { time: minutesLabel(minutes) });
+      allowFor.disabled = minutes === null;
+    });
     const body = h(
       "div",
       { class: "screen-ask" },
@@ -415,6 +501,7 @@ function approve(tab: SessionTab, a: ScreenAction): Promise<Choice> {
             : t("PiBar hides itself for a moment, takes the screenshot and comes back.")
           : t("After your approval PiBar hides itself, does exactly this and Pi gets a new screenshot."),
       ),
+      time.el,
     );
     const actions = [
       h("button", { class: "ghost danger-text", onclick: () => pick("stop") }, t("Decline and stop")),
@@ -422,18 +509,20 @@ function approve(tab: SessionTab, a: ScreenAction): Promise<Choice> {
       a.action === "view" && !control
         ? h("button", { class: "ghost", onclick: () => pick("region") }, t("Choose region"))
         : null,
-      h(
-        "button",
-        { class: "ghost", onclick: () => pick("while") },
-        t("Allow for {time}", { time: minutesLabel(DIALOG_MINUTES) }),
-      ),
+      allowFor,
       h(
         "button",
         { class: "primary", onclick: () => pick("allow") },
         a.action === "view" ? t("Share screen") : t("Allow"),
       ),
     ].filter((x): x is HTMLButtonElement => !!x);
-    const close = openModal(actionTitle(a), body, actions, () => resolve(choice), "screen-modal");
+    const close = openModal(
+      actionTitle(a),
+      body,
+      actions,
+      () => resolve({ choice, minutes: time.minutes() ?? 0 }),
+      "screen-modal",
+    );
   });
 }
 

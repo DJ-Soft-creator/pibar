@@ -1,7 +1,7 @@
 //! Red frame around the main display while Pi looks at or operates the screen, so nobody has to guess (shown and
 //! hidden by src/main/screenControl.ts). A window of its own that lets every click through, stays on top on all
 //! Spaces and also stays when PiBar hides itself for Pi (`screen::act`). macOS leaves it out of screenshots where it
-//! can; the page is glow.html.
+//! can; the page is glow.html. A red pointer in it shows where Pi clicks or scrolls ([`point`]).
 
 use tauri::{AppHandle, Manager, WebviewWindow};
 
@@ -78,12 +78,22 @@ fn fit(w: &WebviewWindow) {
     }
 }
 
+/// Show the red pointer at a point of the main display (macOS points from its top left) before Pi clicks (`click`) or
+/// scrolls there; callable from any thread
+pub fn point(app: &AppHandle, x: f64, y: f64, click: bool) {
+    if let Some(w) = app.get_webview_window(GLOW) {
+        let _ = w.eval(format!("window.pibarPointer?.({x:.1}, {y:.1}, {click})"));
+    }
+}
+
 /// Show or hide the frame; callable from any thread
 pub fn show(app: &AppHandle, on: bool) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
-        if on {
-            if let Some(w) = handle.get_webview_window(GLOW) {
+        if let Some(w) = handle.get_webview_window(GLOW) {
+            // a pointer from the last time says nothing about this one
+            let _ = w.eval("window.pibarPointer?.(null)");
+            if on {
                 fit(&w);
             }
         }

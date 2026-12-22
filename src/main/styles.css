@@ -2389,7 +2389,46 @@ body.resizing-v .term-split::after {
 }
 /* approval dialog of a screen request */
 .screen-modal {
-  max-width: 640px;
+  width: min(720px, 94vw);
+  max-width: 720px;
+}
+/* approval dialog: how long Pi may go on without questions */
+.grant-time {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+}
+.grant-chip {
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+}
+.grant-chip:hover {
+  background: var(--bg-hover);
+}
+.grant-chip.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.grant-own {
+  display: inline-flex;
+  gap: 6px;
+}
+.modal .grant-own input {
+  width: 72px;
+}
+.modal .grant-own select {
+  width: auto;
+}
+.screen-modal .actions {
+  flex-wrap: wrap;
+}
+.screen-modal .actions button {
+  white-space: nowrap;
 }
 .screen-ask .screen-text {
   max-height: 180px;

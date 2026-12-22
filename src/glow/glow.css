@@ -15,6 +15,50 @@ body {
     inset 0 0 60px 12px rgba(229, 38, 31, 0.28);
   animation: glow 2.4s ease-in-out infinite;
 }
+/* the tip of the arrow (2, 2 in the drawing) lies on the point */
+.pointer {
+  position: fixed;
+  left: -2px;
+  top: -2px;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.4));
+}
+.pointer[hidden] {
+  display: none;
+}
+.pointer.glide {
+  transition: transform 0.3s ease-out;
+}
+.pointer path {
+  fill: #e5261f;
+  stroke: #fff;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+/* a ring runs out from the point of a click */
+.ring {
+  position: fixed;
+  box-sizing: border-box;
+  width: 56px;
+  height: 56px;
+  margin: -28px 0 0 -28px;
+  border: 4px solid #e5261f;
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+}
+.ring.on {
+  animation: ring 0.6s ease-out 0.3s;
+}
+@keyframes ring {
+  from {
+    transform: scale(0.2);
+    opacity: 1;
+  }
+  to {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
 @keyframes glow {
   50% {
     opacity: 0.6;
@@ -23,5 +67,8 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .glow {
     animation: none;
+  }
+  .pointer.glide {
+    transition: none;
   }
 }

@@ -1581,6 +1581,8 @@ const de = {
   "Last screenshot": "Letzter Screenshot",
   // screen access for a while (src/shared/screenGrant.ts), also in the quick bar (src/quick/screen.ts)
   "Allow for {time}": "Für {time} erlauben",
+  "Allow for a while": "Auf Zeit erlauben",
+  "Without questions for:": "Ohne Nachfrage für:",
   "Allow without questions": "Ohne Nachfrage erlauben",
   "Without questions for another {time}": "Noch {time} ohne Nachfrage",
   "Ask every time": "Jedes Mal fragen",
