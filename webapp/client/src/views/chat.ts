@@ -373,7 +373,7 @@ export class ChatView {
 
   private onEvent(ev: PiEvent) {
     const hidden = this.session.onEvent(ev);
-    if (ev.type === "extension_ui_request" && !hidden) {
+    if (ev.type === "extension_ui_request" && !hidden && !this.session.quiet.hides(ev)) {
       uiRequest(this.session.handle, ev, (text) => this.composer.fill(text));
     }
     if (!hidden) this.list.onEvent(ev);

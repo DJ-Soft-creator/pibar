@@ -1,6 +1,7 @@
 // Panel layout of the main window: show/hide the side panels, drag their width, the divider between file tree
 // and editor, floating panels when the window is narrow (e.g. half a screen), and the text size of the window.
 import { $ } from "../shared/dom";
+import { applyFont, normalizeFont } from "../shared/fonts";
 import { normalizeScale, stepScale } from "../shared/textScale";
 import { saveConfig, state } from "./state";
 import { applyTermFont } from "./terminal";
@@ -32,6 +33,13 @@ export function setFontScale(scale: number) {
   state.config.ui.fontScale = normalizeScale(scale);
   applyFontScale();
   applyTermFont();
+  saveConfig();
+}
+
+/** Set the font of both windows (settings dialog), saved right away; the quick bar reads it when it opens */
+export function setFont(id: string) {
+  state.config.ui.font = normalizeFont(id);
+  applyFont(state.config.ui.font);
   saveConfig();
 }
 

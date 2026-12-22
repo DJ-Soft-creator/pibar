@@ -15,7 +15,8 @@ import { VIEWS } from "../shared/chatViews";
 import { isContextMode, type ContextMode } from "../shared/contextMode";
 import { applyUiPrefs, defaultLabel, renderToolbar, setTheme } from "./chatView";
 import { renderFiles } from "./files";
-import { setFontScale, stepFontScale } from "./layout";
+import { FONTS, normalizeFont } from "../shared/fonts";
+import { setFont, setFontScale, stepFontScale } from "./layout";
 import { scrollMode, type ScrollMode } from "./autoScroll";
 import { defaultViewMode } from "./sessionTab";
 import { loadAllSessions, renderHosts } from "./sessions";
@@ -457,6 +458,19 @@ export function settingsDialog() {
     ),
   );
 
+  // Font of both windows: applied right away like the text size
+  const fontSel = h(
+    "select",
+    { onchange: () => setFont(fontSel.value) },
+    ...FONTS.map((f) =>
+      h(
+        "option",
+        { value: f.id, selected: normalizeFont(state.config.ui.font) === f.id },
+        f.name || t("System (San Francisco)"),
+      ),
+    ),
+  ) as HTMLSelectElement;
+
   const showTimes = h("input", {
     type: "checkbox",
     checked: !!state.config.ui.showTimes,
@@ -664,6 +678,8 @@ export function settingsDialog() {
     "General",
     h("div", { class: "row" }, h("label", {}, t("Language")), lang),
     h("div", { class: "row" }, h("label", {}, t("Colour scheme")), theme),
+    h("div", { class: "row" }, h("label", {}, t("Font")), fontSel),
+    h("p", { class: "hint" }, t("Font of both windows. Code and the terminal keep their monospace font.")),
     h("div", { class: "row" }, h("label", {}, t("Text size")), sizeCtl),
     h("p", { class: "hint" }, t("Text size of the whole window – also with ⌘+ and ⌘−, ⌘0 goes back to 100 %.")),
     // where the shortcuts are listed, the text-size keys included (shortcuts.ts, ⌘/ in the main window)

@@ -70,13 +70,21 @@ export function renderMarkdown(target: HTMLElement, text: string) {
   });
 }
 
+/** So many notices at once at most; the oldest makes room, an error stays as long as there is a plain one */
+const MAX_TOASTS = 3;
+
+/** Notice in the corner. The same text again only keeps the notice that is already there a little longer. */
 export function toast(
   msg: string,
   kind: "info" | "err" = "info",
   ms = 5000,
   action?: { label: string; run: () => void },
 ) {
-  const t = h("div", { class: `toast ${kind === "err" ? "err" : ""}` }, msg);
+  const box = $("toasts");
+  const shown = [...box.children] as HTMLElement[];
+  shown.find((x) => x.dataset.key === `${kind}|${msg}`)?.remove();
+  while (box.children.length >= MAX_TOASTS) (box.querySelector(".toast:not(.err)") ?? box.firstElementChild)?.remove();
+  const t = h("div", { class: `toast ${kind === "err" ? "err" : ""}`, "data-key": `${kind}|${msg}` }, msg);
   if (action)
     t.append(
       h(
@@ -91,7 +99,7 @@ export function toast(
         action.label,
       ),
     );
-  $("toasts").append(t);
+  box.append(t);
   setTimeout(() => t.remove(), ms);
 }
 

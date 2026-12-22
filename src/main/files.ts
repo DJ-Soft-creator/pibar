@@ -4,6 +4,7 @@ import { addContextPath, PATH_DRAG } from "./composerTools";
 import { api, FolderListing, GitInfo } from "../shared/api";
 import { $, h, errMsg, openModal, renderMarkdown, toast } from "../shared/dom";
 import { baseName } from "../shared/format";
+import { iconSvg } from "../shared/icons";
 import { t } from "../shared/i18n";
 import { buildTree, countFiles, TreeDir } from "../shared/tree";
 import { diffLines, diffStats, hunks, type DiffLine } from "../shared/diff";
@@ -240,7 +241,7 @@ function treeRows(tab: SessionTab, root: string, dir: TreeDir, depth: number): H
               title: t("New file or folder"),
               onclick: (e: MouseEvent) => createMenu(e.currentTarget as HTMLElement, tab, full),
             },
-            "＋",
+            icon(iconSvg("plus", 14)),
           ),
         ),
       ),
@@ -281,7 +282,9 @@ function treeRows(tab: SessionTab, root: string, dir: TreeDir, depth: number): H
         },
         icon(/\.(png|jpe?g|gif|webp)$/i.test(f.name) ? ICON_IMAGE : ICON_FILE),
         h("span", { class: "tname" }, f.name),
-        edited(tab, full) ? h("span", { class: "tedited", title: t("Changed by Pi in this session") }, "✎") : null,
+        edited(tab, full)
+          ? h("span", { class: "tedited", title: t("Changed by Pi in this session") }, icon(iconSvg("edit", 12)))
+          : null,
         changes.length ? gitMark(gitStatusFor(changes, f.path)) : null,
       ),
     );
@@ -336,9 +339,13 @@ function renderTree() {
                   title: t("New file or folder"),
                   onclick: (e: MouseEvent) => createMenu(e.currentTarget as HTMLElement, tab, l.root),
                 },
-                "＋",
+                icon(iconSvg("plus", 14)),
               ),
-          h("button", { class: "icon-btn", title: t("Reload"), onclick: () => reloadFiles() }, "↻"),
+          h(
+            "button",
+            { class: "icon-btn", title: t("Reload"), onclick: () => reloadFiles() },
+            icon(iconSvg("refresh", 14)),
+          ),
           removable
             ? h(
                 "button",

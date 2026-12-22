@@ -290,7 +290,7 @@ function projectBlock(p: Project, split: Map<string, ListRow[]>, trimmed: boolea
         title: t("New session in {project}", { project: pathName(list, p) }),
         onclick: () => newSessionInProject(p),
       },
-      "＋",
+      icon("plus", 14),
     ),
     h("button", { class: "icon-btn", title: t("More …"), onclick: menu }, icon("more", 13)),
   );
@@ -339,12 +339,14 @@ export function renderProjects(shown: Project[], rowsOf: (p: Project) => ListRow
       title: t("New project …"),
       onclick: () => projectDialog(undefined, sel === "all" ? undefined : sel),
     },
-    `＋ ${t("New project …")}`,
+    icon("plus", 12),
+    ` ${t("New project …")}`,
   );
   const addFolder = h(
     "button",
     { class: "new-proj", title: t("New project folder …"), onclick: () => newFolderDialog() },
-    `＋ ${t("New project folder …")}`,
+    icon("plus", 12),
+    ` ${t("New project folder …")}`,
   );
   const block = (p: Project) => projectBlock(p, rowsBySubproject(p, rowsOf(p)), trimmed);
   // loose projects and project folders in the saved order (src/shared/projects.ts projectUnits)

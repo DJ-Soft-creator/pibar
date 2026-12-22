@@ -8,6 +8,7 @@
 // A send carries `kind: "bar"` with the journal day (spec 2.3): the main window knows the open tabs, the
 // placeholders and the settings and resolves it there (src/main/quickBridge.ts). The latch in `submit` keeps two
 // sends from going out at once, and nothing is cleared before the message is really away (rule 2a/2b).
+import "@fontsource-variable/inter/wght.css";
 import "./quick.css";
 import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
@@ -20,6 +21,7 @@ import { setLang, t, translateDom } from "../shared/i18n";
 import { appendDraft } from "../shared/quickCall";
 import type { CollectorState } from "../shared/collector";
 import { applyTheme } from "../shared/theme";
+import { applyFont } from "../shared/fonts";
 import { normalizeScale } from "../shared/textScale";
 import { isRecording, showVoiceButtons, wireVoice } from "../shared/voice";
 import { clearAttachment, renderFiles, runOcr, takeShot, wireAttach } from "./attach";
@@ -77,6 +79,7 @@ function applyLook() {
   applyTheme(cfg.ui.theme);
   // text size chosen in the main window (see src/shared/textScale.ts)
   document.documentElement.style.setProperty("--fs", String(normalizeScale(cfg.ui.fontScale)));
+  applyFont(cfg.ui.font);
   showVoiceButtons({ mic: micBtn, improveBtn }, cfg.voice);
 }
 

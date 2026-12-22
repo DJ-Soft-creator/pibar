@@ -105,7 +105,7 @@ export function uploadDialog(hostId: string, folder: string, onDone: (paths: str
         const written = await api.uploadFile(hostId, path, toBase64(await it.file.arrayBuffer()), overwrite);
         if (!written) {
           it.status.dataset.state = "conflict";
-          it.status.textContent = "⚠";
+          it.status.textContent = "!";
           it.status.title = t("File already exists");
           conflicts.push(it);
           continue;

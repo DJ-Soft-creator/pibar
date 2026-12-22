@@ -154,13 +154,13 @@ export function targetLabel(
   if (target.mode === "day") {
     // the name of the day session the bar resolved (journalDay); today's name when it has none yet
     const name = info.dayName ?? dailyName(cleanDaily(place.project?.daily).pattern, new Date());
-    return `📓 ${name}${place.name ? ` · ${place.name}` : ""}`;
+    return `${name}${place.name ? ` · ${place.name}` : ""}`;
   }
   if (target.mode === "new") {
     const where = place.name || info.hostName || "";
     return `${t("New")}${where ? ` · ${where}` : ""}`;
   }
-  if (target.mode === "last") return info.lastLabel ? `🕘 ${info.lastLabel}` : t("Last session");
+  if (target.mode === "last") return info.lastLabel || t("Last session");
   return t("Choose in the bar");
 }
 

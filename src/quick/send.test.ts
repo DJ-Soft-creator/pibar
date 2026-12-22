@@ -15,7 +15,7 @@ const plan = (over: Partial<PickPlan> = {}): PickPlan => ({
   barTarget: { mode: "day", projectId: "p1" },
   mode: "day",
   value: CONFIGURED,
-  label: "📓 2026-12-11_Journal · PiBar",
+  label: "2026-12-11_Journal · PiBar",
   hostId: "h",
   day: null,
   ask: false,

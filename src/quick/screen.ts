@@ -51,13 +51,16 @@ function render() {
   stopBtn.hidden = !waiting && !live.length;
   if (waiting) {
     const time = waiting.minutes ? minutesLabel(waiting.minutes) : t("asks every time");
-    liveText.textContent = t("🖥 {mode} · {time} – starts with the next message", {
+    liveText.textContent = t("Screen: {mode} · {time} – starts with the next message", {
       mode: modeName(waiting.mode),
       time,
     });
   } else {
     liveText.textContent = live
-      .map((l) => `🖥 ${modeName(l.mode)} · ${grantLeft(l.until, Date.now()) || t("asks every time")} · ${l.title}`)
+      .map(
+        (l) =>
+          `${t("Screen")}: ${modeName(l.mode)} · ${grantLeft(l.until, Date.now()) || t("asks every time")} · ${l.title}`,
+      )
       .join("  ");
   }
   liveText.title = liveText.textContent ?? "";

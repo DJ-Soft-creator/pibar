@@ -573,6 +573,8 @@ export interface AppConfig {
     sessionNaming?: "manual" | "timestamp";
     /** Text size of the whole window as a factor (1 = 100 %), see src/main/layout.ts */
     fontScale?: number;
+    /** Font of both windows (id in FONTS, src/shared/fonts.ts); absent = the system font */
+    font?: string;
     /** The quick bar: its target, the collector, pinning and the call double tap; absent = the defaults (cleanBar) */
     bar?: BarCfg;
   };

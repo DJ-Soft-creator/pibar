@@ -20,6 +20,11 @@ export function isPendingKey(key: string): boolean {
   return i >= 0 && key.slice(i + 1).startsWith(PENDING_PREFIX);
 }
 
+/** The stable id in a pending key ("<hostId>|new-…" → "new-…"); undefined for a session with a file */
+export function pendingIdOf(key: string): string | undefined {
+  return isPendingKey(key) ? key.slice(key.indexOf("|") + 1) : undefined;
+}
+
 /**
  * A placeholder: a pending key whose meta knows its working folder. Only these render as a row without an open
  * tab (old in-memory keys had no cwd and disappear with their tab, as before).

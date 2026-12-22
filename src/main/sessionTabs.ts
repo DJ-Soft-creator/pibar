@@ -27,7 +27,7 @@
 import { $, h } from "../shared/dom";
 import { cleanTitle } from "../shared/format";
 import { t } from "../shared/i18n";
-import { isPendingKey } from "../shared/pendingSessions";
+import { isPendingKey, pendingIdOf } from "../shared/pendingSessions";
 import { sessionProject } from "../shared/subprojects";
 import { isWorking } from "./activity";
 import { saveConfig, state } from "./state";
@@ -223,7 +223,7 @@ function openRestoredTab(r: RestoredTab): void {
         r.name || t("New session"),
         undefined,
         meta(r.key).subproject as string | undefined,
-        r.pending ? r.path : undefined,
+        pendingIdOf(r.key), // without it the click would start a second session
       );
     } finally {
       renderSessionTabs();

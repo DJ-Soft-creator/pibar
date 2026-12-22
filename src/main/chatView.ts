@@ -12,8 +12,9 @@ import { CONTEXT_SECTIONS, type ContextMode } from "../shared/contextMode";
 import { matchPreset } from "../shared/presets";
 import { stripPlanMode } from "../shared/planMode";
 import { TEMP_MAX, TEMP_MIN, TEMP_NEUTRAL, TEMP_STEP, formatTemp, tempHint } from "../shared/temperature";
+import { applyFont } from "../shared/fonts";
 import { applyTheme, nextTheme } from "../shared/theme";
-import { iconSvg } from "../shared/icons";
+import { icon, iconSvg } from "../shared/icons";
 import { showVoiceButtons, wireVoice } from "../shared/voice";
 import { showCallButton, wireCallButton } from "./callMode";
 import { keepScroll, scrollModeItems, showEnd, wireAutoScroll } from "./autoScroll";
@@ -28,6 +29,7 @@ import { displayTitle, setMeta } from "./sessionGroups";
 import { renderSessionTabs } from "./sessionTabs";
 import { slashKey, wireSlashMenu } from "./slashMenu";
 import { isJournal, journalMaxHeight, renderJournal, wireJournal } from "./journalMode";
+import { renderWorkLine, wireWorkLine } from "./workLine";
 import { renderUsage, wireUsage } from "./usageStats";
 import { defaultViewMode, type SessionTab } from "./sessionTab";
 import { defaultHostId, loadAllSessions, newSessionDialog, openQuestions, undoBranch } from "./sessions";
@@ -90,7 +92,7 @@ function renderSendButton() {
 
 /** Mode names of the extension, not translated: they are the words the commands use */
 function contextLabel(mode: Exclude<ContextMode, "">): string {
-  return mode === "public" ? "☁ public" : "🔒 private";
+  return mode;
 }
 
 /**
@@ -106,7 +108,7 @@ function renderContext(tab: SessionTab | null) {
   if (!show) return;
   elCtx.classList.toggle("public", mode === "public");
   elCtx.replaceChildren(
-    h("span", { class: "ctx-mark" }, mode === "public" ? "☁" : "🔒"),
+    icon(mode === "public" ? "cloud" : "lock", 12, "ctx-mark"),
     h("span", {}, mode === "public" ? "public" : "private"),
   );
   elCtx.title = t("Context: {mode} – click for private/public and sections", { mode });
@@ -119,7 +121,6 @@ const elAnswer = $("sel-answer");
 const elTemp = $("sel-temp") as HTMLButtonElement;
 const elPlan = $("sel-plan") as HTMLButtonElement;
 const elTheme = $("btn-theme");
-const elActivity = $("activity");
 const elSlash = $("btn-slash") as HTMLButtonElement;
 const elMic = $("btn-mic") as HTMLButtonElement;
 const elImprove = $("btn-improve") as HTMLButtonElement;
@@ -162,7 +163,11 @@ function renderTemp() {
   const tab = state.active;
   const v = tab?.temperature ?? null;
   const label = v === null ? t("Default") : formatTemp(v);
-  elTemp.replaceChildren(h("span", { class: "dd-val" }, `🌡 ${label}`), h("span", { class: "dd-chev" }, "▾"));
+  elTemp.replaceChildren(
+    icon("temperature", 14, "dd-ic"),
+    h("span", { class: "dd-val" }, label),
+    h("span", { class: "dd-chev" }, "▾"),
+  );
   elTemp.classList.toggle("set", v !== null);
   elTemp.disabled = !tab;
   elTemp.title = !tab
@@ -329,6 +334,7 @@ export function applyUiPrefs() {
   const ui = state.config.ui;
   applyLayout();
   applyFontScale();
+  applyFont(ui.font);
   applyViewMode();
   elChatScroll.classList.toggle("show-times", !!ui.showTimes);
   const answer = answerMode();
@@ -369,8 +375,14 @@ function swapComposer(prev: SessionTab | null, next: SessionTab) {
   renderSendButton();
 }
 
+/** Preset, model, temperature, mode and screen belong to a session: without one the header leaves them out */
+function showSessionFields(on: boolean) {
+  $("app").classList.toggle("no-session", !on);
+}
+
 /** Back to the welcome screen (no active session) */
 export function showEmpty() {
+  showSessionFields(false);
   elChatScroll.querySelectorAll(".messages").forEach((m) => m.remove());
   elEmpty.hidden = false;
   elInput.value = "";
@@ -390,6 +402,7 @@ export function showEmpty() {
 export function renderToolbar() {
   renderSessionTabs();
   const tab = state.active;
+  showSessionFields(!!tab);
   const host = tab ? state.config.hosts.find((x) => x.id === tab.hostId) : undefined;
   elTbSession.replaceChildren(
     tab
@@ -423,9 +436,8 @@ export function renderToolbar() {
   renderTemp();
   renderScreenButton();
 
-  // natural view: a small line shows that Pi is working (thinking and tools are hidden)
-  elActivity.hidden = !(tab?.streaming && chatMode() === "natural");
-  elActivity.textContent = tab?.activity ? t("Pi is working: {tool} …", { tool: tab.activity }) : t("Pi is working …");
+  // in every view: what Pi is doing right now, and for how long
+  renderWorkLine();
 
   // Models, grouped by provider
   elModel.disabled = !ready || !tab.models.length;
@@ -571,7 +583,7 @@ function renderQueue(tab: SessionTab | null) {
   const edit = (fn: (list: QueueItem[]) => QueueItem[]) =>
     tab.editQueue(fn).catch((e) => toast(`${t("Queue")}: ${errMsg(e)}`, "err"));
   const same = (a: QueueItem, b: QueueItem) => a.text === b.text && a.when === b.when;
-  const act = (title: string, label: string, fn: () => void) =>
+  const act = (title: string, label: string | Node, fn: () => void) =>
     h("button", { type: "button", class: "msg-act", title, "aria-label": title, onclick: fn }, label);
   const queued = ({ item, place, provider }: ReturnType<typeof queuedFor>[number]) => {
     const shown = stripPlanMode(stripAnswerStyle(item.text));
@@ -584,7 +596,7 @@ function renderQueue(tab: SessionTab | null) {
         provider ? t("waits for {provider} · {n}", { provider, n: place }) : t("waits · {n}", { n: place }),
       ),
       h("span", { class: "queue-text" }, shown.replace(/\s+/g, " ")),
-      act(t("Back into the input"), "✎", () => {
+      act(t("Back into the input"), icon("edit", 13), () => {
         if (removeQueued(item.id)) fillInput(shown);
       }),
       act(t("Remove"), "×", () => void removeQueued(item.id)),
@@ -606,7 +618,7 @@ function renderQueue(tab: SessionTab | null) {
           // steering messages come before follow-ups: moving one changes its place in the order
           () => edit((list) => list.map((x) => (same(x, it) ? { ...x, when: other } : x))),
         ),
-        act(t("Back into the input"), "✎", () => {
+        act(t("Back into the input"), icon("edit", 13), () => {
           void edit((list) => list.filter((x) => !same(x, it)));
           // a draft already in the input is parked and comes back after the edited message is sent
           if (elInput.value.trim() && parkedDraft === null) parkedDraft = elInput.value;
@@ -724,6 +736,7 @@ export function setBackground(tab: SessionTab, on: boolean) {
 export function wireChatView() {
   wireAutoScroll();
   wireScreenButton(renderToolbar);
+  wireWorkLine();
   wireCardToggle();
   wireImageZoom();
   onSendQueue(() => renderQueue(state.active));

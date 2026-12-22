@@ -386,9 +386,15 @@ const de = {
   "Normal answers": "Normale Antworten",
   "As short as possible, but with technical details": "Möglichst kurz, aber mit technischen Details",
   "Pi is working …": "Pi arbeitet …",
+  "Pi is working in the background …": "Pi arbeitet im Hintergrund …",
+  "Session is starting …": "Session startet …",
   "Pi is working: {tool} …": "Pi arbeitet: {tool} …",
   "Colour scheme": "Farbschema",
   "Colour scheme: automatic / light / dark": "Farbschema: automatisch / hell / dunkel",
+  Font: "Schrift",
+  "System (San Francisco)": "System (San Francisco)",
+  "Font of both windows. Code and the terminal keep their monospace font.":
+    "Schrift beider Fenster. Code und Terminal behalten ihre Festbreitenschrift.",
   "Text size": "Textgröße",
   "Smaller text (⌘−)": "Kleinerer Text (⌘−)",
   "Larger text (⌘+)": "Größerer Text (⌘+)",
@@ -1581,8 +1587,8 @@ const de = {
   minutes: "Minuten",
   hours: "Stunden",
   "Enter a time, e.g. 45 minutes.": "Gib eine Dauer ein, z. B. 45 Minuten.",
-  "Until then Pi acts without asking. You can stop it here or in the menu bar (🖥).":
-    "Bis dahin handelt Pi ohne Nachfrage. Beenden kannst du es hier oder in der Menüleiste (🖥).",
+  "Until then Pi acts without asking. You can stop it here or in the menu bar.":
+    "Bis dahin handelt Pi ohne Nachfrage. Beenden kannst du es hier oder in der Menüleiste.",
   "Pi may use the screen for {time} without asking.": "Pi darf den Bildschirm {time} lang ohne Nachfrage nutzen.",
   "{name}: the time is over – Pi asks again before every screen action.":
     "{name}: Die Zeit ist um – Pi fragt wieder vor jeder Bildschirm-Aktion.",
@@ -1592,7 +1598,8 @@ const de = {
   "Screen: let Pi look or operate": "Bildschirm: Pi schauen oder steuern lassen",
   Look: "Schauen",
   "without questions for": "ohne Nachfrage für",
-  "🖥 {mode} · {time} – starts with the next message": "🖥 {mode} · {time} – gilt ab der nächsten Nachricht",
+  "Screen: {mode} · {time} – starts with the next message":
+    "Bildschirm: {mode} · {time} – gilt ab der nächsten Nachricht",
   "New session in a project": "Neue Session im Projekt",
   Sent: "Gesendet",
 
@@ -1621,8 +1628,8 @@ const de = {
   "Today's name: {name}": "Name für heute: {name}",
   // the default journal project of the 📓 buttons (projectDaily.ts, sessionsProjectDaily.ts, journalDefault.ts)
   "Default journal project": "Standard-Journalprojekt",
-  "The 📓 button opens the day session of this project when no session is active. Only one project can be the default.":
-    "Der 📓-Knopf öffnet die Tages-Session dieses Projekts, wenn keine Session aktiv ist. Nur ein Projekt kann das Standardprojekt sein.",
+  "The journal button opens the day session of this project when no session is active. Only one project can be the default.":
+    "Der Journal-Knopf öffnet die Tages-Session dieses Projekts, wenn keine Session aktiv ist. Nur ein Projekt kann das Standardprojekt sein.",
   // toolbar journal button and temporary tab names (sessionTabs.ts, toolbarJournal.ts)
   "Open today's session (journal)": "Heutige Session öffnen (Journal)",
   "Rename tab": "Tab umbenennen",

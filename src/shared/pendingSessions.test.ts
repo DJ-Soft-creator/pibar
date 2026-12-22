@@ -1,7 +1,14 @@
 // Tests for sessions without a file yet: stable ids, pending-key recognition, placeholder rows and the migration
 // of their meta to the file key (src/shared/pendingSessions.ts).
 import { describe, expect, it } from "vitest";
-import { isPendingKey, isPlaceholder, migratedMeta, newPendingId, placeholdersOf } from "./pendingSessions";
+import {
+  isPendingKey,
+  isPlaceholder,
+  migratedMeta,
+  newPendingId,
+  placeholdersOf,
+  pendingIdOf,
+} from "./pendingSessions";
 
 describe("newPendingId", () => {
   it("starts with new- and encodes the creation time", () => {
@@ -60,5 +67,12 @@ describe("migratedMeta", () => {
     const m = { cwd: "~/p", createdAt: 1000, name: "Idea", color: "red", group: "g1", pinned: false };
     expect(migratedMeta(m)).toEqual({ name: "Idea", color: "red", group: "g1", pinned: false });
     expect(m.cwd).toBe("~/p"); // the original is not touched
+  });
+});
+
+describe("pendingIdOf", () => {
+  it("gives the id a reopened session has to keep, so no second one is created", () => {
+    expect(pendingIdOf("h|new-a-1")).toBe("new-a-1");
+    expect(pendingIdOf("h|/a.jsonl")).toBeUndefined();
   });
 });

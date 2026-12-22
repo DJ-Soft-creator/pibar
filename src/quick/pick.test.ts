@@ -104,7 +104,7 @@ describe("opening the bar", () => {
     expect(await picker.open()).toBe(true);
     const plan = picker.plan();
     expect(plan.value).toBe("bar");
-    expect(plan.label).toBe("📓 2026-12-11_Journal · PiBar");
+    expect(plan.label).toBe("2026-12-11_Journal · PiBar");
     expect(plan.day).toMatchObject({ date: "2026-12-11", ask: true, yesterday: "11.12.", today: "12.12." });
     expect(plan.ask).toBe(true);
     expect(plan.blocked).toBe("");
@@ -231,7 +231,7 @@ describe("the ⇄ switch", () => {
     await picker.open();
     picker.toggleSlot();
     // the day session of a subproject belongs to the folder of its main project, so the label names that one
-    expect(picker.plan()).toMatchObject({ slot: "alternative", label: "📓 2026-12-11_Journal · PiBar" });
+    expect(picker.plan()).toMatchObject({ slot: "alternative", label: "2026-12-11_Journal · PiBar" });
     expect(state.slotNight).toBe("2026-12-11");
     picker.toggleSlot();
     expect(picker.plan().slot).toBe("standard");
@@ -344,7 +344,7 @@ describe('quick-sent and the "last" target', () => {
     const picker = s.create();
     await picker.open();
     picker.noteSent(sent({ path: "", key: "h|new-42", created: true }));
-    expect(picker.plan()).toMatchObject({ label: "🕘 Note" });
+    expect(picker.plan()).toMatchObject({ label: "Note" });
     // a session without a file travels as a key: the main window opens it as a tab (quickBridge.ts)
     expect(picker.plan().send).toMatchObject({ kind: "bar", key: "h|new-42" });
     picker.noteSent(sent());

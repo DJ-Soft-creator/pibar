@@ -26,6 +26,7 @@ import {
   type ContextMode,
 } from "@shared/contextMode";
 import { errMsg, toast } from "@shared/dom";
+import { QuietNotices } from "@shared/noticeQuiet";
 import { withAnswerStyle } from "@shared/format";
 import { t } from "@shared/i18n";
 import type { PiEvent, PiSessionStats, Usage } from "@shared/piProtocol";
@@ -252,8 +253,10 @@ export class ChatSession {
     await this.applyChoice();
     // a joined process has the mode and temperature already (pushed by whoever started it)
     if (!joined && !this.streaming) {
-      await this.applyContext();
-      await this.applyTemperature();
+      await this.quiet.during(async () => {
+        await this.applyContext();
+        await this.applyTemperature();
+      });
     }
     this.cb.changed();
     const task = this.start.task;
@@ -558,6 +561,9 @@ export class ChatSession {
       contextStripped: this.contextStripped.length ? [...this.contextStripped] : undefined,
     });
   }
+
+  /** Hides the notices of extensions while the saved settings are handed to them */
+  readonly quiet = new QuietNotices();
 
   async applyContext() {
     const mode: ContextMode = this.meta.contextMode || this.startContextMode();

@@ -88,7 +88,7 @@ export function dailyFields(existing?: Project, sub = false): DailyFields {
     ),
     hint(
       t(
-        "The 📓 button opens the day session of this project when no session is active. Only one project can be the default.",
+        "The journal button opens the day session of this project when no session is active. Only one project can be the default.",
       ),
     ),
     dailyPreview,

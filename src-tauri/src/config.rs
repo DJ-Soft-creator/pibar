@@ -317,6 +317,9 @@ pub struct UiPrefs {
     /// Text size of the whole window as a factor (1 = 100 %, see `FONT_SCALES` in src/main/layout.ts)
     #[serde(default = "one")]
     pub font_scale: f64,
+    /// Font of both windows (id in `FONTS`, src/shared/fonts.ts); empty = the system font
+    #[serde(default)]
+    pub font: String,
     /// The quick bar: its target, the collector, pinning and the double tap for a call. Missing in older config
     /// files; every field of it has a default too (`UiPrefs` has no `extra`, so a field left out here would be
     /// lost by the next save)
@@ -430,6 +433,7 @@ impl Default for UiPrefs {
             session_presets: vec![],
             session_naming: String::new(),
             font_scale: 1.0,
+            font: String::new(),
             bar: BarCfg::default(),
         }
     }

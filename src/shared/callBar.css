@@ -114,6 +114,10 @@
   user-select: none;
   touch-action: none;
 }
+.call-bar .cb-btn .ic {
+  display: inline-flex;
+  vertical-align: -2px;
+}
 .call-bar .cb-btn:hover {
   border-color: var(--accent);
 }

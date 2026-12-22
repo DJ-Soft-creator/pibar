@@ -62,6 +62,7 @@ import { keepScroll } from "./autoScroll";
 import { askSessionLock, readOnlyBanner } from "./sessionLock";
 import { syncBeforeSend } from "./sessionSync";
 import { saveConfig, state } from "./state";
+import { QuietNotices } from "../shared/noticeQuiet";
 import { newPendingId } from "../shared/pendingSessions";
 
 type PartKind = "text" | "thinking" | "tool";
@@ -224,7 +225,20 @@ export class SessionTab {
   title: string;
   handle = 0;
   alive = false;
-  streaming = false;
+  private working = false;
+  /** Since when the current run goes on (ms since epoch), for the line above the input (workLine.ts) */
+  workSince = 0;
+  get streaming(): boolean {
+    return this.working;
+  }
+  set streaming(on: boolean) {
+    if (on && !this.working) this.workSince = Date.now();
+    this.working = on;
+  }
+  /** Pi is being started for this tab: since when (ms since epoch), 0 = no */
+  starting = 0;
+  /** Hides the notices of extensions while PiBar hands them the saved settings */
+  private quiet = new QuietNotices();
   model: PiModel | null = null;
   thinkingLevel = "";
   /** Pi's session id (get_state), "" while Pi has no session file yet */
@@ -424,6 +438,15 @@ export class SessionTab {
   }
 
   async start(onHandle?: (tab: SessionTab) => void) {
+    this.starting = Date.now();
+    try {
+      await this.quiet.during(() => this.startPi(onHandle));
+    } finally {
+      this.starting = 0;
+    }
+  }
+
+  private async startPi(onHandle?: (tab: SessionTab) => void) {
     this.resetSync();
     this.note(this.sessionPath ? t("Loading session …") : t("Starting new session …"));
     const handle = await this.openPi();
@@ -763,8 +786,8 @@ export class SessionTab {
       this.commands = []; // older Pi versions
     }
     // the extension may register a moment after Pi started: push the saved mode as soon as its command shows up
-    if (this.contextPending && this.contextAvailable()) void this.applyContext();
-    if (this.tempPending && this.tempAvailable()) void this.applyTemperature();
+    if (this.contextPending && this.contextAvailable()) void this.quiet.during(() => this.applyContext());
+    if (this.tempPending && this.tempAvailable()) void this.quiet.during(() => this.applyTemperature());
     void this.applySubsessionLimit();
   }
 
@@ -791,7 +814,7 @@ export class SessionTab {
     );
     if (!force && n === this.subsessionSent) return;
     try {
-      if (await this.extensionCommand(`/subsession-parallel ${n}`)) this.subsessionSent = n;
+      if (await this.quiet.during(() => this.extensionCommand(`/subsession-parallel ${n}`))) this.subsessionSent = n;
     } catch {
       /* the extension may be gone; the next start sends it again */
     }
@@ -1268,7 +1291,7 @@ export class SessionTab {
     if (this.contextTimer !== undefined) return;
     this.contextTimer = window.setTimeout(() => {
       this.contextTimer = undefined;
-      if (this.contextPending && this.alive) void this.applyContext();
+      if (this.contextPending && this.alive) void this.quiet.during(() => this.applyContext());
     }, 1500);
   }
 
@@ -1354,7 +1377,7 @@ export class SessionTab {
     if (this.tempTimer !== undefined) return;
     this.tempTimer = window.setTimeout(() => {
       this.tempTimer = undefined;
-      if (this.tempPending && this.alive) void this.applyTemperature();
+      if (this.tempPending && this.alive) void this.quiet.during(() => this.applyTemperature());
     }, 1500);
   }
 
@@ -1558,7 +1581,7 @@ export class SessionTab {
           this.cb.onStateChange(this);
           break;
         }
-        this.cb.onUiRequest(this, ev);
+        if (!this.quiet.hides(ev)) this.cb.onUiRequest(this, ev);
         break;
       case "queue_update":
         this.queue = { steering: ev.steering ?? [], followUp: ev.followUp ?? [] };

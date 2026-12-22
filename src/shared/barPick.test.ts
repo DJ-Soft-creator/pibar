@@ -161,15 +161,15 @@ describe("hasYesterdaySession", () => {
 describe("labels", () => {
   it("names the day session with its project", () => {
     const label = targetLabel(dayTarget(), [main], { dayName: "2026-12-11_Journal" });
-    expect(label).toBe("📓 2026-12-11_Journal · PiBar");
+    expect(label).toBe("2026-12-11_Journal · PiBar");
     // without a project the name stands alone
-    expect(targetLabel({ mode: "day" }, [], { dayName: "2026-12-11_Journal" })).toBe("📓 2026-12-11_Journal");
+    expect(targetLabel({ mode: "day" }, [], { dayName: "2026-12-11_Journal" })).toBe("2026-12-11_Journal");
   });
 
   it('names the project (or the host) for a new session and the last session for "last"', () => {
     expect(targetLabel({ mode: "new", projectId: "p2" }, [main, sub])).toBe("New · PiBar"); // the main project's name
     expect(targetLabel({ mode: "new" }, [], { hostName: "agent" })).toBe("New · agent");
-    expect(targetLabel({ mode: "last" }, [], { lastLabel: "2026-12-11_Journal" })).toBe("🕘 2026-12-11_Journal");
+    expect(targetLabel({ mode: "last" }, [], { lastLabel: "2026-12-11_Journal" })).toBe("2026-12-11_Journal");
     expect(targetLabel({ mode: "last" }, [])).toBe("Last session");
     expect(targetLabel({ mode: "pick" }, [])).toBe("Choose in the bar");
   });

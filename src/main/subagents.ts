@@ -26,7 +26,8 @@ import { state } from "./state";
 function statusMark(r: SubagentRun): HTMLElement {
   const ok = r.status === "completed";
   const bad = r.status === "failed" || r.status === "aborted";
-  return h("span", { class: `sa-status ${ok ? "ok" : bad ? "err" : "run"}` }, ok ? "✓" : bad ? "✗" : "⏳");
+  if (!ok && !bad) return h("span", { class: "sa-status run" }, h("span", { class: "sess-state busy" }));
+  return h("span", { class: `sa-status ${ok ? "ok" : "err"}` }, ok ? "✓" : "✗");
 }
 
 /**

@@ -4,6 +4,7 @@
 // The question after 30 minutes comes here as an inline row with [Continue] and [End] (ask()).
 import "./callBar.css";
 import { mmss } from "./callTiming";
+import { icon } from "./icons";
 import type { AskAnswer, CallController, CallPhase } from "./call";
 import { h } from "./dom";
 import { t } from "./i18n";
@@ -83,9 +84,9 @@ export class CallBar {
   private diag = h("span", { class: "cb-diag", hidden: true });
   private modeBtn = h("button", { type: "button", class: "cb-btn cb-mode" });
   private talkBtn = h("button", { type: "button", class: "cb-btn cb-talk" }, t("Talk"));
-  private latchBtn = h("button", { type: "button", class: "cb-btn cb-latch", "aria-pressed": "false" }, "🔒");
+  private latchBtn = h("button", { type: "button", class: "cb-btn cb-latch", "aria-pressed": "false" }, icon("lock"));
   private pauseBtn = h("button", { type: "button", class: "cb-btn cb-pause" });
-  private hangBtn = h("button", { type: "button", class: "cb-btn cb-hang", title: t("Hang up") }, "✕");
+  private hangBtn = h("button", { type: "button", class: "cb-btn cb-hang", title: t("Hang up") }, icon("close"));
   private ready = h("span", { class: "cb-ready", hidden: true }, t("Answer ready"));
   private askRow = h("div", { class: "cb-ask", hidden: true });
   private askText = h("span", { class: "cb-ask-q" });
@@ -99,6 +100,7 @@ export class CallBar {
   /** The question that is open (only one at a time), or null */
   private asking: AskRow | null = null;
   private clock = 0;
+  private pauseIcon: "play" | "pause" | "" = "";
 
   constructor(
     private ctrl: CallController,
@@ -207,7 +209,11 @@ export class CallBar {
     this.latchBtn.title = c.latched
       ? t("End the recording and send what was said")
       : t("Keep the recording running without holding the button");
-    this.pauseBtn.textContent = c.paused ? "▶" : "⏸";
+    // only when it changes: update runs several times a second, a new icon would swallow a click
+    if (this.pauseIcon !== (c.paused ? "play" : "pause")) {
+      this.pauseIcon = c.paused ? "play" : "pause";
+      this.pauseBtn.replaceChildren(icon(this.pauseIcon));
+    }
     this.pauseBtn.title = c.paused ? t("Go on") : t("Pause");
     this.ready.hidden = !c.ready;
     this.hint.hidden = c.hint === "";

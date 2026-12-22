@@ -1,5 +1,7 @@
 // Entry point of the main window (index.html). Loads settings, wires the modules
 // and routes events from the Rust core to the right session.
+import "@fontsource-variable/inter/wght.css";
+import "@fontsource-variable/inter/wght-italic.css";
 import "./styles.css";
 import { emit, listen } from "@tauri-apps/api/event";
 import { api, QuickSubmit } from "../shared/api";

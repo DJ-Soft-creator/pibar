@@ -484,7 +484,11 @@ export function renderHosts() {
         ),
         ...marks(act),
         h("span", { class: "count" }, String(own.length)),
-        h("button", { class: "icon-btn", title: t("Reload"), onclick: () => loadSessions(host.id) }, "↻"),
+        h(
+          "button",
+          { class: "icon-btn", title: t("Reload"), onclick: () => loadSessions(host.id) },
+          icon("refresh", 14),
+        ),
         h(
           "button",
           {
@@ -492,7 +496,7 @@ export function renderHosts() {
             title: t("New session on {host}", { host: host.name }),
             onclick: () => newSessionDialog(host.id),
           },
-          "＋",
+          icon("plus", 14),
         ),
       ),
       isCollapsed
@@ -525,7 +529,14 @@ export function renderHosts() {
     ...(hitsBlock ? [hitsBlock] : []),
     ...(inFolders ? hostBlocks(shownHosts, hostBlock, ownRows, folderShut) : shownHosts.map(hostBlock)),
     ...(inFolders && !trimmed
-      ? [h("button", { class: "new-proj", onclick: () => newHostFolderDialog() }, `＋ ${t("New host folder …")}`)]
+      ? [
+          h(
+            "button",
+            { class: "new-proj", onclick: () => newHostFolderDialog() },
+            icon("plus", 12),
+            ` ${t("New host folder …")}`,
+          ),
+        ]
       : []),
     ...renderProjects(shownProjects, rowsOfProject, trimmed),
   );

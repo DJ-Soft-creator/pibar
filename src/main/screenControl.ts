@@ -9,6 +9,7 @@
 import { emit, listen } from "@tauri-apps/api/event";
 import { api } from "../shared/api";
 import { $, errMsg, h, openModal, toast } from "../shared/dom";
+import { icon } from "../shared/icons";
 import { t, type Msg } from "../shared/i18n";
 import type { UiRequest } from "../shared/piProtocol";
 import {
@@ -80,7 +81,8 @@ export function renderScreenButton() {
   const cur = MODES.find(([m]) => m === mode) ?? MODES[0];
   const left = tab && mode !== "off" ? grantLeft(tab.screenUntil, Date.now()) : "";
   btn.replaceChildren(
-    h("span", { class: "dd-val" }, `🖥 ${t(cur[1])}${left ? ` · ${left}` : ""}`),
+    icon("screen", 14, "dd-ic"),
+    h("span", { class: "dd-val" }, `${t(cur[1])}${left ? ` · ${left}` : ""}`),
     h("span", { class: "dd-chev" }, "▾"),
   );
   btn.title = left ? t("Without questions for another {time}", { time: left }) : t(cur[2]);
@@ -123,7 +125,7 @@ function menuItems(tab: SessionTab): MenuEntry[] {
   const blind = imageProblem(tab.model);
   if (blind) {
     items.push({ separator: true });
-    items.push({ label: `⚠ ${t("This model gets no images")}`, desc: blind, disabled: true, onSelect: () => {} });
+    items.push({ label: t("This model gets no images"), desc: blind, disabled: true, onSelect: () => {} });
   }
   items.push({ separator: true });
   items.push({
@@ -182,7 +184,7 @@ function askTime(grant: (minutes: number) => void) {
       "div",
       {},
       h("div", { class: "row" }, value, unit),
-      h("p", { class: "hint" }, t("Until then Pi acts without asking. You can stop it here or in the menu bar (🖥).")),
+      h("p", { class: "hint" }, t("Until then Pi acts without asking. You can stop it here or in the menu bar.")),
     ),
     [
       h("button", { class: "ghost", onclick: () => close() }, t("Cancel")),

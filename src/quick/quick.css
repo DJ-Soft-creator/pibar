@@ -8,6 +8,8 @@
   --q-seg: #efeeea;
   /* Text size (factor, set from the settings; every font size below is scaled with it) */
   --fs: 1;
+  /* Font of the bar (src/shared/fonts.ts sets it from the settings) */
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", sans-serif;
   color-scheme: light;
 }
 :root[data-theme="dark"] {
@@ -47,7 +49,7 @@ body {
 body {
   font-size: calc(15px * var(--fs));
   line-height: 1.4;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", sans-serif;
+  font-family: var(--font);
   color: var(--q-text);
   padding: 10px 14px 18px;
 }
@@ -124,6 +126,7 @@ textarea {
 /* 📌 pin of the bar: pinned, it stays open when it loses the focus (ui.bar.pinned, spec 2.5) */
 .qpin.on {
   background: var(--q-hover);
+  color: var(--q-accent);
 }
 /* target session: first item in the footer, so the input row keeps its width */
 .qtarget {
@@ -312,7 +315,7 @@ textarea {
   outline-offset: 2px;
 }
 .qcall-go-icon {
-  font-size: calc(16px * var(--fs));
+  display: inline-flex;
 }
 .qsend {
   flex: none;
