@@ -17,7 +17,7 @@ import { MAX_PARALLEL, SUBAGENT_LIMITS } from "../shared/llmLimits";
 import { installSubsession, subagentDialog } from "./subagents";
 import { notifyFor } from "../shared/barTarget";
 import { colorLabelsFor, colorLabelsForKeys, projectForSession, subprojectEntries } from "./subprojects";
-import { renderSessionTabs } from "./sessionTabs";
+import { placeTabs, renderSessionTabs } from "./sessionTabs";
 import { saveConfig, state } from "./state";
 import { refreshTermTabs } from "./terminal";
 import { isPendingKey } from "../shared/pendingSessions";
@@ -51,6 +51,7 @@ export function setMeta(key: string, patch: SessionMeta) {
   for (const k of Object.keys(m) as (keyof SessionMeta)[]) if (!m[k]) delete m[k];
   if (Object.keys(m).length) all[key] = m;
   else delete all[key];
+  if (patch.tabPin) placeTabs();
   saveConfig();
   refreshTermTabs();
   renderHosts();
@@ -71,6 +72,7 @@ export function setMetaMany(keys: string[], patch: SessionMeta) {
     if (Object.keys(m).length) all[key] = m;
     else delete all[key];
   }
+  if (patch.tabPin) placeTabs();
   saveConfig();
   refreshTermTabs();
   renderHosts();

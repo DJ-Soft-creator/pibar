@@ -12,6 +12,7 @@
 // chat starts it once open, and iOS-blocked starts get the big "Start call" button (chat.ts).
 import { api, type DailyCfg, type Project, type SessionInfo } from "@shared/api";
 import { errMsg, h, openModal, toast } from "@shared/dom";
+import { icon, type IconName } from "@shared/icons";
 import { cleanDaily, dailyDate, dailyName, findDailySession, nightKey } from "@shared/daily";
 import { t } from "@shared/i18n";
 import { journalStart } from "@shared/journalDefault";
@@ -45,13 +46,13 @@ export function takeArmedCall(target: ChatTarget): boolean {
 export function journalButtons(): HTMLElement[] {
   const list = journalProjects(projects());
   if (!list.length) return [];
-  const icon = (label: string, text: string, call: boolean) =>
+  const head = (label: string, name: IconName, call: boolean) =>
     h(
       "button",
       { type: "button", class: "icon-btn sl-head-btn", title: label, "aria-label": label, onclick: () => pickJournal(list, call) },
-      text,
+      icon(name, 20),
     );
-  return [icon(t("Journal"), "📓", false), icon(t("Call in the day session"), "📞", true)];
+  return [head(t("Journal"), "book", false), head(t("Call in the day session"), "phone", true)];
 }
 
 /** The default journal project (or the only one) goes straight in, several get a small choice */

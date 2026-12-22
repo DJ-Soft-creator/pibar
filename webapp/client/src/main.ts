@@ -4,6 +4,8 @@ import "./style.css";
 import { initViewport } from "./viewport";
 import { h, wireCardToggle, wireImageZoom } from "@shared/dom";
 import { t } from "@shared/i18n";
+import { icon, type IconName } from "@shared/icons";
+import { checkVersion, watchVersion } from "./freshVersion";
 import { account, hosts, onUnauthorized } from "./rest";
 import { connectSocket, type SocketHandle } from "./socket";
 import { notifySocketMessage, notifySocketOpen, setSocket } from "./socketBus";
@@ -25,11 +27,11 @@ let page: HTMLElement | null = null;
 let tabs: HTMLElement | null = null;
 let offline: HTMLElement | null = null;
 
-const TABS: { route: Route; label: () => string; icon: string }[] = [
-  { route: "sessions", label: () => t("Sessions"), icon: "☰" },
-  { route: "chat", label: () => t("Chat"), icon: "✎" },
-  { route: "files", label: () => t("Files"), icon: "▤" },
-  { route: "more", label: () => t("More"), icon: "⋯" },
+const TABS: { route: Route; label: () => string; icon: IconName }[] = [
+  { route: "sessions", label: () => t("Sessions"), icon: "list" },
+  { route: "chat", label: () => t("Chat"), icon: "chat" },
+  { route: "files", label: () => t("Files"), icon: "folder" },
+  { route: "more", label: () => t("More"), icon: "more" },
 ];
 
 function showLogin() {
@@ -55,7 +57,7 @@ function renderTabs() {
           "aria-current": tab.route === active ? "page" : undefined,
           onclick: () => go(tab.route),
         },
-        h("span", { class: "tab-icon", "aria-hidden": "true" }, tab.icon),
+        icon(tab.icon, 22, "tab-icon"),
         h("span", { class: "tab-label" }, tab.label()),
       ),
     ),
@@ -134,7 +136,10 @@ async function boot() {
     onState: (open) => {
       state.online = open;
       if (offline) offline.hidden = open;
-      if (open) notifySocketOpen();
+      if (open) {
+        notifySocketOpen();
+        void checkVersion(); // after a deploy the connection comes back to a newer server
+      }
     },
     onMessage: notifySocketMessage,
   });
@@ -145,5 +150,6 @@ async function boot() {
 
 onUnauthorized(showLogin);
 window.addEventListener("hashchange", renderPage);
+watchVersion();
 applySettings();
 void boot();

@@ -5,6 +5,7 @@
 import type { ChatMode } from "@shared/api";
 import type { BranchChoice } from "@shared/branches";
 import { copyText, errMsg, h, renderMarkdown, toast } from "@shared/dom";
+import { icon, type IconName } from "@shared/icons";
 import { msgTime, shortModel, splitContext, splitFiles, splitScreenText, stripAnswerStyle } from "@shared/format";
 import { getLang, t } from "@shared/i18n";
 import { isStaleInstallError } from "@shared/piErrors";
@@ -164,20 +165,20 @@ export class MessageList {
           })
       : [];
     const fileCards = files.files.map((f) =>
-      h("details", { class: "file-card" }, h("summary", {}, `📄 ${f.name}`, h("span", { class: "muted" }, ` · ${t("{n} characters", { n: f.text.length })}`)), h("pre", {}, f.text)),
+      h("details", { class: "file-card" }, h("summary", {}, icon("file", 14), ` ${f.name}`, h("span", { class: "muted" }, ` · ${t("{n} characters", { n: f.text.length })}`)), h("pre", {}, f.text)),
     );
     const index = this.userCount++;
-    const act = (label: string, icon: string, action: UserAction) =>
-      h("button", { class: "msg-act", type: "button", "aria-label": label, title: label, onclick: () => this.cb.userAction(index, action, text) }, icon);
+    const act = (label: string, name: IconName, action: UserAction) =>
+      h("button", { class: "msg-act", type: "button", "aria-label": label, title: label, onclick: () => this.cb.userAction(index, action, text) }, icon(name, 16));
     const acts = h(
       "div",
       { class: "msg-acts" },
       timeLabel(ts),
-      act(t("Copy"), "⧉", "copy"),
-      act(t("Use as new message"), "↧", "reuse"),
-      act(t("Edit and resend (new branch from here)"), "✎", "edit"),
-      act(t("Run again from here (new branch)"), "↻", "rerun"),
-      act(t("Go back to here (later messages are removed from this view)"), "↶", "rewind"),
+      act(t("Copy"), "copy", "copy"),
+      act(t("Use as new message"), "insert", "reuse"),
+      act(t("Edit and resend (new branch from here)"), "edit", "edit"),
+      act(t("Run again from here (new branch)"), "refresh", "rerun"),
+      act(t("Go back to here (later messages are removed from this view)"), "undo", "rewind"),
     );
     this.el.querySelectorAll(".chat-note.hint").forEach((n) => n.remove());
     this.el.append(
@@ -421,9 +422,9 @@ export class MessageList {
           () => toast(t("Answer copied")),
           (e: unknown) => toast(errMsg(e), "err"),
         ),
-    }, "⧉");
+    }, icon("copy", 16));
     const speak = canSpeak()
-      ? h("button", { class: "msg-act", type: "button", "aria-label": t("Read aloud"), title: t("Read aloud"), onclick: () => (isSpeaking() ? stopSpeaking() : void speakText(text).catch((e: unknown) => toast(errMsg(e), "err"))) }, "🔊")
+      ? h("button", { class: "msg-act", type: "button", "aria-label": t("Read aloud"), title: t("Read aloud"), onclick: () => (isSpeaking() ? stopSpeaking() : void speakText(text).catch((e: unknown) => toast(errMsg(e), "err"))) }, icon("speaker", 16))
       : null;
     const used = m.model ? h("span", { class: "msg-model", title: `${m.provider ?? ""}/${m.model}` }, shortModel(m.model)) : null;
     const time = timeLabel(ts);

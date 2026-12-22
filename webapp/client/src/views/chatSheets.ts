@@ -6,6 +6,7 @@ import type { ChatMode } from "@shared/api";
 import { VIEWS } from "@shared/chatViews";
 import { CONTEXT_SECTIONS } from "@shared/contextMode";
 import { copyText, errMsg, h, openModal, toast } from "@shared/dom";
+import { icon } from "@shared/icons";
 import { footerParts, shortModel, thinkingLabel, type FooterStats } from "@shared/format";
 import { t, type Msg } from "@shared/i18n";
 import { matchPreset } from "@shared/presets";
@@ -103,7 +104,7 @@ export function modelSheet(s: ChatSession) {
           },
           h("span", { class: "model-name" }, m.name),
           h("span", { class: "model-id" }, m.id !== m.name ? m.id : ""),
-          m.reasoning ? h("span", { class: "model-tag", title: t("Thinking") }, "🧠") : null,
+          m.reasoning ? h("span", { class: "model-tag", title: t("Thinking") }, icon("sparkle", 14)) : null,
           key === current ? h("span", { class: "model-check" }, "✓") : null,
         );
         groups.set(m.provider, [...(groups.get(m.provider) ?? []), row]);

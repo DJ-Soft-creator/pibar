@@ -2,6 +2,7 @@
 // session metadata as remindAt (ms) and remindNote – shared with the extras area's web push. The list of reminders
 // sits at the top of the session list, due ones highlighted; tapping one opens the session and clears it.
 import { h, openModal, toast } from "@shared/dom";
+import { icon } from "@shared/icons";
 import { cleanTitle, dateTime } from "@shared/format";
 import { t } from "@shared/i18n";
 import { button } from "../ui";
@@ -131,7 +132,7 @@ export function remindersBlock(now = Date.now()): HTMLElement | null {
           return h(
             "div",
             { class: `sl-rem ${isDue ? "due" : ""}`, role: "button", tabindex: 0, onclick: open },
-            h("span", { class: "sl-rem-icon", "aria-hidden": "true" }, isDue ? "🔔" : "⏰"),
+            icon(isDue ? "bell" : "clock", 18, "ic sl-rem-icon"),
             h(
               "span",
               { class: "sl-rem-text" },

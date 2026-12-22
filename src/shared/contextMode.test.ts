@@ -6,6 +6,7 @@ import {
   isContextMode,
   parseContextStatus,
   startContextMode,
+  isContextNotice,
 } from "./contextMode";
 
 describe("context mode", () => {
@@ -42,5 +43,16 @@ describe("context mode", () => {
     expect(startContextMode("", "private")).toBe("private");
     expect(startContextMode(undefined, undefined)).toBe("");
     expect(startContextMode("nonsense", "public")).toBe("public");
+  });
+});
+
+describe("isContextNotice", () => {
+  it("knows the notices about the mode, not other ones", () => {
+    expect(isContextNotice("public: raus ohne project_context, skills · Prompt 10853 Z")).toBe(true);
+    expect(isContextNotice("public ohne: project_context, skills, mcp_servers")).toBe(true);
+    expect(isContextNotice("🔒 private · voller Kontext")).toBe(true);
+    expect(isContextNotice("Temperature: 0.7")).toBe(false);
+    expect(isContextNotice("The public key was not found")).toBe(false);
+    expect(isContextNotice(undefined)).toBe(false);
   });
 });

@@ -145,8 +145,35 @@ textarea {
 }
 
 .tab-icon {
-  font-size: 1.25rem;
+  display: inline-flex;
   line-height: 1;
+}
+
+/* line icons (src/shared/icons.ts) next to a text */
+.ic,
+.vi-icon {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: -0.2em;
+}
+
+/* a newer version is on the server (freshVersion.ts) */
+.new-version {
+  position: fixed;
+  z-index: 70;
+  top: calc(var(--safe-top) + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  min-height: 44px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 22px;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2);
 }
 
 .offline {

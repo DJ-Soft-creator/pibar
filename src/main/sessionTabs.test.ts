@@ -2,7 +2,7 @@
 // what its tooltip says, the name priority (temporary tab name first), the bar order and the tabs restored from
 // SessionMeta.tabPin after a restart – computed from plain fields, without DOM or state.
 import { describe, expect, it } from "vitest";
-import { moveKey, orderTabKeys, restorableTabs, tabDescriptions, type TabLike } from "./sessionTabs";
+import { moveKey, orderTabKeys, restorableTabs, tabDescriptions, type TabLike, missingTabPlaces } from "./sessionTabs";
 
 const hostName = (id: string) => (id === "local" ? "This computer" : `Host ${id}`);
 
@@ -191,5 +191,23 @@ describe("drag & drop order", () => {
     expect(moveKey(["a", "b", "c"], "b", 1)).toEqual(["a", "b", "c"]);
     expect(moveKey(["a", "b", "c"], "b", 2)).toEqual(["a", "b", "c"]);
     expect(moveKey(["a", "b"], "x", 0)).toEqual(["a", "b"]);
+  });
+});
+
+describe("missingTabPlaces", () => {
+  it("puts pinned sessions without a place behind the others, always in the same order", () => {
+    const metas = {
+      "h|c": { tabPin: true, name: "Sonos" },
+      "h|a": { tabPin: true, tabPos: 4, name: "Zuerst" },
+      "h|b": { tabPin: true, name: "Einkauf" },
+      "h|d": { name: "not pinned" },
+    };
+    const places = [...missingTabPlaces(metas)];
+    expect(places).toEqual([
+      ["h|b", 5],
+      ["h|c", 6],
+    ]);
+    expect([...missingTabPlaces(Object.fromEntries(Object.entries(metas).reverse()))]).toEqual(places);
+    expect(missingTabPlaces({}).size).toBe(0);
   });
 });

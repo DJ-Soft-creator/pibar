@@ -105,7 +105,7 @@ export async function deleteProjectTree(p: Project) {
   for (const id of [...removed].reverse()) await deleteProject(id);
 }
 
-const iconBtn = (label: string, text: string, onclick: () => void, cls = "") =>
+const iconBtn = (label: string, text: string | Node, onclick: () => void, cls = "") =>
   h("button", { type: "button", class: `icon-btn ${cls}`, title: label, "aria-label": label, onclick }, text);
 
 /** What the project blocks need from the list view */

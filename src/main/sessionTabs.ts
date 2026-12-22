@@ -126,6 +126,32 @@ export function orderTabKeys(
   return [...keys].sort((a, b) => rank(a) - rank(b));
 }
 
+/**
+ * Places (SessionMeta.tabPos) for pinned sessions that have none: behind the ones that have, by name. The settings
+ * file does not keep the order of its entries, so without a place the tabs came back shuffled after a restart. Pure.
+ */
+export function missingTabPlaces(
+  metas: Record<string, { tabPin?: boolean; tabPos?: number; name?: string; tabName?: string }>,
+): Map<string, number> {
+  const pinned = Object.entries(metas).filter(([, m]) => m?.tabPin);
+  let last = Math.max(0, ...pinned.map(([, m]) => m.tabPos ?? 0));
+  const label = ([key, m]: (typeof pinned)[number]) => `${m.tabName || m.name || ""}\u0001${key}`;
+  return new Map(
+    pinned
+      .filter(([, m]) => !m.tabPos)
+      .sort((a, b) => label(a).localeCompare(label(b)))
+      .map(([key]) => [key, ++last]),
+  );
+}
+
+/** Give every pinned session a place in the bar (at the start and whenever one is pinned) */
+export function placeTabs(): void {
+  const all = state.config.sessionMeta ?? {};
+  const places = missingTabPlaces(all);
+  for (const [key, pos] of places) all[key]!.tabPos = pos;
+  if (places.size) saveConfig();
+}
+
 /** Move `key` so that it stands before the key at `to` of the original list (`to` = length: at the end). Pure. */
 export function moveKey(keys: string[], key: string, to: number): string[] {
   const from = keys.indexOf(key);
@@ -204,6 +230,7 @@ function refreshFrozen(): void {
 
 /** After PiBar started (index.ts, next to restoreLastSession): the pinned tabs show up (frozen until clicked) */
 export function restoreOpenTabs(): void {
+  placeTabs();
   renderSessionTabs();
 }
 

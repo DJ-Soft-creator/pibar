@@ -5,6 +5,7 @@
 import type { SessionGroup, SessionInfo } from "@shared/api";
 import { versionFamilies } from "@shared/branches";
 import { h } from "@shared/dom";
+import { icon } from "@shared/icons";
 import { cleanTitle, relTime, shortPath } from "@shared/format";
 import { getLang, t } from "@shared/i18n";
 import { projectAt } from "@shared/projects";
@@ -163,7 +164,7 @@ export function sessionRow(r: ListRow, act: RowActions, versions?: { root: strin
     pin.innerHTML = PIN;
     title.prepend(pin);
   }
-  if (m.remindAt) title.append(h("span", { class: "sl-bell", title: t("Reminder") }, "⏰"));
+  if (m.remindAt) title.append(h("span", { class: "sl-bell", title: t("Reminder") }, icon("clock", 13)));
   const when = rowTime(r, prefs().sort);
   const metaLine = r.running
     ? [t("Pi is working …"), shortPath(r.cwd)]
@@ -285,7 +286,7 @@ export function sessionSections(rows: ListRow[], block: string, act: RowActions,
   );
   const rest = mains.filter((r) => !metaOf(r.key).pinned);
   if (pinned.length) {
-    out.push(h("div", { class: "sl-sec static" }, h("span", { class: "sl-sec-name" }, `📌 ${t("Pinned")}`)), ...pinned.flatMap(item));
+    out.push(h("div", { class: "sl-sec static" }, h("span", { class: "sl-sec-name" }, icon("tack", 13), ` ${t("Pinned")}`)), ...pinned.flatMap(item));
   }
   const ids = new Set(groups().map((g) => g.id));
   const ordered = [...groups().filter((g) => g.id !== ARCHIVE), ...groups().filter((g) => g.id === ARCHIVE)];

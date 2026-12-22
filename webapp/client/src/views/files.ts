@@ -345,7 +345,7 @@ function treeRows(ctx: FilesCtx, tg: Target, dir: TreeDir, depth: number, git: {
         { type: "button", class: "fx-row fx-filerow", style: pad(20), onclick: () => openFile(ctx, tg, full) },
         icon("file", 16, "fx-ic"),
         h("span", { class: "fx-name" }, f.name),
-        edited(full) ? h("span", { class: "fx-edited", title: t("Changed by Pi in this session") }, "✎") : null,
+        edited(full) ? h("span", { class: "fx-edited", title: t("Changed by Pi in this session") }, icon("edit", 13)) : null,
         git.changes.length ? gitMark(gitStatusFor(git.changes, f.path)) : null,
       ),
     );
@@ -418,7 +418,7 @@ function renderTree(root: HTMLElement, tg: Target) {
   const reload = h(
     "button",
     { type: "button", class: `icon-btn ${S.loading ? "spin" : ""}`, title: t("Reload"), "aria-label": t("Reload"), onclick: () => void load(tg) },
-    "↻",
+    icon("refresh", 20),
   );
   const plus = h(
     "button",

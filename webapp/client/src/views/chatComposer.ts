@@ -7,6 +7,7 @@ import type { PiCommand, QuickAction } from "@shared/api";
 import type { ContextMode } from "@shared/contextMode";
 import { readAttachment, type FileAttachment } from "@shared/attach";
 import { errMsg, h, toast } from "@shared/dom";
+import { icon } from "@shared/icons";
 import { t } from "@shared/i18n";
 import { quickActionIconSvg } from "@shared/quickActions";
 import { createCallButton, createDictationButton, createImproveButton } from "../voiceInput";
@@ -72,9 +73,9 @@ export class Composer {
     const attachMenu = h(
       "div",
       { class: "attach-menu", hidden: true },
-      h("button", { type: "button", onclick: () => this.pick(camera) }, `📷 ${t("Camera")}`),
-      h("button", { type: "button", onclick: () => this.pick(photos) }, `🖼 ${t("Photos")}`),
-      h("button", { type: "button", onclick: () => this.pick(files) }, `📄 ${t("Text file")}`),
+      h("button", { type: "button", onclick: () => this.pick(camera) }, icon("camera", 18), ` ${t("Camera")}`),
+      h("button", { type: "button", onclick: () => this.pick(photos) }, icon("image", 18), ` ${t("Photos")}`),
+      h("button", { type: "button", onclick: () => this.pick(files) }, icon("file", 18), ` ${t("Text file")}`),
       h("button", { type: "button", onclick: () => this.openSlash(true) }, `/ ${t("Commands and skills")}`),
     );
     const plus = h(
@@ -101,7 +102,7 @@ export class Composer {
     this.quickBar = h("div", { class: "quick-bar", hidden: true });
     this.queueBox = h("div", { class: "queue-box", hidden: true });
     this.slash = h("div", { class: "slash-menu", hidden: true, role: "listbox" });
-    this.bgChip = h("div", { class: "bg-chip", hidden: true }, `☁ ${t("In the background")}`);
+    this.bgChip = h("div", { class: "bg-chip", hidden: true }, icon("cloud", 12), ` ${t("In the background")}`);
     const mic = createDictationButton((text) => this.insert(text));
     const improve = createImproveButton(this.input);
     this.callBtn = createCallButton(() => this.cb.call());
@@ -154,7 +155,7 @@ export class Composer {
         h(
           "span",
           { class: "chip" },
-          a.kind === "image" ? h("img", { class: "chip-thumb", alt: "", src: `data:${a.mimeType};base64,${a.data}` }) : h("span", {}, "📄"),
+          a.kind === "image" ? h("img", { class: "chip-thumb", alt: "", src: `data:${a.mimeType};base64,${a.data}` }) : icon("file", 16),
           h("span", { class: "chip-name" }, a.name),
           h(
             "button",

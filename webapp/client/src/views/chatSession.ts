@@ -731,6 +731,7 @@ export class ChatSession {
 
   /** Send a message; while Pi works it waits in Pi's queue: "followUp" after the answer, "steer" in between */
   async send(text: string, images: Image[] = [], when: QueueWhen = "followUp") {
+    if (text.startsWith("/")) this.quiet.asked();
     if (this.detached) {
       toast(t("Pi is still working – wait for the answer."));
       return;

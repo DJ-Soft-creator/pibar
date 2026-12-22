@@ -832,6 +832,7 @@ export class SessionTab {
    * between, before Pi's next step). The queue is shown above the input (`queue`, chatView.ts renderQueue).
    */
   async send(text: string, images: Image[] = [], when: QueueWhen = "followUp") {
+    if (text.startsWith("/")) this.quiet.asked();
     if (this.readOnly) {
       toast(t("Read only – take the session over to write."), "err");
       return;
@@ -1330,6 +1331,7 @@ export class SessionTab {
   /** Pi lists the sections it sends right now (arrives as a notice, src/main/answerDialog.ts) */
   showContextSections() {
     if (!this.alive || this.detached) return toast(t("The context mode needs a live session."), "err");
+    this.quiet.asked();
     this.extensionCommand(CONTEXT_SECTIONS_COMMAND).catch((e) => toast(`${t("Context mode")}: ${errMsg(e)}`, "err"));
   }
 

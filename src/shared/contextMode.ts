@@ -56,6 +56,14 @@ export function contextSectionCommand(name: string, keep: boolean): string {
 /** RPC prompt text that makes Pi list the sections it sends right now (arrives as a notice) */
 export const CONTEXT_SECTIONS_COMMAND = "/sections";
 
+/**
+ * Is this notice only the extension talking about its mode ("public: raus ohne …", "public ohne: …")? The pill next to
+ * the input shows the mode already, so nobody needs it unasked.
+ */
+export function isContextNotice(text: string | undefined): boolean {
+  return /^\W*(public|private)\b\s*(:|·|ohne\b|without\b|mit\b|with\b)/i.test(text ?? "");
+}
+
 /** Is `mode` one of the two modes of the extension? (for data from the settings file) */
 export function isContextMode(mode: unknown): mode is "private" | "public" {
   return mode === "private" || mode === "public";

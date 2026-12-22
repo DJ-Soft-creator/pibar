@@ -31,7 +31,7 @@ function render() {
   if (button) button.title = current ? t("Hang up") : t("Call mode: talk with this session");
 }
 
-/** 🎙 in the menu bar while ANY call runs – the shared indicator, next to "🖥 Pi" (src-tauri/src/lib.rs) */
+/** 🎙 in the menu bar while ANY call runs – the shared indicator, next to "● Screen" (src-tauri/src/lib.rs) */
 function callMark() {
   void api.indicator("call", !!current || barCallOn).catch((e: unknown) => console.warn("call indicator failed", e));
 }

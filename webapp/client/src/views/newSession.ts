@@ -6,6 +6,7 @@
 import { api, type DirListing, type NotifySetting, type Project, type SessionGroup } from "@shared/api";
 import { notifyFor } from "@shared/barTarget";
 import { errMsg, h, openModal, toast } from "@shared/dom";
+import { icon } from "@shared/icons";
 import { shortModel, thinkingLabel } from "@shared/format";
 import { t } from "@shared/i18n";
 import { presetForNewSession } from "@shared/presets";
@@ -62,7 +63,7 @@ export function pickFolder(hostId: string, start: string): Promise<string | null
         pathText.textContent = tildePath(listing.path, listing.home);
         status.textContent = listing.dirs.length ? "" : t("No subfolders");
         list.replaceChildren(
-          ...listing.dirs.map((d) => h("button", { type: "button", class: "fp-item", onclick: () => void load(`${listing.path}/${d}`) }, h("span", { "aria-hidden": "true" }, "📁"), h("span", {}, d))),
+          ...listing.dirs.map((d) => h("button", { type: "button", class: "fp-item", onclick: () => void load(`${listing.path}/${d}`) }, icon("folder", 18), h("span", {}, d))),
         );
         list.scrollTop = 0;
       } catch (e) {
@@ -70,7 +71,7 @@ export function pickFolder(hostId: string, start: string): Promise<string | null
         status.textContent = `${errMsg(e)} – ${t("Type the path instead.")}`;
       }
     };
-    const add = button("＋", () => cur && newFolderDialog(hostId, cur.path, (p) => void load(p, false)), "icon");
+    const add = button(icon("plus", 18), () => cur && newFolderDialog(hostId, cur.path, (p) => void load(p, false)), "icon");
     add.title = t("New folder");
     add.setAttribute("aria-label", t("New folder"));
     const close = openModal(

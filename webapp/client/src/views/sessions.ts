@@ -6,6 +6,7 @@
 import "./sessions.css";
 import type { Project } from "@shared/api";
 import { h } from "@shared/dom";
+import { icon } from "@shared/icons";
 import { t } from "@shared/i18n";
 import { colorLabel } from "@shared/sessionColors";
 import { isSearching, matchesQuery } from "@shared/search";
@@ -82,7 +83,7 @@ function newSession() {
   );
 }
 
-const iconBtn = (label: string, text: string, onclick: () => void, cls = "") =>
+const iconBtn = (label: string, text: string | Node, onclick: () => void, cls = "") =>
   h("button", { type: "button", class: `icon-btn ${cls}`, title: label, "aria-label": label, onclick }, text);
 
 export function renderSessions(root: HTMLElement) {
@@ -128,10 +129,10 @@ export function renderSessions(root: HTMLElement) {
   view.journal = h("span", { class: "sl-journal" });
   const head = header(t("Sessions"), [
     view.journal,
-    iconBtn(t("Select sessions …"), "☑", () => setSelecting(!selection.on), "sl-head-btn"),
-    iconBtn(t("View"), "⇅", viewSheet, "sl-head-btn"),
-    iconBtn(t("Reload"), "↻", reloadAll, "sl-head-btn"),
-    iconBtn(t("New session"), "+", newSession),
+    iconBtn(t("Select sessions …"), icon("select", 20), () => setSelecting(!selection.on), "sl-head-btn"),
+    iconBtn(t("View"), icon("sort", 20), viewSheet, "sl-head-btn"),
+    iconBtn(t("Reload"), icon("refresh", 20), reloadAll, "sl-head-btn"),
+    iconBtn(t("New session"), icon("plus", 20), newSession),
   ]);
   const container = h("div", { class: "sl" }, head, h("div", { class: "toolbar" }, input, view.host), view.body, view.bar);
   root.replaceChildren(container);
@@ -303,8 +304,8 @@ function fill() {
           : h(
               "div",
               { class: "sl-new-proj-row" },
-              h("button", { type: "button", class: "sl-new-proj", onclick: () => projectDialog() }, `＋ ${t("New project …")}`),
-              h("button", { type: "button", class: "sl-new-proj", onclick: () => newFolderDialog() }, `＋ ${t("New project folder …")}`),
+              h("button", { type: "button", class: "sl-new-proj", onclick: () => projectDialog() }, icon("plus", 14), ` ${t("New project …")}`),
+              h("button", { type: "button", class: "sl-new-proj", onclick: () => newFolderDialog() }, icon("plus", 14), ` ${t("New project folder …")}`),
             ),
       ),
     );

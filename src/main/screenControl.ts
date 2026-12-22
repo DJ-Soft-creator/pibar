@@ -5,7 +5,7 @@
 // scroll (control). Only then does the Rust core hide PiBar, act and take the screenshot Pi gets back.
 // The user can allow a session to go on without questions for a while (SessionTab.screenUntil, shared/screenGrant.ts);
 // when the time is over every request asks again. "Stop" in the header, the bar or the menu bar ends it at once.
-// While Pi uses the screen, a red frame runs around it (glow). The header shows the mode ("Screen"), the menu bar shows "🖥 Pi" while any session has it on.
+// While Pi uses the screen, a red frame runs around it (glow). The header shows the mode ("Screen"), the menu bar shows "● Screen" while any session has it on.
 import { emit, listen } from "@tauri-apps/api/event";
 import { api } from "../shared/api";
 import { $, errMsg, h, openModal, toast } from "../shared/dom";
@@ -241,7 +241,7 @@ function stopScreen() {
   }
 }
 
-/** "🖥 Pi" in the menu bar while any open session may see the screen */
+/** "● Screen" in the menu bar while any open session may see the screen */
 function updateIndicator() {
   const on = [...state.tabs.values()].some((x) => x.screenMode !== "off");
   if (on === indicatorOn) return;

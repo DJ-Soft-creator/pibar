@@ -35,7 +35,7 @@ use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
 use terminal::TermManager;
 
-/// What the menu bar shows: a screen session ("🖥 Pi") and a running call ("🎙")
+/// What the menu bar shows: a screen session ("● Screen") and a running call ("● Call")
 static SCREEN_MARK: AtomicBool = AtomicBool::new(false);
 static CALL_MARK: AtomicBool = AtomicBool::new(false);
 
@@ -391,8 +391,8 @@ fn screen_glow(app: AppHandle, on: bool) {
     glow::show(&app, on)
 }
 
-/// Mark in the menu bar that something runs: "screen" = a session may see or operate the screen ("🖥 Pi"),
-/// "call" = a call is running ("🎙"). Both can be on at the same time; the title shows what is on.
+/// Mark in the menu bar that something runs: "screen" = a session may see or operate the screen ("● Screen"),
+/// "call" = a call is running ("● Call"). Both can be on at the same time; the title shows what is on.
 #[tauri::command]
 fn indicator_set(app: AppHandle, kind: String, active: bool) -> Result<(), String> {
     match kind.as_str() {
@@ -407,16 +407,15 @@ fn indicator_set(app: AppHandle, kind: String, active: bool) -> Result<(), Strin
 /// The menu bar title and tip for the marks that are on (pure, so both languages can be tested)
 fn indicator_text(screen: bool, call: bool, german: bool) -> (String, String) {
     let pick = |en: &str, de: &str| if german { de.to_string() } else { en.to_string() };
-    let mut title = String::new();
+    // plain words: emoji look out of place next to the other menu bar items
+    let mut on: Vec<String> = Vec::new();
     if call {
-        title.push('🎙');
+        on.push(pick("Call", "Anruf"));
     }
     if screen {
-        if !title.is_empty() {
-            title.push(' ');
-        }
-        title.push_str("🖥 Pi");
+        on.push(pick("Screen", "Bildschirm"));
     }
+    let title = if on.is_empty() { String::new() } else { format!("● {}", on.join(" · ")) };
     let mut tips: Vec<String> = Vec::new();
     if call {
         tips.push(pick("PiBar – a call is running", "PiBar – ein Anruf läuft"));
@@ -1030,9 +1029,9 @@ mod tests {
     #[test]
     fn indicator_shows_call_and_screen() {
         assert_eq!(indicator_text(false, false, false).0, "");
-        assert_eq!(indicator_text(false, true, false).0, "🎙");
-        assert_eq!(indicator_text(true, false, false).0, "🖥 Pi");
-        assert_eq!(indicator_text(true, true, false).0, "🎙 🖥 Pi");
+        assert_eq!(indicator_text(false, true, false).0, "● Call");
+        assert_eq!(indicator_text(true, false, false).0, "● Screen");
+        assert_eq!(indicator_text(true, true, false).0, "● Call · Screen");
     }
 
     /// The tip names every mark that is on, in the active language
@@ -1040,7 +1039,7 @@ mod tests {
     fn indicator_tip_names_every_mark() {
         assert_eq!(indicator_text(false, false, true).1, "PiBar");
         let (title, tip) = indicator_text(true, true, true);
-        assert_eq!(title, "🎙 🖥 Pi");
+        assert_eq!(title, "● Anruf · Bildschirm");
         assert!(tip.contains("ein Anruf läuft"), "{tip}");
         assert!(tip.contains("Bildschirm sehen"), "{tip}");
         let (_, tip_en) = indicator_text(false, true, false);

@@ -388,6 +388,7 @@ const de = {
   "Pi is working …": "Pi arbeitet …",
   "Pi is working in the background …": "Pi arbeitet im Hintergrund …",
   "Pi is using your screen …": "Pi greift auf deinen Bildschirm zu …",
+  "New version – tap to load": "Neue Version – zum Laden tippen",
   "Session is starting …": "Session startet …",
   "Pi is working: {tool} …": "Pi arbeitet: {tool} …",
   "Colour scheme": "Farbschema",

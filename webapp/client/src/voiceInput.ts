@@ -9,6 +9,7 @@
 import "./voiceInput.css";
 import { api } from "@shared/api";
 import { errMsg, h, toast } from "@shared/dom";
+import { icon } from "@shared/icons";
 import { t } from "@shared/i18n";
 import { cancelRecording, DEFAULT_IMPROVE_PROMPT, isRecording, startRecording, stopRecording } from "@shared/voice";
 import { apiReady } from "./readAloud";
@@ -76,7 +77,7 @@ export function createDictationButton(onText: (text: string) => void): HTMLEleme
       title: t("Dictate: hold to talk, or tap to start and stop"),
       "aria-label": t("Dictation"),
     },
-    h("span", { class: "vi-icon", "aria-hidden": "true" }, "🎙"),
+    icon("mic", 20, "vi-icon"),
     label,
   );
   let pressAt = 0;
@@ -191,7 +192,7 @@ export function createCallButton(onClick: () => void): HTMLElement | null {
   const btn = h(
     "button",
     { type: "button", class: "icon-btn vi-call", title: t("Call mode: talk with this session"), "aria-label": t("Call mode") },
-    "📞",
+    icon("phone", 20),
   );
   btn.addEventListener("mousedown", (e) => e.preventDefault());
   btn.addEventListener("click", onClick);
@@ -205,7 +206,7 @@ export function createImproveButton(input: HTMLTextAreaElement | HTMLInputElemen
   const btn = h(
     "button",
     { type: "button", class: "icon-btn vi-improve", title: t("Improve the text with the second LLM"), "aria-label": t("Text improvement") },
-    "✨",
+    icon("sparkle", 20),
   );
   btn.addEventListener("mousedown", (e) => e.preventDefault());
   btn.addEventListener("click", () => {

@@ -3,6 +3,7 @@
 // src/main/folderPicker.ts).
 import { api, type DirListing } from "@shared/api";
 import { errMsg, h } from "@shared/dom";
+import { icon } from "@shared/icons";
 import { shortPath } from "@shared/format";
 import { t } from "@shared/i18n";
 import { state } from "../state";
@@ -71,7 +72,7 @@ export function folderPicker(opts: PickerOpts): (root: HTMLElement) => void {
     const here = cur?.path ?? "";
     const rel = (p: string) => (cur?.home && (p === cur.home || p.startsWith(`${cur.home}/`)) ? `~${p.slice(cur.home.length)}` : shortPath(p));
     const up = here && here !== "/" ? dirName(here) || "/" : "";
-    const add = button("＋", () => cur && newFolderDialog(hostId, cur.path, (p) => void load(p)), "fx-small");
+    const add = button(icon("plus", 18), () => cur && newFolderDialog(hostId, cur.path, (p) => void load(p)), "fx-small");
     add.title = t("New folder");
     add.setAttribute("aria-label", t("New folder"));
     root.replaceChildren(

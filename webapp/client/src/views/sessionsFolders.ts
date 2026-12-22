@@ -5,6 +5,7 @@
 // with the desktop.
 import type { Project } from "@shared/api";
 import { h, openModal, toast } from "@shared/dom";
+import { icon } from "@shared/icons";
 import { t } from "@shared/i18n";
 import type { FolderKind } from "@shared/listFolders";
 import { fileInFolder, folderOf, projectFolders, renameFolder, type ProjectUnit } from "@shared/projects";
@@ -128,7 +129,7 @@ export function folderFrame(f: FolderFrame): HTMLElement {
           onclick: () => run(() => saveFolderLook(f.kind, f.name, { collapsed: !folderClosed(f.kind, f.name) })),
         },
         h("span", { class: "sl-chev" }, "▾"),
-        h("span", { class: "sl-folder-icon", "aria-hidden": "true" }, "📁"),
+        icon("folder", 16, "ic sl-folder-icon"),
         h("span", { class: "sl-folder-name" }, f.name),
         ...marks(f.closed ? f.rows : f.rows.filter((r) => r.running)),
         h("span", { class: "sl-count", title: f.countTitle }, String(f.count)),

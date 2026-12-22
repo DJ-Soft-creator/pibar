@@ -36,4 +36,16 @@ describe("QuietNotices", () => {
       expect(quiet.hides(info)).toBe(true);
     });
   });
+
+  it("hides a report of the context mode unless the user asked", () => {
+    let now = 1000;
+    const quiet = new QuietNotices(() => now);
+    const mode = { ...info, message: "public: raus ohne skills" };
+    expect(quiet.hides(mode)).toBe(true);
+    expect(quiet.hides({ ...info, message: "Something else" })).toBe(false);
+    quiet.asked();
+    expect(quiet.hides(mode)).toBe(false);
+    now += 20_000;
+    expect(quiet.hides(mode)).toBe(true);
+  });
 });

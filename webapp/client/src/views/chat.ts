@@ -7,6 +7,7 @@ import "./chat.css";
 import type { QuickAction } from "@shared/api";
 import type { FileAttachment } from "@shared/attach";
 import { errMsg, h, openModal, toast } from "@shared/dom";
+import { icon } from "@shared/icons";
 import { cleanTitle, withFiles } from "@shared/format";
 import { t } from "@shared/i18n";
 import type { PiEvent, PiMessage } from "@shared/piProtocol";
@@ -179,7 +180,8 @@ export class ChatView {
         btn.remove();
         retry();
       } },
-      `📞 ${t("Start call")}`,
+      icon("phone", 18),
+      ` ${t("Start call")}`,
     );
     this.el.append(btn);
     btn.focus();

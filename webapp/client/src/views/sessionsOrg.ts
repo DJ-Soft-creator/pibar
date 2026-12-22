@@ -3,6 +3,7 @@
 // "tidy up" into the archive with undo, and the view sheet (order, sections, filter, colour filter).
 import { api, type DirListing, type SessionGroup } from "@shared/api";
 import { errMsg, h, openModal, toast } from "@shared/dom";
+import { icon } from "@shared/icons";
 import { shortPath } from "@shared/format";
 import { t, type Msg } from "@shared/i18n";
 import { COLORS, colorLabel } from "@shared/sessionColors";
@@ -97,11 +98,12 @@ export async function pickFolder(hostId: string, start: string): Promise<string 
           h(
             "button",
             { type: "button", class: "sl-sheet-item", onclick: () => newHostDirDialog(hostId, listing.path, (p) => void go(p)) },
-            `＋ ${t("New folder")}`,
+            icon("plus", 16),
+            ` ${t("New folder")}`,
           ),
-          listing.path !== "/" ? h("button", { type: "button", class: "sl-sheet-item", onclick: () => go(up) }, "⬑ ..") : null,
+          listing.path !== "/" ? h("button", { type: "button", class: "sl-sheet-item", onclick: () => go(up) }, icon("up", 16), " ..") : null,
           ...listing.dirs.map((d) =>
-            h("button", { type: "button", class: "sl-sheet-item", onclick: () => go(`${listing.path.replace(/\/$/, "")}/${d}`) }, `📁 ${d}`),
+            h("button", { type: "button", class: "sl-sheet-item", onclick: () => go(`${listing.path.replace(/\/$/, "")}/${d}`) }, icon("folder", 16), ` ${d}`),
           ),
           listing.dirs.length ? null : h("p", { class: "hint" }, t("No folders in here")),
         ),

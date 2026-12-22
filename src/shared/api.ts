@@ -834,7 +834,7 @@ export const api = {
   screenGlow: (on: boolean) => invoke<void>("screen_glow", { on }),
   /** The run is over: PiBar comes back the way it stood before it hid itself for Pi */
   screenRestore: () => invoke<void>("screen_restore"),
-  /** Mark in the menu bar: "screen" = "🖥 Pi" while a session may see the screen, "call" = "🎙" while a call runs */
+  /** Mark in the menu bar: "screen" = "● Screen" while a session may see the screen, "call" = "● Call" while a call runs */
   indicator: (kind: "screen" | "call", active: boolean) => invoke<void>("indicator_set", { kind, active }),
   /** What a Pi process wrote to stderr (tail) */
   piStderr: (handle: number) => invoke<string>("pi_stderr", { handle }),

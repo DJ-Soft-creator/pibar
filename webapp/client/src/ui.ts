@@ -16,7 +16,7 @@ export function field(label: string, input: HTMLElement, hint?: string): HTMLEle
   return h("label", { class: "field" }, h("span", { class: "field-label" }, label), input, hint ? h("small", {}, hint) : null);
 }
 
-export function button(label: string, onclick: () => void, cls = ""): HTMLButtonElement {
+export function button(label: string | Node, onclick: () => void, cls = ""): HTMLButtonElement {
   return h("button", { type: "button", class: `btn ${cls}`.trim(), onclick }, label);
 }
 
