@@ -434,18 +434,19 @@ PiBar hinzufügen.
 PIBAR_SIGN=1 npm run app:install
 ```
 
-Legt einmalig ein eigenes Zertifikat „PiBar Local Signing“ im Anmelde-Schlüsselbund an und signiert PiBar damit. Dann
-behält macOS die Berechtigungen (Eingabeüberwachung, Mikrofon, Bildschirmaufnahme, lokales Netzwerk) über Neubauten
-hinweg. Es ist nicht deine Apple-ID und kein Apple-Entwicklerzertifikat; vertraut wird ihm nur für Code-Signatur und
-nur für deinen Benutzer. Entfernen: `security delete-certificate -c "PiBar Local Signing"`.
+Legt einmalig ein eigenes Zertifikat „PiBar Local Signing“ in einem eigenen Schlüsselbund
+(`~/Library/Keychains/pibar-signing.keychain-db`) an und signiert PiBar damit. Dann behält macOS die Berechtigungen
+(Eingabeüberwachung, Mikrofon, Bildschirmaufnahme, lokales Netzwerk) über Neubauten hinweg. Es ist nicht deine Apple-ID
+und kein Apple-Entwicklerzertifikat. Das Passwort dieses Schlüsselbunds ist zufällig und liegt in
+`~/.config/pibar-signing`, lesbar nur für deinen Benutzer. Entfernen:
+`security delete-keychain ~/Library/Keychains/pibar-signing.keychain-db` und den Ordner `~/.config/pibar-signing` löschen.
 
-> **Hinweis zu Passwortabfragen.** PiBar und sein Installationsskript lesen, sammeln oder versenden keine Passwörter und
-> keine persönlichen Daten – alles, was sie tun, steht in [`scripts/install-mac.sh`](scripts/install-mac.sh) und lässt
-> sich nachprüfen. Ohne `PIBAR_SIGN=1` wird der Schlüsselbund gar nicht angefasst. Mit `PIBAR_SIGN=1` fragt **macOS
-> selbst** eventuell nach dem Passwort des Anmelde-Schlüsselbunds (um das Zertifikat abzulegen, ihm für Code-Signatur zu
-> vertrauen oder wenn `codesign` es benutzt); PiBar sieht dieses Passwort nie. Das Schlüsselbund-Passwort ist meist dein
-> Mac-Anmeldepasswort, kann aber abweichen (z. B. nachdem das Anmeldepasswort zurückgesetzt wurde). Im Zweifel die
-> Abfrage abbrechen: Das Skript installiert PiBar dann ohne gleichbleibende Signatur, sonst ändert sich nichts.
+> **Hinweis zu Passwortabfragen.** PiBar und sein Installationsskript lesen, sammeln oder versenden keine persönlichen
+> Passwörter und Daten – alles, was sie tun, steht in [`scripts/install-mac.sh`](scripts/install-mac.sh) und lässt sich
+> nachprüfen. Der Inhalt des Anmelde-Schlüsselbunds wird nie benutzt. Mit `PIBAR_SIGN=1` steht der PiBar-Schlüsselbund
+> während des Signierens kurz in der Suchliste. Nur wenn das Signieren ohne Vertrauen nicht klappt, fragt **macOS
+> selbst** einmal nach deinem Mac-Passwort, um dem Zertifikat für Code-Signatur zu vertrauen; PiBar sieht es nie. Im
+> Zweifel die Abfrage abbrechen: Das Skript installiert PiBar dann ohne gleichbleibende Signatur.
 
 Nur bauen, ohne zu installieren: `npm run app:build` (`.app` unter `src-tauri/target/release/bundle/macos/`); zusätzlich
 mit `.dmg`: `npm run tauri build`.

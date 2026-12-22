@@ -409,18 +409,19 @@ terminal. To start PiBar at login: System Settings → General → Login Items �
 PIBAR_SIGN=1 npm run app:install
 ```
 
-Creates once a certificate of its own, "PiBar Local Signing", in your login keychain and signs PiBar with it. Then
-macOS keeps the permissions (input monitoring, microphone, screen recording, local network) across rebuilds. It is
-not your Apple ID and not an Apple developer certificate; it is trusted for code signing only, for your user only. To
-remove it: `security delete-certificate -c "PiBar Local Signing"`.
+Creates once a certificate of its own, "PiBar Local Signing", in a keychain of its own
+(`~/Library/Keychains/pibar-signing.keychain-db`) and signs PiBar with it. Then macOS keeps the permissions (input
+monitoring, microphone, screen recording, local network) across rebuilds. It is not your Apple ID and not an Apple
+developer certificate. The password of this keychain is random and stored in `~/.config/pibar-signing`, readable only by
+your user. To remove it: `security delete-keychain ~/Library/Keychains/pibar-signing.keychain-db` and delete the folder
+`~/.config/pibar-signing`.
 
-> **Note on password prompts.** PiBar and its install script do not read, collect or send any passwords or personal
-> data – everything they do is in [`scripts/install-mac.sh`](scripts/install-mac.sh) and can be checked. Without
-> `PIBAR_SIGN=1` the keychain is not touched at all. With it, **macOS itself** may ask for the password of the login
-> keychain (to store the certificate, to trust it for code signing, or when `codesign` uses it); PiBar never sees that
-> password. The keychain password is usually your Mac login password, but it can differ (e.g. after the login
-> password was reset). If you are unsure, cancel the prompt: the script then installs PiBar without the stable
-> signature, nothing else changes.
+> **Note on password prompts.** PiBar and its install script do not read, collect or send any personal passwords or
+> data – everything they do is in [`scripts/install-mac.sh`](scripts/install-mac.sh) and can be checked. The contents of
+> the login keychain are never used. With `PIBAR_SIGN=1` the PiBar keychain is in the search list for a moment while
+> signing. Only if signing does not work without trust, **macOS itself** asks once for your Mac password to trust the
+> certificate for code signing; PiBar never sees it. If you are unsure, cancel the prompt: the script then installs
+> PiBar without the stable signature.
 
 Only build without installing: `npm run app:build` (`.app` in `src-tauri/target/release/bundle/macos/`); with a
 `.dmg` as well: `npm run tauri build`.
