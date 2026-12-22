@@ -402,7 +402,8 @@ export function showEmpty() {
 export function renderToolbar() {
   renderSessionTabs();
   const tab = state.active;
-  showSessionFields(!!tab);
+  // while a session starts, nothing is known about its model yet
+  showSessionFields(!!tab && (tab.alive || !!tab.model));
   const host = tab ? state.config.hosts.find((x) => x.id === tab.hostId) : undefined;
   elTbSession.replaceChildren(
     tab
@@ -737,6 +738,7 @@ export function wireChatView() {
   wireAutoScroll();
   wireScreenButton(renderToolbar);
   wireWorkLine();
+  renderSendButton();
   wireCardToggle();
   wireImageZoom();
   onSendQueue(() => renderQueue(state.active));

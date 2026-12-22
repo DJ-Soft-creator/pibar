@@ -5,7 +5,7 @@
 // scroll (control). Only then does the Rust core hide PiBar, act and take the screenshot Pi gets back.
 // The user can allow a session to go on without questions for a while (SessionTab.screenUntil, shared/screenGrant.ts);
 // when the time is over every request asks again. "Stop" in the header, the bar or the menu bar ends it at once.
-// The header shows the mode ("Screen"), the menu bar shows "🖥 Pi" while any session has it on.
+// While Pi uses the screen, a red frame runs around it (glow). The header shows the mode ("Screen"), the menu bar shows "🖥 Pi" while any session has it on.
 import { emit, listen } from "@tauri-apps/api/event";
 import { api } from "../shared/api";
 import { $, errMsg, h, openModal, toast } from "../shared/dom";
@@ -62,12 +62,23 @@ const lastShot = new WeakMap<SessionTab, ScreenShot>();
 const hiddenFor = new WeakSet<SessionTab>();
 /** Switched off while Pi was working: restart (without the tools) once the run is over */
 const restartLater = new WeakSet<SessionTab>();
+/** The session the red frame around the screen is on for; null = no frame */
+let glowTab: SessionTab | null = null;
+/** After a single screenshot (share) the frame stays this long, so it can be noticed */
+const GLOW_AFTER_SHOT = 1500;
 /** Requests are handled one after another: one dialog and one action at a time */
 let queue: Promise<void> = Promise.resolve();
 
 async function loadStatus(): Promise<ScreenStatus> {
   status = await api.screenStatus().catch(() => ({ supported: false, capture: false, control: false }));
   return status;
+}
+
+/** Red frame around the screen: on from the first action Pi may do until it is done with the screen */
+function glow(tab: SessionTab | null) {
+  if (tab === glowTab) return;
+  glowTab = tab;
+  void api.screenGlow(!!tab).catch((e: unknown) => console.warn("screen_glow failed", e));
 }
 
 // ---------- Header ----------
@@ -87,7 +98,7 @@ export function renderScreenButton() {
   );
   btn.title = left ? t("Without questions for another {time}", { time: left }) : t(cur[2]);
   btn.classList.toggle("set", mode !== "off");
-  btn.classList.toggle("screen-control", mode === "control");
+  btn.classList.toggle("screen-on", mode !== "off");
   btn.disabled = !tab;
   updateIndicator();
 }
@@ -96,6 +107,8 @@ export function renderScreenButton() {
 export function wireScreenButton(onChange: () => void) {
   rerender = onChange;
   void loadStatus().then(() => renderScreenButton());
+  // a frame left over from before the window was reloaded
+  void api.screenGlow(false).catch((e: unknown) => console.warn("screen_glow failed", e));
   // the time that is left, and the end of it
   window.setInterval(tick, 5000);
   void listen(ScreenEvent.stop, () => stopScreen()).catch((e: unknown) => console.warn("screen-stop failed", e));
@@ -203,6 +216,8 @@ function broadcastScreen() {
 
 /** Every few seconds: a time that is over goes back to asking, and the header counts down */
 function tick() {
+  // the run ended without a word (Pi was closed, the connection broke): no frame without a run
+  if (glowTab && !glowTab.streaming) glow(null);
   let shown = false;
   for (const tab of state.tabs.values()) {
     if (!tab.screenUntil) continue;
@@ -217,6 +232,7 @@ function tick() {
 
 /** Stop in the menu bar or the quick bar: no session sees or operates the screen any more */
 function stopScreen() {
+  glow(null);
   for (const tab of state.tabs.values()) {
     if (tab.screenMode === "off") continue;
     // PiBar hid itself for this run: it comes back now, not only when Pi is done
@@ -278,7 +294,10 @@ export async function grantScreen(tab: SessionTab, { mode, minutes }: ScreenGran
   }
   tab.screenMode = mode;
   allow();
-  if (mode === "off") lastShot.delete(tab);
+  if (mode === "off") {
+    lastShot.delete(tab);
+    if (glowTab === tab) glow(null);
+  }
   rerender();
   if (tab.streaming) {
     restartLater.add(tab);
@@ -309,6 +328,7 @@ export async function grantScreen(tab: SessionTab, { mode, minutes }: ScreenGran
 
 /** A run is over: bring PiBar back if it hid itself for Pi, restart without the tools if switched off meanwhile */
 export function screenSettled(tab: SessionTab) {
+  if (glowTab === tab) glow(null);
   if (hiddenFor.has(tab)) {
     hiddenFor.delete(tab);
     void api.screenRestore().catch((e: unknown) => console.warn("screen_restore failed", e));
@@ -352,13 +372,16 @@ async function handle(tab: SessionTab, req: UiRequest) {
   // the mode may have changed while the dialog was open
   if (!allowedIn(tab.screenMode, a)) return void reply(screenAnswer(null, refusal(tab.screenMode)));
   const share = tab.screenMode === "share";
+  glow(tab);
   try {
     const shot = await api.screenAct({ ...a, region: choice === "region" }, true, share);
     if (!share) hiddenFor.add(tab);
     lastShot.set(tab, shot);
+    if (share) window.setTimeout(() => glowTab === tab && glow(null), GLOW_AFTER_SHOT);
     void reply(screenAnswer(shot));
   } catch (e) {
     hiddenFor.delete(tab);
+    if (glowTab === tab) glow(null);
     toast(`${t("Screen")}: ${errMsg(e)}`, "err");
     void reply(screenAnswer(null, `PiBar could not do it: ${errMsg(e)}`));
   }

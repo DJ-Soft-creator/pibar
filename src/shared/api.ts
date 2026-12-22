@@ -830,6 +830,8 @@ export const api = {
     invoke<ScreenShot>("screen_act", { action, hide, showAfter }),
   /** Bring PiBar back after it hid itself for screen actions */
   screenShow: () => invoke<void>("screen_show"),
+  /** Red frame around the main display while Pi uses the screen (src-tauri/src/glow.rs) */
+  screenGlow: (on: boolean) => invoke<void>("screen_glow", { on }),
   /** The run is over: PiBar comes back the way it stood before it hid itself for Pi */
   screenRestore: () => invoke<void>("screen_restore"),
   /** Mark in the menu bar: "screen" = "🖥 Pi" while a session may see the screen, "call" = "🎙" while a call runs */

@@ -1,5 +1,5 @@
 // The line above the input that says what Pi is doing in the session on screen: starting, working, which tool, and
-// for how long. It shows in every chat view, in the "busy" colour (red) that the session list uses too.
+// for how long. It shows in every chat view, quietly; only while Pi uses the screen it is red.
 import { mmss } from "../shared/callTiming";
 import { $, h } from "../shared/dom";
 import { t } from "../shared/i18n";
@@ -9,11 +9,14 @@ import { state } from "./state";
 type WorkTab = Pick<SessionTab, "starting" | "alive" | "streaming" | "workSince" | "activity" | "bg">;
 
 /** What the line says about a session: the text and since when; null = nothing is going on */
-export function workState(tab: WorkTab | null): { text: string; since: number } | null {
+export function workState(tab: WorkTab | null): { text: string; since: number; screen?: boolean } | null {
   if (!tab) return null;
   if (tab.bg) return { text: t("Pi is working in the background …"), since: tab.bg.started };
   if (tab.starting) return { text: t("Session is starting …"), since: tab.starting };
   if (!tab.alive || !tab.streaming) return null;
+  // the tools of the extension pibar-screen
+  if (tab.activity.startsWith("screen_"))
+    return { text: t("Pi is using your screen …"), since: tab.workSince, screen: true };
   return {
     text: tab.activity ? t("Pi is working: {tool} …", { tool: tab.activity }) : t("Pi is working …"),
     since: tab.workSince,
@@ -32,6 +35,7 @@ export function renderWorkLine() {
     text.textContent = "";
     return;
   }
+  el.classList.toggle("screen", !!work.screen);
   if (!text.isConnected) el.append(h("span", { class: "sess-state busy", "aria-hidden": "true" }), text, time);
   if (text.textContent !== work.text) text.textContent = work.text;
   time.textContent = mmss(Date.now() - work.since);

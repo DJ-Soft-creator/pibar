@@ -387,6 +387,7 @@ const de = {
   "As short as possible, but with technical details": "Möglichst kurz, aber mit technischen Details",
   "Pi is working …": "Pi arbeitet …",
   "Pi is working in the background …": "Pi arbeitet im Hintergrund …",
+  "Pi is using your screen …": "Pi greift auf deinen Bildschirm zu …",
   "Session is starting …": "Session startet …",
   "Pi is working: {tool} …": "Pi arbeitet: {tool} …",
   "Colour scheme": "Farbschema",

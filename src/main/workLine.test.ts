@@ -18,6 +18,10 @@ describe("workState", () => {
     expect(workState({ ...idle, streaming: true, workSince: 5 })).toEqual({ text: "Pi is working …", since: 5 });
     expect(workState({ ...idle, streaming: true, workSince: 5, activity: "bash" })?.text).toBe("Pi is working: bash …");
   });
+  it("marks the use of the screen", () => {
+    const work = workState({ ...idle, streaming: true, workSince: 5, activity: "screen_click" });
+    expect(work).toEqual({ text: "Pi is using your screen …", since: 5, screen: true });
+  });
   it("shows a starting session and a run in the background", () => {
     expect(workState({ ...idle, alive: false, starting: 7 })).toEqual({ text: "Session is starting …", since: 7 });
     expect(workState({ ...idle, streaming: true, bg: { handle: 1, started: 9 } })?.since).toBe(9);

@@ -8,6 +8,7 @@ mod disclaim;
 mod doubletap;
 mod files;
 mod gitlog;
+mod glow;
 mod hostexec;
 mod i18n;
 mod lock;
@@ -382,6 +383,12 @@ fn screen_show(app: AppHandle) {
 #[tauri::command]
 fn screen_restore(app: AppHandle) {
     screen::restore(&app)
+}
+
+/// Red frame around the main display while Pi uses the screen (glow.rs)
+#[tauri::command]
+fn screen_glow(app: AppHandle, on: bool) {
+    glow::show(&app, on)
 }
 
 /// Mark in the menu bar that something runs: "screen" = a session may see or operate the screen ("🖥 Pi"),
@@ -887,6 +894,7 @@ pub fn run() {
             let cfg = config::load(&handle);
             i18n::set(&cfg.ui.language);
             barpanel::setup(&handle);
+            glow::setup(&handle);
             if let Err(e) = quick::register_hotkey(&handle, &cfg.ui.quick_hotkey) {
                 eprintln!("{e}");
             }
@@ -951,6 +959,7 @@ pub fn run() {
             screen_act,
             screen_show,
             screen_restore,
+            screen_glow,
             indicator_set,
             bg_follow,
             bg_running,

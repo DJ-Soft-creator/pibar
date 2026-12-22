@@ -11,8 +11,8 @@
   --accent-soft: #e6ecfb;
   --user-bg: #eef1f6;
   --danger: #c8372d;
-  /* Pi is working: the line above the input, the marks in the list, the stop button */
-  --busy: #d92d20;
+  /* Pi uses the screen (src/main/screenControl.ts) */
+  --screen: #d92d20;
   --ok: #2f8a4c;
   --warn: #b7791f;
   --code-bg: #f4f3f0;
@@ -38,7 +38,7 @@
   --accent-soft: #263152;
   --user-bg: #2a2d35;
   --danger: #f06b5f;
-  --busy: #f0554a;
+  --screen: #f0554a;
   --ok: #5cc27e;
   --warn: #e0a84a;
   --code-bg: #26262a;
@@ -58,7 +58,7 @@
     --accent-soft: #263152;
     --user-bg: #2a2d35;
     --danger: #f06b5f;
-    --busy: #f0554a;
+    --screen: #f0554a;
     --ok: #5cc27e;
     --warn: #e0a84a;
     --code-bg: #26262a;
@@ -480,13 +480,13 @@ button.ghost:hover {
 }
 /* a block whose sessions are working (host, project): tinted heading, so it reads also with the block closed */
 .block.working {
-  border-color: color-mix(in srgb, var(--busy) 32%, var(--border));
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--border));
 }
 .block.working > .block-head {
-  background: color-mix(in srgb, var(--busy) 8%, var(--bg-elev));
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg-elev));
 }
 .block.working > .block-head .host-name {
-  color: var(--busy);
+  color: var(--accent);
 }
 
 /* grip in a block header: drag the whole block up or down */
@@ -749,13 +749,13 @@ button.ghost:hover {
   border-left: 3px solid color-mix(in srgb, var(--accent) 45%, var(--border));
 }
 .block.proj.working {
-  border-left-color: var(--busy);
+  border-left-color: var(--accent);
 }
 .block.proj > .block-head {
   background: color-mix(in srgb, var(--text) 5%, var(--bg-elev));
 }
 .block.proj.working > .block-head {
-  background: color-mix(in srgb, var(--busy) 10%, var(--bg-elev));
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-elev));
 }
 .block.proj .host-name {
   font-weight: 700;
@@ -2382,10 +2382,10 @@ body.resizing-v .term-split::after {
   border-color: var(--accent);
   color: var(--accent);
 }
-/* screen control on: warn colour, Pi may operate the Mac (src/main/screenControl.ts) */
-.dd-btn.set.screen-control {
-  border-color: var(--warn);
-  color: var(--warn);
+/* Pi may see or operate the screen (src/main/screenControl.ts) */
+.dd-btn.set.screen-on {
+  border-color: var(--screen);
+  color: var(--screen);
 }
 /* approval dialog of a screen request */
 .screen-modal {
@@ -2836,23 +2836,18 @@ body.resizing-v .term-split::after {
 .activity {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   align-self: center;
-  width: calc(100% - 48px);
-  max-width: 812px;
-  margin: 6px 0 0;
-  padding: 7px 12px;
-  border: 1px solid color-mix(in srgb, var(--busy) 35%, transparent);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--busy) 8%, var(--bg));
-  color: var(--busy);
-  font-weight: 600;
+  width: 100%;
+  max-width: 860px;
+  padding: 4px 24px 0;
+  font-size: calc(13px * var(--fs));
+  color: var(--muted);
 }
 .activity .sess-state {
   flex: none;
-  width: 14px;
-  height: 14px;
-  border-width: 2px;
+  width: 12px;
+  height: 12px;
 }
 .work-text {
   min-width: 0;
@@ -2861,9 +2856,16 @@ body.resizing-v .term-split::after {
   white-space: nowrap;
 }
 .work-time {
-  margin-left: auto;
-  font-weight: 500;
   font-variant-numeric: tabular-nums;
+}
+/* Pi uses the screen: red, like the frame around the screen */
+.activity.screen {
+  color: var(--screen);
+  font-weight: 600;
+}
+.activity.screen .sess-state {
+  border-color: var(--screen);
+  border-top-color: transparent;
 }
 
 /* ---------- "/" menu ---------- */
@@ -3465,7 +3467,7 @@ body.resizing-v {
 }
 /* a session of the group is working (the name keeps the group's colour) */
 .group.working > .group-head {
-  background: color-mix(in srgb, var(--busy) 8%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 .group-head .chev {
   width: 14px;
@@ -4047,8 +4049,8 @@ button.ghost.danger-text {
   opacity: 0.35;
 }
 .send-btn.stop {
-  background: var(--busy);
-  color: #fff;
+  background: var(--bg-hover);
+  color: var(--text);
 }
 .send-btn.steer {
   background: var(--warn);
@@ -4370,7 +4372,7 @@ button.ghost.danger-text {
   margin-right: 5px;
 }
 .sess-state.busy {
-  border: 1.6px solid var(--busy);
+  border: 1.6px solid var(--accent);
   border-top-color: transparent;
   animation: spin 0.8s linear infinite;
 }
@@ -4388,7 +4390,7 @@ button.ghost.danger-text {
   }
 }
 .sess.working {
-  background: color-mix(in srgb, var(--busy) 7%, transparent);
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
 }
 .sess.working.active {
   background: var(--bg-active);
@@ -4406,7 +4408,7 @@ button.ghost.danger-text {
   color: color-mix(in srgb, var(--accent) 55%, var(--muted));
 }
 .sess-meta.working {
-  color: var(--busy);
+  color: var(--accent);
 }
 .sess-pill {
   position: absolute;
@@ -4419,8 +4421,8 @@ button.ghost.danger-text {
   font-weight: 600;
 }
 .sess-pill.busy {
-  color: var(--busy);
-  background: color-mix(in srgb, var(--busy) 13%, transparent);
+  color: var(--accent);
+  background: var(--accent-soft);
 }
 .sess-pill.done {
   color: var(--ok);
@@ -4460,7 +4462,7 @@ button.ghost.danger-text {
   line-height: 1;
 }
 .act-count.busy {
-  color: var(--busy);
+  color: var(--accent);
 }
 .act-count.done {
   color: var(--ok);

@@ -35,6 +35,21 @@
         "resizable": false,
         "shadow": false,
         "focus": true
+      },
+      {
+        "label": "glow",
+        "url": "glow.html",
+        "title": "PiBar Glow",
+        "width": 400,
+        "height": 300,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "visible": false,
+        "skipTaskbar": true,
+        "resizable": false,
+        "shadow": false,
+        "focus": false
       }
     ],
     "security": {

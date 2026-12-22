@@ -22,6 +22,7 @@ export default defineConfig({
       input: {
         main: "index.html",
         quick: "quick.html",
+        glow: "glow.html",
       },
     },
   },

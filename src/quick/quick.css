@@ -123,6 +123,10 @@ textarea {
 .qicon.on {
   color: var(--q-accent);
 }
+/* Pi may see or operate the screen: red, like the frame around the screen */
+#q-screen.on {
+  color: #e5483d;
+}
 /* 📌 pin of the bar: pinned, it stays open when it loses the focus (ui.bar.pinned, spec 2.5) */
 .qpin.on {
   background: var(--q-hover);
