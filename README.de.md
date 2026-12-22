@@ -256,6 +256,11 @@ MIT-Lizenz
 - Helles, dunkles oder automatisches Farbschema
 - **Textgröße** für das ganze Fenster (Einstellungen → Allgemein, oder ⌘+ / ⌘− / ⌘0): Chat-Nachrichten, Listen und
   Spalten wachsen und schrumpfen zusammen; die Größe bleibt gemerkt
+- **Schrift** für beide Fenster (Einstellungen → Allgemein): Systemschrift, Inter (liegt bei), Avenir Next oder Helvetica
+  Neue
+- **Bildschirmzugriff ist gut zu sehen**: Solange Pi auf deinen Mac schaut oder ihn bedient, läuft ein roter Rahmen um
+  den Bildschirm, und ein roter Mauszeiger zeigt, wo geklickt wird. Die Zeit ohne Nachfrage (5 Minuten bis 2 Stunden
+  oder eine eigene) wählst du direkt im Freigabe-Dialog
 - Seitenleisten: am Rand in der Breite ziehen (Doppelklick: Standardbreite), mit ⌘B / ⌥⌘B ausblenden
 - Funktioniert auf halbem Bildschirm: in schmalen Fenstern schweben die Seitenleisten über dem Chat
 - **Session-Tabs** oben im Chat-Panel: jede offene Session (über alle Hosts) ist ein Tab – Klick wechselt hin, ×

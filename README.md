@@ -237,6 +237,10 @@ License
 - Light, dark or automatic colour scheme
 - **Text size** for the whole window (Settings → General, or ⌘+ / ⌘− / ⌘0): chat messages, lists and panels grow and
   shrink together; the size is remembered
+- **Font** for both windows (Settings → General): system font, Inter (included), Avenir Next or Helvetica Neue
+- **Screen access is easy to see**: while Pi looks at or operates your Mac, a red frame runs around the screen and a red
+  pointer shows where it clicks; the time without questions (5 minutes to 2 hours or your own) can be chosen right in the
+  approval dialog
 - Side panels: resize by dragging the edge (double click: default width), hide with ⌘B / ⌥⌘B
 - Works in half a screen: in narrow windows the side panels float over the chat
 - **Session tabs** at the top of the chat panel: every open session (across all hosts) is a tab – click to switch, ×
