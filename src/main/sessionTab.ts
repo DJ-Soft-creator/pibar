@@ -49,6 +49,7 @@ import { PLAN_TOOLS, stripPlanMode, withPlanMode } from "../shared/planMode";
 import { subagentLimit } from "../shared/llmLimits";
 import { isSubagentTool, subagentFromArgs, subagentFromDetails, type SubagentCall } from "../shared/subagents";
 import { resolveChoice } from "../shared/presets";
+import { imageProblem } from "../shared/screenGrant";
 import type { ScreenMode } from "../shared/screenMode";
 import { clampTemp, isTemp, parseTemperatureStatus, temperatureCommand } from "../shared/temperature";
 import { speak, stopSpeaking } from "../shared/voice";
@@ -246,6 +247,8 @@ export class SessionTab {
    * the screen tools only when it is started with "share" or "control".
    */
   screenMode: ScreenMode = "off";
+  /** Until then screen requests run without asking (ms since epoch, 0 = every request asks); never saved either */
+  screenUntil = 0;
   /**
    * Context mode as Pi's mode-guard extension reports it (footer status); "" = not reported yet, usually because the
    * extension is not loaded on this host
@@ -819,6 +822,9 @@ export class SessionTab {
     // the state before this message, so "go back" can restore the files Pi is about to change
     if (!this.streaming) await this.rememberFiles();
     await this.settling.catch(() => {});
+    // Pi drops images silently for a model it has listed as text only: say so instead of letting the model guess
+    const blind = images.length ? imageProblem(this.model) : "";
+    if (blind) toast(blind, "err", 15000);
     const message = withPlanMode(withAnswerStyle(text, state.config.ui.answerMode), this.planMode);
     const cmd: { type: "prompt"; [key: string]: unknown } = { type: "prompt", message };
     if (images.length) cmd.images = images.map((i) => ({ type: "image", data: i.data, mimeType: i.mimeType }));

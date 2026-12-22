@@ -3,7 +3,8 @@
 // "blocked, no user gesture" (WKWebView) and how a draft joins the input. No DOM, no Tauri: tested in
 // quickCall.test.ts. The bar side lives in src/quick/call.ts, the main window side in src/main/quickCall.ts.
 
-import type { QuickTarget } from "./api";
+import type { QuickSubmit, QuickTarget } from "./api";
+import type { ScreenGrant } from "./screenGrant";
 
 /** The event names of the bridge. Bar → main: start, send, end. Main → bar: acked, error, answer, closed, stop. */
 export const QuickCallEvent = {
@@ -36,6 +37,10 @@ export interface QuickCallSend {
   id: number;
   target: QuickTarget;
   text: string;
+  /** Model, thinking level and preset the bar shows right now (null = the session keeps its own) */
+  choice?: Pick<QuickSubmit, "model" | "thinking" | "preset">;
+  /** Screen access granted in the bar since the last utterance */
+  screen?: ScreenGrant;
 }
 
 /** The main window sent the text of `id`; the bar's send promise resolves with true */

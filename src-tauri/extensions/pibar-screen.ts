@@ -4,8 +4,8 @@
 //   share   → screen_view (one screenshot per call)
 //   control → screen_view, screen_click, screen_type, screen_key, screen_scroll
 // Nothing is done here: every call goes to PiBar as a dialog request (title "pibar-screen", the request as JSON).
-// PiBar asks the user to approve it and only then takes the screenshot or performs the action, see
-// src/main/screenControl.ts. Without PiBar (Pi's own terminal, the webapp, runs in the background) the tools are
+// PiBar asks the user to approve it (or the user allowed the session to go on without questions for a chosen time)
+// and only then takes the screenshot or performs the action, see src/main/screenControl.ts. Without PiBar (Pi's own terminal, the webapp, runs in the background) the tools are
 // not registered, and without a window to ask nothing can happen.
 
 const TAG = "pibar-screen";
@@ -33,7 +33,11 @@ async function ask(ctx: any, req: Record<string, unknown>): Promise<Answer> {
   if (model && Array.isArray(model.input) && !model.input.includes("image"))
     return {
       ok: false,
-      error: `The current model (${model.id ?? "?"}) cannot see images. Ask the user to switch to a model with image input.`,
+      error:
+        `Pi has the current model (${model.provider ?? "?"}/${model.id ?? "?"}) listed as text only, so no screenshot was ` +
+        "taken or sent. This says nothing about the model itself. Tell the user: switch to a model with image input, or, " +
+        'if this one can see, add "input": ["text", "image"] to its entry in ~/.pi/agent/models.json on this host and ' +
+        "restart the session.",
     };
   let raw: unknown;
   try {
@@ -84,8 +88,9 @@ const SHARE_HINT =
   "You can only look: the user shares the screen but you cannot click or type. Tell the user step by step what to " +
   "click or type (name buttons and menus as they appear on the screen), then ask for a new screenshot if needed.";
 const CONTROL_HINT =
-  "You may operate the Mac with screen_click, screen_type, screen_key and screen_scroll. The user approves every " +
-  "single action in PiBar and may decline – then ask what to do instead. After each action you get a new screenshot.";
+  "You may operate the Mac with screen_click, screen_type, screen_key and screen_scroll. PiBar asks the user to approve " +
+  "each action unless the user allowed them for a while; a declined action means: ask what to do instead. After each " +
+  "action you get a new screenshot. Before anything that sends, buys, deletes or cannot be undone, ask the user in the chat.";
 
 export default function (pi: any) {
   // always there, so PiBar can tell that the extension is installed
@@ -108,7 +113,7 @@ export default function (pi: any) {
     name: "screen_view",
     label: "Screen: screenshot",
     description: [
-      "Take one screenshot of the user's Mac screen (main display). PiBar asks the user to approve every screenshot.",
+      "Take one screenshot of the user's Mac screen (main display). PiBar asks the user to approve it unless the user allowed screenshots for a while.",
       "Use it when the user asks you to look at their screen, to find where something is, or to check the result",
       "of a step. Do not call it repeatedly without a reason.",
       MODE === "control" ? CONTROL_HINT : SHARE_HINT,

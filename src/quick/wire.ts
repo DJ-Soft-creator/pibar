@@ -27,7 +27,9 @@ import {
   showError,
   showHint,
 } from "./dom";
+import { currentChoice } from "./models";
 import type { PickPlan } from "./pick";
+import { takeGrant } from "./screen";
 import { state } from "./state";
 import { fit } from "./size";
 
@@ -64,6 +66,8 @@ export function wireBar(deps: BarWireDeps): BarWire {
     emit: (event, payload) => emit(event, payload),
     listen: <T>(event: string, fn: (payload: T) => void) =>
       listen<T>(event, (e) => fn(e.payload)).then(() => undefined),
+    // the model shown in the bar also counts during a call; granted screen access goes along once
+    extras: () => ({ choice: currentChoice(), screen: takeGrant() }),
     transcribe: (data, mime) => api.transcribe(data, mime),
     speak: (text) => speak(state.config?.voice, text, getLang()),
     stopSpeaking,

@@ -173,14 +173,15 @@ export const CONFIGURED = "bar";
 /**
  * What a dropdown value stands for. The bar's own values sit in front of the ones it inherited from 2.0.0:
  * `bar` the configured target, `last|<key>` the session the bar sent to last (a key may be a placeholder without
- * a file), and `active`, `new|<hostId>` and `sess|<hostId>|<path>` as before.
+ * a file), and `active`, `new|<hostId>` and `sess|<hostId>|<path>` as before;
+ * `proj|<projectId>` a new session in a project.
  */
 export interface ParsedValue {
-  kind: "active" | "new" | "session" | "configured" | "last";
+  kind: "active" | "new" | "session" | "configured" | "last" | "project";
   hostId: string;
   /** Session file; "" when the value carries none */
   path: string;
-  /** Key of a session ("<hostId>|<path>"), also of one without a file; "" when the value has none */
+  /** Key of a session ("<hostId>|<path>"), also of one without a file, or the id of a project; "" = none */
   key: string;
 }
 
@@ -190,6 +191,7 @@ export function parseValue(value: string): ParsedValue {
   if (v === CONFIGURED) return { ...none, kind: "configured" };
   if (v === "active") return { ...none, kind: "active" };
   if (v.startsWith("last|")) return { ...none, kind: "last", key: v.slice("last|".length) };
+  if (v.startsWith("proj|")) return { ...none, kind: "project", key: v.slice("proj|".length) };
   if (v.startsWith("new|")) return { ...none, kind: "new", hostId: v.slice("new|".length) };
   if (v.startsWith("sess|")) {
     const rest = v.slice("sess|".length);

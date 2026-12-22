@@ -17,7 +17,7 @@ import { wireLayout } from "./layout";
 import { wireTerminal } from "./terminal";
 import { wireSessionSelect } from "./sessionSelect";
 import { hangUp, inCall, setBarCall } from "./callMode";
-import { broadcastActive, handleQuick, openBarTarget } from "./quickBridge";
+import { broadcastActive, handleQuick, openTarget, prepareTab } from "./quickBridge";
 import { callSubmit, createQuickCall } from "./quickCall";
 import { onConfigSaved } from "./configSync";
 import { startReminderClock } from "./reminders";
@@ -30,6 +30,8 @@ import { updateBadge, wireActivity } from "./activity";
 import { renderQuickActions } from "./quickActions";
 import { wireConfigAutoSync } from "./configExchange";
 import { adoptClosedFolders } from "./projectFolders";
+import type { SessionTab } from "./sessionTab";
+import { CHOICE, choiceToSend, readChoice } from "../quick/choice";
 import { state } from "./state";
 
 async function init() {
@@ -74,27 +76,34 @@ async function init() {
 
   // Quick bar
   await listen<QuickSubmit>("quick-submit", (e) =>
-    handleQuick(e.payload)
+    handleQuick(e.payload).then(
       // the notes the message carried leave the store only now that it really went out (rule 2a/2c: the bar's
       // emit is fire-and-forget, so it never removes them itself); a failed removal keeps them for the next try
-      .then(() => collector.dropTaken(e.payload.taken))
-      .catch((err) => toast(errMsg(err), "err")),
+      () => collector.dropTaken(e.payload.taken).catch((err: unknown) => toast(errMsg(err), "err")),
+      (err: unknown) => {
+        toast(errMsg(err), "err");
+        // the bar is empty and closed by now: it gets the text back (notes that went along are still in the store)
+        const text = e.payload.taken?.length ? "" : e.payload.text;
+        void emit("quick-failed", { text, msg: errMsg(err) }).catch((x: unknown) => console.warn("quick-failed", x));
+      },
+    ),
   );
   await listen("quick-request-active", () => broadcastActive());
   // The quick bar's call (P7): the bar runs its own CallController, this window answers it – the target is
-  // resolved here (openBarTarget), the text goes out without showMain and the answer travels back over tab.call
+  // resolved here (openTarget), the text goes out without showMain and the answer travels back over tab.call
   createQuickCall({
     emit: (event, payload) => emit(event, payload),
     listen: <T>(event: string, fn: (payload: T) => void) =>
       listen<T>(event, (e) => fn(e.payload)).then(() => undefined),
-    open: (target) => openBarTarget(callSubmit(target, "")).then((opened) => opened.tab),
+    open: (target) => openTarget(callSubmit(target, "")).then((opened) => opened.tab),
+    prepare: (tab, { choice, screen }) => prepareTab(tab as SessionTab, { ...choice, screen }),
     inCall,
     hangUp,
     setBarCall,
   }).wire();
 
   // The quick bar's collector (P8, spec 2.6): the notes live in THIS window's localStorage, the timer sends
-  // what is due through the bar target resolution (openBarTarget) without showMain, and the bar only draws
+  // what is due through the bar target resolution (openTarget) without showMain, and the bar only draws
   // what collector-state says. A failed send keeps every entry and is tried again every minute.
   const collector = createCollector({
     bar: () => cleanBar(state.config.ui.bar),
@@ -103,7 +112,12 @@ async function init() {
       listen<T>(event, (e) => fn(e.payload)).then(() => undefined),
     // the same target resolution a normal bar send uses, without pulling the main window to the front
     send: async (target, text) => {
-      const { tab } = await openBarTarget(callSubmit(target, text));
+      const { tab } = await openTarget(callSubmit(target, text));
+      // the model picked in the bar counts for its notes too (both windows share the storage); a session picked by
+      // hand keeps its own
+      const own = target.kind === "session" || target.kind === "tab" || target.kind === "active";
+      const choice = own ? null : readChoice(localStorage.getItem(CHOICE));
+      if (choice) await prepareTab(tab, choiceToSend(choice, state.config.presets ?? [], null));
       tab.readNext = true; // "answers to quick bar messages", like a normal send from the bar
       await tab.send(text);
     },

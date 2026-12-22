@@ -31,7 +31,7 @@ use serde_json::Value;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Manager, RunEvent, State, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
 use terminal::TermManager;
 
 /// What the menu bar shows: a screen session ("🖥 Pi") and a running call ("🎙")
@@ -372,10 +372,16 @@ async fn screen_act(
         .map_err(|e| e.to_string())?
 }
 
-/// Bring PiBar back after it was hidden for screen actions
+/// Bring PiBar to the front for an approval dialog
 #[tauri::command]
 fn screen_show(app: AppHandle) {
     screen::show(&app)
+}
+
+/// The run is over: PiBar comes back the way it stood before it hid itself for Pi
+#[tauri::command]
+fn screen_restore(app: AppHandle) {
+    screen::restore(&app)
 }
 
 /// Mark in the menu bar that something runs: "screen" = a session may see or operate the screen ("🖥 Pi"),
@@ -829,8 +835,15 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     use i18n::tr;
     let open = MenuItem::with_id(app, "open", tr("Open PiBar", "PiBar öffnen"), true, None::<&str>)?;
     let quick_item = MenuItem::with_id(app, "quick", "Quick-Launcher", true, None::<&str>)?;
+    let stop = MenuItem::with_id(
+        app,
+        "screen-stop",
+        tr("Stop Pi's screen access", "Bildschirmzugriff von Pi beenden"),
+        true,
+        None::<&str>,
+    )?;
     let quit = MenuItem::with_id(app, "quit", tr("Quit", "Beenden"), true, None::<&str>)?;
-    Menu::with_items(app, &[&open, &quick_item, &quit])
+    Menu::with_items(app, &[&open, &quick_item, &stop, &quit])
 }
 
 fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
@@ -842,6 +855,10 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     tray.on_menu_event(|app, ev| match ev.id.as_ref() {
         "open" => quick::show_main(app),
         "quick" => quick::toggle_quick(app),
+        // the main window switches every session off (src/main/screenControl.ts)
+        "screen-stop" => {
+            let _ = app.emit("screen-stop", ());
+        }
         "quit" => app.exit(0),
         _ => {}
     })
@@ -933,6 +950,7 @@ pub fn run() {
             screen_install,
             screen_act,
             screen_show,
+            screen_restore,
             indicator_set,
             bg_follow,
             bg_running,

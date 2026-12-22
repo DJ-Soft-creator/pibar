@@ -6,6 +6,7 @@
 // covers the three Pflichtfälle – concurrency, rollback and error propagation – without a window.
 
 import type { QuickSubmit } from "../shared/api";
+import type { ScreenGrant } from "../shared/screenGrant";
 import { errMsg } from "../shared/dom";
 import type { PickPlan } from "./pick";
 import { state } from "./state";
@@ -27,6 +28,8 @@ export interface SendParts {
   choice: SendChoice;
   /** Ids of collected notes that went with the message; the main window drops them once it really went out */
   taken?: string[];
+  /** Screen access granted in the bar (src/quick/screen.ts) */
+  screen?: ScreenGrant;
 }
 
 export interface SendDeps {
@@ -74,6 +77,7 @@ export function createSender(deps: SendDeps): () => Promise<boolean> {
         files: parts.files,
         ocr: parts.ocr,
         taken: parts.taken,
+        screen: parts.screen,
       });
       await deps.done();
       return true;

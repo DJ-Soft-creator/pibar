@@ -5,6 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { PiResult } from "./piProtocol";
 import type { SessionOutline } from "./branches";
 import type { SessionGroupBy, SessionSort } from "./sessionOrder";
+import type { ScreenGrant } from "./screenGrant";
 import type { ScreenAction, ScreenMode, ScreenShot, ScreenStatus } from "./screenMode";
 
 /** Answer of read_file_head, see src-tauri/src/files.rs */
@@ -649,6 +650,8 @@ export interface PiModel {
   reasoning?: boolean;
   /** Context window in tokens */
   contextWindow?: number;
+  /** What the model takes ("text", "image") as far as Pi knows, see shared/screenGrant.ts imageProblem */
+  input?: string[];
 }
 
 /** An agent definition for subagent sessions (Rust: AgentInfo in agents.rs) */
@@ -700,6 +703,8 @@ export interface QuickTarget {
   date?: string;
   /** "bar" with the mode "day": the night answer in effect that night ("keep"/"new"); absent = none stored */
   night?: "keep" | "new";
+  /** "new": the project the new session starts in (chosen in the bar's dropdown) */
+  projectId?: string;
   /** "tab": key of the session in AppConfig.sessionMeta ("<hostId>|<path>" or a pending "<hostId>|new-…") */
   key?: string;
 }
@@ -730,6 +735,8 @@ export interface QuickSubmit {
    * them itself (rules 2a/2c).
    */
   taken?: string[];
+  /** Screen access the user granted in the bar, applied before the message goes out (src/main/screenControl.ts) */
+  screen?: ScreenGrant;
 }
 
 /** Status of the double-tap listener (src-tauri/src/doubletap.rs) */
@@ -821,6 +828,8 @@ export const api = {
     invoke<ScreenShot>("screen_act", { action, hide, showAfter }),
   /** Bring PiBar back after it hid itself for screen actions */
   screenShow: () => invoke<void>("screen_show"),
+  /** The run is over: PiBar comes back the way it stood before it hid itself for Pi */
+  screenRestore: () => invoke<void>("screen_restore"),
   /** Mark in the menu bar: "screen" = "🖥 Pi" while a session may see the screen, "call" = "🎙" while a call runs */
   indicator: (kind: "screen" | "call", active: boolean) => invoke<void>("indicator_set", { kind, active }),
   /** What a Pi process wrote to stderr (tail) */

@@ -8,7 +8,7 @@
 // the bar ends a running call here – the two never ping-pong, because hangUp() here emits no stop of its own
 // (rule 2b).
 //
-// No DOM here; the event bus, the tab resolution (quickBridge.openBarTarget) and the call-mode hooks are
+// No DOM here; the event bus, the tab resolution (quickBridge.openTarget) and the call-mode hooks are
 // injected (QuickCallDeps), so quickCall.test.ts covers the three Pflichtfälle – concurrency, rollback integrity
 // and error propagation – without a window. The tab hook is cleared only when it is still the one this call
 // installed, so a newer call of the same session is not torn down by an older release.
@@ -53,9 +53,12 @@ export interface QuickCallDeps {
   /** Register a listener for an event of the bar (start, send, end); the real one is Tauri's listen, the tests
    * pass a fake */
   listen<T>(event: string, fn: (payload: T) => void): Promise<void>;
-  /** Resolve the frozen target to its session (quickBridge.openBarTarget): the day session find-or-create and
+  /** Resolve the frozen target to its session (quickBridge.openTarget): the day session find-or-create and
    * the tab opening live there; a step that fails throws – never a silent fallback */
   open(target: QuickTarget): Promise<SessionTabLike>;
+  /** Before each utterance: the model choice and the screen access of the bar (quickBridge.prepareTab); returns what
+   * the user should know ("" = nothing) – the utterance goes out either way */
+  prepare?(tab: SessionTabLike, payload: QuickCallSend): Promise<string>;
   /** Is a call running in this window? (callMode.inCall) */
   inCall(): boolean;
   /** End the call running in this window: the words that were heard go into its input first (callMode.hangUp) */
@@ -135,6 +138,9 @@ export function createQuickCall(deps: QuickCallDeps): QuickCallBridge {
         await release(t("Pi has stopped."));
         return;
       }
+      const problem = (await deps.prepare?.(tab, payload)) ?? "";
+      if (problem) fail(undefined, problem);
+      if (running !== call) return; // hung up meanwhile
       // the answer of this session goes back to the bar instead of the read-aloud setting; closing the tab ends
       // the call (the bar puts what was heard into its input first – rule 2a)
       const hook: CallHook = {

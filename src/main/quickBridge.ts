@@ -5,10 +5,12 @@
 // (openBarTarget) so the call bridge (quickCall.ts, P7) sends a call into the same session a normal send would.
 import { emit } from "@tauri-apps/api/event";
 import { api, QuickSubmit } from "../shared/api";
-import { cleanBar } from "../shared/barTarget";
+import { cleanBar, defaultBar } from "../shared/barTarget";
 import { errMsg, toast } from "../shared/dom";
 import { withFiles, withScreenText } from "../shared/format";
 import { t } from "../shared/i18n";
+import { resolveChoice } from "../shared/presets";
+import { grantScreen } from "./screenControl";
 import { metaOf } from "./sessionGroups";
 import type { SessionTab } from "./sessionTab";
 import { activate, nameNewSession, openSession } from "./sessions";
@@ -161,59 +163,102 @@ export async function handleQuick(q: QuickSubmit) {
   // first, so the toast of a target that cannot send is visible where the user looks.
   const bar = cleanBar(state.config.ui.bar);
   if (q.target.kind !== "bar" || bar.showMain) await api.showMain();
-  let tab: SessionTab;
-  let sent: QuickSent | null = null;
-  if (q.target.kind === "bar") {
-    const opened = await openBarTarget(q);
-    tab = opened.tab;
-    sent = opened.sent;
-  } else if (q.target.kind === "tab" && q.target.key) {
-    tab = await tabSession(q.target.key);
-  } else if (q.target.kind === "active" && state.active) {
-    tab = state.active;
-    activate(tab);
-  } else if (q.target.kind === "session" && q.target.hostId && q.target.path) {
-    const open = state.tabs.get(`${q.target.hostId}|${q.target.path}`);
-    if (open) {
-      activate(open);
-      tab = open;
-    } else tab = await openSession(q.target.hostId, q.target.path, q.target.cwd || "~", q.target.title || "");
-  } else {
-    const hostId = q.target.hostId ?? state.config.hosts[0]?.id;
-    if (!hostId) throw new Error(t("No host configured"));
-    const cwd = q.target.cwd || state.config.hosts.find((x) => x.id === hostId)?.defaultDir || "~";
-    tab = await openSession(hostId, null, cwd, t("New session"));
-  }
-  if (!tab.alive) throw notAlive(tab);
-  if (tab.detached) {
-    // no live process to ask: model and thinking level go with the run in the background (and stay for the session)
-    if (q.model) tab.model = { provider: q.model.provider, id: q.model.id, name: q.model.id };
-    if (q.thinking) tab.thinkingLevel = q.thinking;
-    if (q.preset || q.model || q.thinking) {
-      tab.presetId = q.preset ?? "";
-      tab.saveChoice();
-    }
-  } else if (q.preset) {
-    // a preset brings its own model and thinking level; the session keeps them (see SessionTab.saveChoice)
-    await tab.setPreset(q.preset).catch((e) => toast(`${t("Preset")}: ${errMsg(e)}`, "err"));
-  } else {
-    if (q.model)
-      await tab.setModel(q.model.provider, q.model.id).catch((e) => toast(`${t("Model")}: ${errMsg(e)}`, "err"));
-    if (q.thinking) await tab.setThinking(q.thinking).catch((e) => toast(`${t("Thinking")}: ${errMsg(e)}`, "err"));
-  }
+  const { tab, sent } = await openTarget(q);
+  // screen access granted in the bar; a problem is shown and the message still goes out
+  const problem = await prepareTab(tab, q);
+  if (problem) toast(problem, "err", 15000);
   tab.readNext = true; // auto read (Settings → Voice: "answers to quick bar messages")
   await tab.send(withFiles(withScreenText(q.text, q.ocr), q.files ?? []), q.images);
   // the bar learns the target that was really used, so its "last" target is the session that got the message
-  const result: QuickSent = sent ?? {
+  // (a new session may have its file only now)
+  const result: QuickSent = { ...sent, path: sent.path || (tab.sessionPath ?? ""), key: tab.key };
+  emit("quick-sent", result).catch((e) => console.warn("quick-sent failed", e));
+}
+
+/** The model, thinking level and preset the bar shows go to the session, unless it has them already */
+async function applyBarChoice(tab: SessionTab, q: Pick<QuickSubmit, "model" | "thinking" | "preset">) {
+  const { model, thinking } = q.preset
+    ? resolveChoice(state.config.presets ?? [], { preset: q.preset })
+    : { model: q.model, thinking: q.thinking };
+  const sameModel = !model || (tab.model?.provider === model.provider && tab.model?.id === model.id);
+  if (sameModel && (!thinking || tab.thinkingLevel === thinking)) return; // the bar keeps its choice: mostly nothing to do
+  if (tab.detached) {
+    // no live process to ask: model and thinking level go with the run in the background (and stay for the session)
+    if (model) tab.model = { provider: model.provider, id: model.id, name: model.id };
+    if (thinking) tab.thinkingLevel = thinking;
+    tab.presetId = q.preset ?? "";
+    tab.saveChoice();
+    return;
+  }
+  if (q.preset) {
+    // a preset brings its own model and thinking level; the session keeps them (see SessionTab.saveChoice)
+    await tab.setPreset(q.preset).catch((e) => toast(`${t("Preset")}: ${errMsg(e)}`, "err"));
+    return;
+  }
+  if (model && !sameModel)
+    await tab.setModel(model.provider, model.id).catch((e) => toast(`${t("Model")}: ${errMsg(e)}`, "err"));
+  if (thinking && tab.thinkingLevel !== thinking)
+    await tab.setThinking(thinking).catch((e) => toast(`${t("Thinking")}: ${errMsg(e)}`, "err"));
+}
+
+/**
+ * Before a message or an utterance of the bar goes out: its model choice, then the screen access granted there.
+ * Returns why the screen access did not work ("" = fine); the message goes out either way.
+ */
+export async function prepareTab(
+  tab: SessionTab,
+  q: Partial<Pick<QuickSubmit, "model" | "thinking" | "preset" | "screen">>,
+): Promise<string> {
+  await applyBarChoice(tab, { model: q.model ?? null, thinking: q.thinking ?? null, preset: q.preset ?? null });
+  return q.screen ? await grantScreen(tab, q.screen) : "";
+}
+
+/**
+ * Open the session a target points at, whatever its kind: the configured target (`bar`) or a session picked by hand
+ * in the bar's dropdown. A send, a call and the collected notes all come through here, so a call goes to the session
+ * the bar shows and not to the configured one.
+ */
+export async function openTarget(q: QuickSubmit): Promise<BarTargetOpen> {
+  if (q.target.kind === "bar") return await openBarTarget(q);
+  const tab = await openPicked(q);
+  if (!tab.alive) throw notAlive(tab);
+  const sent: QuickSent = {
     slot: "standard",
     mode: q.target.kind,
     hostId: tab.hostId,
     path: tab.sessionPath ?? "",
     key: tab.key,
     name: tab.title,
-    created: false,
+    created: q.target.kind === "new",
   };
-  emit("quick-sent", result).catch((e) => console.warn("quick-sent failed", e));
+  return { tab, sent };
+}
+
+/** The session picked by hand: a tab key, the current one, a session file, or a new one on a host or in a project */
+async function openPicked(q: QuickSubmit): Promise<SessionTab> {
+  const { kind, key, hostId, path, cwd, title, projectId } = q.target;
+  if (kind === "tab" && key) return await tabSession(key);
+  if (kind === "active" && state.active) {
+    activate(state.active);
+    return state.active;
+  }
+  if (kind === "session" && hostId && path)
+    return await chosenSession({ action: "session", hostId, path, cwd: cwd || "~", title: title || "" });
+  if (projectId) {
+    // the same planning as a target "new session every time" of this project
+    const plan = planBar({
+      ...barRequest(q),
+      slot: "standard",
+      bar: { ...defaultBar(), standard: { mode: "new", projectId } },
+    });
+    if (plan.action === "error") throw new Error(planErrorText(plan.code));
+    if (plan.action === "new")
+      return await openSession(plan.hostId, null, plan.cwd, plan.title, plan.preset, plan.subproject);
+  }
+  const host = hostId ?? state.config.hosts[0]?.id;
+  if (!host) throw new Error(t("No host configured"));
+  const dir = cwd || state.config.hosts.find((x) => x.id === host)?.defaultDir || "~";
+  return await openSession(host, null, dir, t("New session"));
 }
 
 /** The session a `kind: "bar"` target points at, and where a message sent there went */

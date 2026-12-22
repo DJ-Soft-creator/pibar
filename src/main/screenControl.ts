@@ -3,11 +3,27 @@
 // restarts Pi, so its tools exist only while the mode is on (src-tauri/src/screen.rs sets PIBAR_SCREEN). Every request
 // of the extension is shown to the user here and needs an approval: one screenshot (share) or one click, text, key or
 // scroll (control). Only then does the Rust core hide PiBar, act and take the screenshot Pi gets back.
+// The user can allow a session to go on without questions for a while (SessionTab.screenUntil, shared/screenGrant.ts);
+// when the time is over every request asks again. "Stop" in the header, the bar or the menu bar ends it at once.
 // The header shows the mode ("Screen"), the menu bar shows "🖥 Pi" while any session has it on.
+import { emit, listen } from "@tauri-apps/api/event";
 import { api } from "../shared/api";
 import { $, errMsg, h, openModal, toast } from "../shared/dom";
 import { t, type Msg } from "../shared/i18n";
 import type { UiRequest } from "../shared/piProtocol";
+import {
+  GRANT_PRESETS,
+  grantLeft,
+  grantMinutes,
+  grantUntil,
+  imageProblem,
+  isGranted,
+  minutesLabel,
+  ScreenEvent,
+  type GrantUnit,
+  type ScreenGrant,
+  type ScreenLive,
+} from "../shared/screenGrant";
 import {
   actionTitle,
   allowedIn,
@@ -31,7 +47,10 @@ const MODES: [ScreenMode, Msg, Msg][] = [
   ["control", "Control", "Pi may click, type and scroll on the Mac – every single action needs your approval"],
 ];
 
-type Choice = "allow" | "region" | "deny" | "stop";
+type Choice = "allow" | "while" | "region" | "deny" | "stop";
+
+/** "Allow for …" in the approval dialog */
+const DIALOG_MINUTES = 15;
 
 let status: ScreenStatus | null = null;
 let rerender: () => void = () => {};
@@ -59,8 +78,12 @@ export function renderScreenButton() {
   const tab = state.active;
   const mode = tab?.screenMode ?? "off";
   const cur = MODES.find(([m]) => m === mode) ?? MODES[0];
-  btn.replaceChildren(h("span", { class: "dd-val" }, `🖥 ${t(cur[1])}`), h("span", { class: "dd-chev" }, "▾"));
-  btn.title = t(cur[2]);
+  const left = tab && mode !== "off" ? grantLeft(tab.screenUntil, Date.now()) : "";
+  btn.replaceChildren(
+    h("span", { class: "dd-val" }, `🖥 ${t(cur[1])}${left ? ` · ${left}` : ""}`),
+    h("span", { class: "dd-chev" }, "▾"),
+  );
+  btn.title = left ? t("Without questions for another {time}", { time: left }) : t(cur[2]);
   btn.classList.toggle("set", mode !== "off");
   btn.classList.toggle("screen-control", mode === "control");
   btn.disabled = !tab;
@@ -71,6 +94,12 @@ export function renderScreenButton() {
 export function wireScreenButton(onChange: () => void) {
   rerender = onChange;
   void loadStatus().then(() => renderScreenButton());
+  // the time that is left, and the end of it
+  window.setInterval(tick, 5000);
+  void listen(ScreenEvent.stop, () => stopScreen()).catch((e: unknown) => console.warn("screen-stop failed", e));
+  void listen(ScreenEvent.request, () => broadcastScreen()).catch((e: unknown) =>
+    console.warn("screen-state-request failed", e),
+  );
   const btn = $("sel-screen");
   btn.addEventListener("click", async () => {
     const tab = state.active;
@@ -90,6 +119,12 @@ function menuItems(tab: SessionTab): MenuEntry[] {
       selected: m === tab.screenMode,
       onSelect: () => void setScreenMode(tab, m),
     });
+  if (tab.screenMode !== "off") items.push(...timeItems(tab));
+  const blind = imageProblem(tab.model);
+  if (blind) {
+    items.push({ separator: true });
+    items.push({ label: `⚠ ${t("This model gets no images")}`, desc: blind, disabled: true, onSelect: () => {} });
+  }
   items.push({ separator: true });
   items.push({
     label: `${t("Screen Recording")}: ${st.capture ? t("allowed") : t("missing")}`,
@@ -112,6 +147,82 @@ function menuItems(tab: SessionTab): MenuEntry[] {
   return items;
 }
 
+/** Menu entries for the time without questions: ask every time, the presets and a time of one's own */
+function timeItems(tab: SessionTab): MenuEntry[] {
+  const left = grantLeft(tab.screenUntil, Date.now());
+  const grant = (minutes: number) => void setScreenMode(tab, tab.screenMode, minutes);
+  return [
+    { separator: true },
+    { heading: left ? t("Without questions for another {time}", { time: left }) : t("Allow without questions") },
+    { label: t("Ask every time"), selected: !left, onSelect: () => grant(0) },
+    ...GRANT_PRESETS.map((m) => ({ label: minutesLabel(m), onSelect: () => grant(m) })),
+    { label: t("Own time…"), onSelect: () => askTime(grant) },
+  ];
+}
+
+/** Dialog for a time of one's own, in minutes or hours */
+function askTime(grant: (minutes: number) => void) {
+  const value = h("input", { type: "number", min: "1", step: "any", value: "45" }) as HTMLInputElement;
+  const unit = h(
+    "select",
+    {},
+    h("option", { value: "min" }, t("minutes")),
+    h("option", { value: "h" }, t("hours")),
+  ) as HTMLSelectElement;
+  const ok = () => {
+    const minutes = grantMinutes(value.value, unit.value as GrantUnit);
+    if (minutes === null) return toast(t("Enter a time, e.g. 45 minutes."), "err");
+    close();
+    grant(minutes);
+  };
+  value.addEventListener("keydown", (e) => e.key === "Enter" && ok());
+  const close = openModal(
+    t("Allow without questions"),
+    h(
+      "div",
+      {},
+      h("div", { class: "row" }, value, unit),
+      h("p", { class: "hint" }, t("Until then Pi acts without asking. You can stop it here or in the menu bar (🖥).")),
+    ),
+    [
+      h("button", { class: "ghost", onclick: () => close() }, t("Cancel")),
+      h("button", { class: "primary", onclick: ok }, t("Allow")),
+    ],
+  );
+}
+
+/** The sessions that may see or operate the screen, for the quick bar */
+function broadcastScreen() {
+  const live: ScreenLive[] = [...state.tabs.values()]
+    .filter((x) => x.screenMode !== "off")
+    .map((x) => ({ title: x.title, mode: x.screenMode, until: x.screenUntil }));
+  void emit(ScreenEvent.state, live).catch((e: unknown) => console.warn("screen-state failed", e));
+}
+
+/** Every few seconds: a time that is over goes back to asking, and the header counts down */
+function tick() {
+  let shown = false;
+  for (const tab of state.tabs.values()) {
+    if (!tab.screenUntil) continue;
+    shown = true;
+    if (isGranted(tab.screenUntil, Date.now())) continue;
+    tab.screenUntil = 0;
+    toast(t("{name}: the time is over – Pi asks again before every screen action.", { name: tab.title }));
+    broadcastScreen();
+  }
+  if (shown) renderScreenButton();
+}
+
+/** Stop in the menu bar or the quick bar: no session sees or operates the screen any more */
+function stopScreen() {
+  for (const tab of state.tabs.values()) {
+    if (tab.screenMode === "off") continue;
+    // PiBar hid itself for this run: it comes back now, not only when Pi is done
+    if (hiddenFor.delete(tab)) void api.screenRestore().catch(() => {});
+    void setScreenMode(tab, "off");
+  }
+}
+
 /** "🖥 Pi" in the menu bar while any open session may see the screen */
 function updateIndicator() {
   const on = [...state.tabs.values()].some((x) => x.screenMode !== "off");
@@ -122,61 +233,83 @@ function updateIndicator() {
 
 // ---------- Mode ----------
 
+/** Switch the mode from the header: a problem is shown as a toast */
+export async function setScreenMode(tab: SessionTab, mode: ScreenMode, minutes = 0) {
+  const problem = await grantScreen(tab, { mode, minutes });
+  if (problem) toast(problem, "err");
+}
+
 /**
- * Switch the mode of a session. Turning it on checks the macOS permissions, installs the extension and restarts Pi
+ * Switch the mode of a session and the time without questions; returns why it did not work ("" = done). A new time
+ * for the same mode applies at once, without a restart. Turning it on checks the macOS permissions, installs the extension and restarts Pi
  * (not while Pi works). Turning it off takes effect at once (every request is refused); Pi restarts without the
  * tools right away, or after the run if it is working.
  */
-export async function setScreenMode(tab: SessionTab, mode: ScreenMode) {
-  if (mode === tab.screenMode) return;
+export async function grantScreen(tab: SessionTab, { mode, minutes }: ScreenGrant): Promise<string> {
+  const allow = () => {
+    tab.screenUntil = mode === "off" ? 0 : grantUntil(minutes, Date.now());
+    broadcastScreen();
+  };
+  if (mode === tab.screenMode) {
+    allow();
+    rerender();
+    return "";
+  }
   if (mode !== "off") {
     const st = await loadStatus();
-    if (!st.supported) return toast(t("Screen sharing only works in PiBar on the Mac."), "err");
+    if (!st.supported) return t("Screen sharing only works in PiBar on the Mac.");
     if (!st.capture) {
       void api.screenRequestAccess("capture");
-      return toast(t("macOS: allow PiBar under Privacy & Security → Screen Recording, then restart PiBar."), "err");
+      return t("macOS: allow PiBar under Privacy & Security → Screen Recording, then restart PiBar.");
     }
     if (mode === "control" && !st.control) {
       void api.screenRequestAccess("control");
-      return toast(t("macOS: allow PiBar under Privacy & Security → Accessibility, then try again."), "err");
+      return t("macOS: allow PiBar under Privacy & Security → Accessibility, then try again.");
     }
-    if (!tab.alive || tab.detached) return toast(t("Screen sharing needs a live session."), "err");
-    if (tab.streaming) return toast(t("Wait until Pi is done – the session restarts for this."), "err");
+    if (!tab.alive || tab.detached) return t("Screen sharing needs a live session.");
+    if (tab.streaming) return t("Wait until Pi is done – the session restarts for this.");
     try {
       await api.screenInstall(tab.hostId);
     } catch (e) {
-      return toast(`${t("Screen")}: ${errMsg(e)}`, "err");
+      return `${t("Screen")}: ${errMsg(e)}`;
     }
   }
   tab.screenMode = mode;
+  allow();
   if (mode === "off") lastShot.delete(tab);
   rerender();
   if (tab.streaming) {
     restartLater.add(tab);
-    return;
+    return "";
   }
   restartLater.delete(tab);
-  if (!tab.alive || tab.detached) return;
+  if (!tab.alive || tab.detached) return "";
   try {
     await tab.restart();
   } catch (e) {
-    toast(errMsg(e), "err");
+    return errMsg(e);
   }
-  toast(
-    mode === "off"
-      ? t("Screen sharing is off.")
-      : mode === "share"
-        ? t("Pi may now ask for screenshots – you approve each one.")
-        : t("Pi may now operate the Mac – you approve every single action."),
-  );
+  const blind = mode === "off" ? "" : imageProblem(tab.model);
+  if (blind) toast(blind, "err", 15000);
+  else if (minutes && mode !== "off")
+    toast(t("Pi may use the screen for {time} without asking.", { time: minutesLabel(minutes) }));
+  else
+    toast(
+      mode === "off"
+        ? t("Screen sharing is off.")
+        : mode === "share"
+          ? t("Pi may now ask for screenshots – you approve each one.")
+          : t("Pi may now operate the Mac – you approve every single action."),
+    );
   rerender();
+  return "";
 }
 
 /** A run is over: bring PiBar back if it hid itself for Pi, restart without the tools if switched off meanwhile */
 export function screenSettled(tab: SessionTab) {
   if (hiddenFor.has(tab)) {
     hiddenFor.delete(tab);
-    void api.screenShow().catch(() => {});
+    void api.screenRestore().catch((e: unknown) => console.warn("screen_restore failed", e));
   }
   if (restartLater.has(tab)) {
     restartLater.delete(tab);
@@ -203,7 +336,8 @@ async function handle(tab: SessionTab, req: UiRequest) {
   const a = parseScreenRequest(req);
   if (!a) return void reply(screenAnswer(null, "PiBar could not read the request."));
   if (!allowedIn(tab.screenMode, a)) return void reply(screenAnswer(null, refusal(tab.screenMode)));
-  const choice = await approve(tab, a);
+  // an allowed time covers what the mode allows; otherwise the user decides about this one request
+  const choice = isGranted(tab.screenUntil, Date.now()) ? "allow" : await approve(tab, a);
   if (choice === "deny") return void reply(screenAnswer(null, "The user declined this. Ask what to do instead."));
   if (choice === "stop") {
     void reply(
@@ -212,6 +346,7 @@ async function handle(tab: SessionTab, req: UiRequest) {
     await setScreenMode(tab, "off");
     return;
   }
+  if (choice === "while") await setScreenMode(tab, tab.screenMode, DIALOG_MINUTES);
   // the mode may have changed while the dialog was open
   if (!allowedIn(tab.screenMode, a)) return void reply(screenAnswer(null, refusal(tab.screenMode)));
   const share = tab.screenMode === "share";
@@ -262,6 +397,11 @@ function approve(tab: SessionTab, a: ScreenAction): Promise<Choice> {
       a.action === "view" && !control
         ? h("button", { class: "ghost", onclick: () => pick("region") }, t("Choose region"))
         : null,
+      h(
+        "button",
+        { class: "ghost", onclick: () => pick("while") },
+        t("Allow for {time}", { time: minutesLabel(DIALOG_MINUTES) }),
+      ),
       h(
         "button",
         { class: "primary", onclick: () => pick("allow") },

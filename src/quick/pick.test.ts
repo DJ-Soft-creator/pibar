@@ -172,6 +172,21 @@ describe("opening the bar", () => {
     expect([...state.sessions.values()].flat().map((x) => x.name)).toEqual(["2026-12-12_Journal"]);
   });
 
+  it("knows the journal day before a slow host answers, except while the night question may be due", async () => {
+    const s = setup({ list: () => new Promise<SessionInfo[]>(() => {}) }); // the host never answers
+    const picker = s.create();
+    let ready = 0;
+    void picker.open(() => ready++);
+    await tick();
+    expect(ready).toBe(0); // 01:00: yesterday's session decides
+    expect(picker.plan().day).toBeNull();
+    s.setNow(at(2026, 12, 12, 10));
+    void picker.open(() => ready++);
+    await tick();
+    expect(ready).toBe(1);
+    expect(picker.plan().send).toMatchObject({ kind: "bar", date: "2026-12-12" });
+  });
+
   // Pflichtfall 2 – Rollback-Integrität: a failure in the middle leaves the bar as it was
   it("keeps the bar as it was when the settings cannot be read", async () => {
     const s = setup({ config: async () => Promise.reject(new Error("config broken")) });
@@ -390,6 +405,37 @@ describe("the target modes of spec 2.3", () => {
     await picker.open(); // the bar closes and opens again
     expect(picker.plan().value).toBe("bar");
     expect(picker.plan().send).toMatchObject({ kind: "bar" });
+  });
+
+  it("starts a new session in a project picked in the dropdown", async () => {
+    const s = setup();
+    const picker = s.create();
+    await picker.open();
+    picker.setManual("proj|p2");
+    // a subproject runs in the folder of its main project
+    expect(picker.plan().send).toEqual({ kind: "new", hostId: "h", cwd: "~/work/pibar", projectId: "p2" });
+  });
+
+  it('opens "choose in the bar" with the target picked last, only for that mode', async () => {
+    let kept = "";
+    let bar: Partial<BarCfg> = { standard: { mode: "pick" } };
+    const s = setup({
+      config: async () => settings(bar),
+      readPick: () => kept,
+      writePick: (v) => void (kept = v),
+    });
+    const picker = s.create();
+    await picker.open();
+    picker.setManual("proj|p1");
+    await picker.open();
+    expect(picker.plan()).toMatchObject({ value: "proj|p1", blocked: "" });
+    bar = { standard: { mode: "day", projectId: "p1" }, alternative: { mode: "pick" } };
+    await picker.open();
+    expect(picker.plan().value).toBe("bar"); // the journal is not replaced by the pick
+    picker.setManual("active");
+    expect(kept).toBe("proj|p1"); // a choice by hand on the journal is not kept
+    picker.toggleSlot();
+    expect(picker.plan().value).toBe("proj|p1");
   });
 
   it("sends nothing for a target whose project has no folder, and says why", async () => {

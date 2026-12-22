@@ -51,6 +51,7 @@ export function groupOfTarget(target: QuickTarget, date?: string): string {
   }
   if (target.kind === "tab" && target.key) return `tab:${target.key}`;
   if (target.kind === "session" && target.hostId && target.path) return `session:${target.hostId}|${target.path}`;
+  if (target.projectId) return `${target.kind}:project:${target.projectId}`;
   return `${target.kind}${target.hostId ? `:${target.hostId}` : ""}`;
 }
 

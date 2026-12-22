@@ -1,7 +1,7 @@
 // The collector of the quick bar (P8, spec 2.6) as it lives in the main window: the notes are stored in this
 // window's localStorage (they survive a restart), a timer sends every group that is due – X minutes after its
 // last note, as one message per target – and the bar is told what to draw over `collector-state`. The send goes
-// through the target resolution of P5 (quickBridge.openBarTarget) **without** showMain: a collected message never
+// through the target resolution of P5 (quickBridge.openTarget) **without** showMain: a collected message never
 // pulls the main window to the front.
 //
 // Rule 2a: a note is removed only after its message went out – a failed send leaves every entry alone and the
@@ -89,7 +89,7 @@ export interface CollectorDeps {
   emit(event: string, payload: unknown): Promise<void>;
   /** Register a listener for a message of the bar (add, send now, remove, request); the tests pass a fake */
   listen<T>(event: string, fn: (payload: T) => void): Promise<void>;
-  /** Send one composed message to its target (quickBridge.openBarTarget, without showMain); throws on failure */
+  /** Send one composed message to its target (quickBridge.openTarget, without showMain); throws on failure */
   send(target: QuickTarget, text: string): Promise<void>;
   /** A failure in this window (a toast); the bar learns about it over collector-state */
   note(msg: string): void;

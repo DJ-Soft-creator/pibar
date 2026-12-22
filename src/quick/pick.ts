@@ -50,6 +50,10 @@ export interface PickDeps {
   readNight(night: string): string;
   /** Store the night answer on this device; throws when it cannot be kept (rule 2a: nothing changes then) */
   writeNight(night: string, answer: "keep" | "new"): void;
+  /** The target picked last for "choose in the bar" ("" = none): that mode opens with it again */
+  readPick?(): string;
+  /** Keep the target picked for "choose in the bar" on this device */
+  writePick?(value: string): void;
   /** The time now (the tests pass a fixed one) */
   now(): Date;
 }
@@ -77,8 +81,11 @@ export interface PickPlan {
 }
 
 export interface Picker {
-  /** The bar opened: load the settings and the session lists, reset the volatile choice, ask when due */
-  open(): Promise<boolean>;
+  /**
+   * The bar opened: load the settings and the session lists, reset the volatile choice, ask when due. `onReady` is
+   * called as soon as the target is known – usually long before every host has answered with its sessions.
+   */
+  open(onReady?: () => void): Promise<boolean>;
   /** ⇄ pressed: the other target of `ui.bar` (nothing happens without an alternative) */
   toggleSlot(): void;
   /** The user picked another target in the dropdown; null = back to the configured one */
@@ -120,6 +127,24 @@ export function createPicker(deps: PickDeps): Picker {
       deps.note(errMsg(e));
       return false;
     }
+  }
+
+  /** The manual choice a slot starts with: "choose in the bar" keeps the target picked last, the others have none */
+  function startPick(): string | null {
+    if (slotTarget(bar(), state.slot)?.mode !== "pick") return null;
+    return deps.readPick?.() || null;
+  }
+
+  /**
+   * Is the journal day clear without the session lists? They only matter for the night question; during the day the
+   * bar can send at once instead of waiting for the slowest host.
+   */
+  function dayIsClear(): boolean {
+    const target = slotTarget(bar(), state.slot);
+    if (target?.mode !== "day") return true;
+    const project = placeOf(target, projects()).project;
+    if (!project) return true;
+    return !journalDay(deps.now(), cleanDaily(project.daily), state.night, true).ask;
   }
 
   /** The journal day of the target of the current slot, and whether the night rule wants to ask */
@@ -175,28 +200,38 @@ export function createPicker(deps: PickDeps): Picker {
   }
 
   return {
-    async open() {
+    async open(onReady) {
       const gen = beginOpen();
       const cfg = await deps.config(); // a failure reaches the caller; nothing of this bar is changed
       if (!isOpening(gen)) return false;
       state.config = cfg;
       // A manual target choice lasts until the bar closes (spec 2.3); the slot keeps its choice until its switch
       // time has passed, and the night answer of this night is read back from the device.
-      state.manual = null;
       state.slot = slotOnOpen(state.slot, state.slotNight, deps.now(), switchAt());
+      state.manual = startPick();
       state.night = cleanNightAnswer(deps.readNight(nightStoreKey(nightOf(deps.now(), switchAt()))));
       // the journal day belongs to the opening that worked it out; the session lists decide it again below
       state.day = null;
+      const clear = dayIsClear();
+      if (clear) recompute();
       deps.redraw();
+      if (clear) onReady?.();
       // The session lists come from the hosts (SSH may take a while); they decide whether yesterday exists.
       const hosts = cfg.hosts ?? [];
-      const lists = await Promise.allSettled(hosts.map((h) => deps.list(h.id)));
+      // Each list shows up as soon as it is there: a host that does not answer holds up nobody else.
+      const load = async (hostId: string) => {
+        try {
+          const list = await deps.list(hostId);
+          if (isOpening(gen)) state.sessions.set(hostId, list);
+        } catch (e) {
+          if (isOpening(gen)) state.sessions.delete(hostId); // a list that failed must not look like an empty one
+          throw e;
+        } finally {
+          if (isOpening(gen)) deps.redraw();
+        }
+      };
+      const lists = await Promise.allSettled(hosts.map((h) => load(h.id)));
       if (!isOpening(gen)) return false;
-      for (const [i, h] of hosts.entries()) {
-        const r = lists[i];
-        if (r.status === "fulfilled") state.sessions.set(h.id, r.value);
-        else state.sessions.delete(h.id); // a list that failed must not look like an empty one
-      }
       recompute();
       deps.redraw();
       // the note comes last, so a redraw does not wipe it right away
@@ -210,13 +245,14 @@ export function createPicker(deps: PickDeps): Picker {
       state.slot = state.slot === "standard" ? "alternative" : "standard";
       // the choice belongs to this night: at the switch time the bar is back at the standard target (spec 2.3)
       state.slotNight = state.slot === "alternative" ? nightOf(deps.now(), switchAt()) : "";
-      state.manual = null;
+      state.manual = startPick();
       recompute();
       deps.redraw();
     },
 
     setManual(value) {
       state.manual = value && value !== CONFIGURED ? value : null;
+      if (slotTarget(bar(), state.slot)?.mode === "pick") deps.writePick?.(state.manual ?? "");
       deps.redraw();
     },
 

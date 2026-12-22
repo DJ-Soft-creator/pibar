@@ -8,8 +8,9 @@
 
 import type { AppConfig, QuickTarget, SessionInfo } from "../shared/api";
 import type { QuickSent } from "../main/quickBridge";
+import type { ScreenGrant } from "../shared/screenGrant";
 import type { FileAttachment } from "../shared/attach";
-import { parseValue, type BarSlot, type JournalDay } from "../shared/barPick";
+import { parseValue, placeOf, type BarSlot, type JournalDay } from "../shared/barPick";
 
 /** The session of the main window, told by `main-active` (the target "Current") */
 export interface ActiveSession {
@@ -45,6 +46,8 @@ export interface BarState {
   picking: boolean;
   /** the user picked a preset, model or thinking level since the bar opened */
   touched: boolean;
+  /** screen access granted in the bar that the next message or utterance takes along (null = none) */
+  grant: ScreenGrant | null;
   /** a send is running: the latch against a second one (rule 2b) */
   sending: boolean;
   /** every opening gets its own number; asynchronous work commits only while it is still current */
@@ -80,6 +83,7 @@ export function freshState(): BarState {
     files: [],
     picking: false,
     touched: false,
+    grant: null,
     sending: false,
     gen: 0,
     slot: "standard",
@@ -118,6 +122,10 @@ export function fallbackPlace(): { hostId: string; dir: string } {
 export function manualTarget(value: string): QuickTarget {
   const parsed = parseValue(value);
   if (parsed.kind === "active") return { kind: "active" };
+  if (parsed.kind === "project") {
+    const place = placeOf({ mode: "new", projectId: parsed.key }, state.config?.projects ?? []);
+    return { kind: "new", hostId: place.hostId || undefined, cwd: place.dir || "~", projectId: parsed.key };
+  }
   if (!parsed.hostId) return { kind: "new", cwd: "~" };
   if (parsed.kind === "new") {
     const host = state.config?.hosts.find((h) => h.id === parsed.hostId);

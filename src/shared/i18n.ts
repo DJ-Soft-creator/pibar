@@ -1571,6 +1571,30 @@ const de = {
   "No screenshot of this session to show the point on.":
     "Kein Screenshot dieser Session, auf dem sich der Punkt zeigen lässt.",
   "Last screenshot": "Letzter Screenshot",
+  // screen access for a while (src/shared/screenGrant.ts), also in the quick bar (src/quick/screen.ts)
+  "Allow for {time}": "Für {time} erlauben",
+  "Allow without questions": "Ohne Nachfrage erlauben",
+  "Without questions for another {time}": "Noch {time} ohne Nachfrage",
+  "Ask every time": "Jedes Mal fragen",
+  "asks every time": "fragt jedes Mal",
+  "Own time…": "Eigene Dauer…",
+  minutes: "Minuten",
+  hours: "Stunden",
+  "Enter a time, e.g. 45 minutes.": "Gib eine Dauer ein, z. B. 45 Minuten.",
+  "Until then Pi acts without asking. You can stop it here or in the menu bar (🖥).":
+    "Bis dahin handelt Pi ohne Nachfrage. Beenden kannst du es hier oder in der Menüleiste (🖥).",
+  "Pi may use the screen for {time} without asking.": "Pi darf den Bildschirm {time} lang ohne Nachfrage nutzen.",
+  "{name}: the time is over – Pi asks again before every screen action.":
+    "{name}: Die Zeit ist um – Pi fragt wieder vor jeder Bildschirm-Aktion.",
+  "This model gets no images": "Dieses Modell bekommt keine Bilder",
+  'Pi has {model} listed as text only and leaves images out. If it can see: add "input": ["text", "image"] to the model in ~/.pi/agent/models.json on this host, then restart the session.':
+    'Pi führt {model} als reines Textmodell und lässt Bilder weg. Kann es sehen: beim Modell in ~/.pi/agent/models.json auf diesem Host "input": ["text", "image"] ergänzen, dann die Session neu starten.',
+  "Screen: let Pi look or operate": "Bildschirm: Pi schauen oder steuern lassen",
+  Look: "Schauen",
+  "without questions for": "ohne Nachfrage für",
+  "🖥 {mode} · {time} – starts with the next message": "🖥 {mode} · {time} – gilt ab der nächsten Nachricht",
+  "New session in a project": "Neue Session im Projekt",
+  Sent: "Gesendet",
 
   // opening links from the chat
   "Open link in…": "Link öffnen in…",

@@ -44,6 +44,8 @@ export interface BarCallDeps {
   /** Register a listener for an event of the main window (acked, error, answer, closed, stop); the real one is
    * Tauri's listen (index.ts wraps it), the tests pass a fake */
   listen<T>(event: string, fn: (payload: T) => void): Promise<void>;
+  /** Model choice and screen access of the bar, taken along with each utterance (models.ts, screen.ts) */
+  extras?(): Pick<QuickCallSend, "choice" | "screen">;
   /** Transcribe a piece of the recording (the bar has the Rust core) */
   transcribe(data: string, mime: string): Promise<string>;
   /** Read an answer aloud with the voice of the settings */
@@ -111,7 +113,7 @@ export function createBarCall(deps: BarCallDeps): BarCall {
   function sendToMain(tgt: QuickTarget, text: string): Promise<boolean> {
     const id = ++seq;
     const wait = new Promise<boolean>((resolve, reject) => acks.set(id, { resolve, reject }));
-    const payload: QuickCallSend = { id, target: tgt, text };
+    const payload: QuickCallSend = { id, target: tgt, text, ...deps.extras?.() };
     return deps.emit(QuickCallEvent.send, payload).then(
       () => wait,
       (e: unknown) => {

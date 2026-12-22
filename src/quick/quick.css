@@ -196,6 +196,34 @@ textarea {
   border-color: var(--q-accent);
   color: var(--q-accent);
 }
+/* 🖥 screen access: mode and time, and what is on right now */
+.qscreen {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 2px 44px;
+  padding: 5px 8px;
+  border: 1px solid var(--q-border);
+  border-radius: 10px;
+  background: var(--q-seg);
+  font-size: calc(12px * var(--fs));
+}
+.qscreen-live {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.qscreen input {
+  width: 58px;
+  border: 1px solid var(--q-border);
+  border-radius: 7px;
+  background: var(--q-bg);
+  color: var(--q-text);
+  font: inherit;
+  padding: 2px 6px;
+}
 /* collector (spec 2.6): one discreet line with the countdown, "Send now" and the list of the notes */
 .qcollect {
   display: flex;

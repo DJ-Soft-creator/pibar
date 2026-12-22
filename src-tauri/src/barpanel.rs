@@ -41,6 +41,16 @@ mod mac {
         panel.set_collection_behavior(CollectionBehavior::new().can_join_all_spaces().full_screen_auxiliary().into());
     }
 
+    /// Show the windows of PiBar again after `app.hide()` without activating it. Main thread only
+    pub fn unhide() {
+        if let Some(mtm) = objc2_foundation::MainThreadMarker::new() {
+            let ns_app = NSApplication::sharedApplication(mtm);
+            if ns_app.isHidden() {
+                ns_app.unhideWithoutActivation();
+            }
+        }
+    }
+
     /// Main thread only
     pub fn present(app: &AppHandle, w: &WebviewWindow) {
         let Ok(panel) = app.get_webview_panel(QUICK) else {
@@ -49,12 +59,7 @@ mod mac {
             return;
         };
         // after ⌘H no window of PiBar shows until the app is unhidden
-        if let Some(mtm) = objc2_foundation::MainThreadMarker::new() {
-            let ns_app = NSApplication::sharedApplication(mtm);
-            if ns_app.isHidden() {
-                ns_app.unhideWithoutActivation();
-            }
-        }
+        unhide();
         // not Tauri's set_focus: it activates PiBar. The web view stays first responder, so typing works at once
         panel.order_front_regardless();
         panel.make_key_window();
@@ -82,4 +87,12 @@ pub fn present(app: &AppHandle, w: &WebviewWindow) {
         let _ = w.show();
         let _ = w.set_focus();
     }
+}
+
+/// Show PiBar's windows again after `app.hide()`; the app the user works in stays in front. Callable from any thread
+pub fn unhide(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    let _ = app.run_on_main_thread(mac::unhide);
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
 }

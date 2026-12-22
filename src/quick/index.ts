@@ -17,7 +17,7 @@ import type { QuickSent } from "../main/quickBridge";
 import { cleanBar } from "../shared/barTarget";
 import { errMsg } from "../shared/dom";
 import { setLang, t, translateDom } from "../shared/i18n";
-import { splitModelKey } from "../shared/presets";
+import { appendDraft } from "../shared/quickCall";
 import type { CollectorState } from "../shared/collector";
 import { applyTheme } from "../shared/theme";
 import { normalizeScale } from "../shared/textScale";
@@ -25,20 +25,25 @@ import { isRecording, showVoiceButtons, wireVoice } from "../shared/voice";
 import { clearAttachment, renderFiles, runOcr, takeShot, wireAttach } from "./attach";
 import { renderCallBtn } from "./callUi";
 import {
-  RECENT_MODELS,
+  LAST_PICK,
   effortSel,
   input,
   improveBtn,
   micBtn,
+  modelSel,
   pinBtn,
+  presetSel,
   readStore,
   sendBtn,
   showError,
+  showHint,
+  target as targetSel,
   writeStore,
 } from "./dom";
 import { focusHandler } from "./focus";
-import { currentPreset, loadModels, renderPresets, retryModels, selectedModel, wireModels } from "./models";
+import { currentChoice, loadModels, renderPresets, retryModels, wireModels } from "./models";
 import { createPicker } from "./pick";
+import { requestScreen, takeGrant, wireScreen } from "./screen";
 import { createSender, type SendParts } from "./send";
 import { state } from "./state";
 import { renderNight, renderSend, renderSwitch, renderTarget, wireTargets } from "./targets";
@@ -82,13 +87,15 @@ const picker = createPicker({
   note: showError,
   readNight: (night) => readStore(night) ?? "",
   writeNight: (night, answer) => writeStore(night, answer), // strict: a storage that cannot keep it throws
+  readPick: () => readStore(LAST_PICK) ?? "",
+  writePick: (value) => writeStore(LAST_PICK, value),
   now: () => new Date(),
 });
 
 /** The bar opens: everything of the previous opening is refreshed; a failure is shown and reaches the caller */
-async function doOpen(): Promise<boolean> {
+async function doOpen(onReady: () => void): Promise<boolean> {
   try {
-    return await picker.open();
+    return await picker.open(onReady);
   } catch (e) {
     showError(errMsg(e)); // rule 2b: a settings or session list that cannot be read is never a silent "empty"
     throw e;
@@ -98,16 +105,23 @@ async function doOpen(): Promise<boolean> {
 /** The opening that is on its way (null = none): the quick-call event can arrive while the bar opened by
  * quick-show is still loading the settings – Rust emits quick-show and quick-call together */
 let opening: Promise<boolean> | null = null;
+/** The target of that opening is known (true); the session lists of slow hosts may still be missing */
+let ready: Promise<boolean> = Promise.resolve(true);
 
 /** Open, or wait for the opening that is already on its way */
 function open(): Promise<boolean> {
-  opening ??= doOpen().finally(() => (opening = null));
+  if (!opening) {
+    let onReady = () => {};
+    ready = new Promise((resolve) => (onReady = () => resolve(true)));
+    opening = doOpen(onReady).finally(() => (opening = null));
+  }
   return opening;
 }
 
-/** The call start needs the settings and the journal day: wait for the opening, start one when none is due */
+/** The call start needs the settings and the journal day: wait until the opening knows them, start one when none is
+ * due. It does not wait for the session lists of every host. */
 async function ensureOpen(): Promise<boolean> {
-  if (opening) return opening;
+  if (opening) return Promise.race([opening, ready]);
   if (state.config) return true;
   return open();
 }
@@ -136,24 +150,14 @@ async function gatherParts(): Promise<SendParts> {
     state.capture && state.mode !== "ocr" ? [{ data: state.capture.data, mimeType: state.capture.mimeType }] : [];
   for (const f of state.files) if (f.kind === "image") images.push({ data: f.data, mimeType: f.mimeType });
   const texts = state.files.flatMap((f) => (f.kind === "text" ? [{ name: f.name, text: f.text }] : []));
-  const preset = currentPreset();
-  const m = preset ? null : selectedModel();
-  if (m) {
-    const key = `${m.provider}/${m.id}`;
-    const recent = [key, ...(readStore(RECENT_MODELS) ?? "").split("\n").filter((k) => k && k !== key)].slice(0, 5);
-    writeStore(RECENT_MODELS, recent.join("\n"));
-  }
   return {
     anything: !!text || !!state.capture || state.files.length > 0,
     text: text || (state.capture ? t("Have a look at the screenshot.") : t("Have a look at the attached files.")),
     images,
     files: texts,
     ocr,
-    choice: {
-      model: preset ? splitModelKey(preset.model) : m ? { provider: m.provider, id: m.id } : null,
-      thinking: (preset ? preset.thinking : effortSel.value) || null,
-      preset: preset?.id ?? null,
-    },
+    choice: currentChoice(),
+    screen: state.grant ?? undefined,
   };
 }
 
@@ -161,10 +165,14 @@ async function gatherParts(): Promise<SendParts> {
 async function done() {
   input.value = "";
   state.files = [];
+  takeGrant(); // it went along
   renderFiles();
   clearAttachment();
   fit();
-  await hide();
+  // a pinned bar stays for the next message, and a running call keeps its controls
+  if (!state.pinned && !call.running()) return await hide();
+  showHint(t("Sent"));
+  input.focus();
 }
 
 const submit = createSender({
@@ -240,6 +248,9 @@ wireVoice({
 });
 wireAttach((full) => void takeShot(full));
 wireModels(redraw);
+wireScreen();
+// a dropdown is left alone while it has the focus (dom.ts fillSelect): draw what arrived meanwhile
+for (const sel of [targetSel, presetSel, modelSel, effortSel]) sel.addEventListener("blur", redraw);
 wireTargets({
   pick: (value) => {
     picker.setManual(value);
@@ -269,6 +280,7 @@ listen("quick-show", () => {
   input.select();
   // open showed the error itself
   open().catch((e) => console.warn("quick bar open failed", e));
+  requestScreen();
   collect.request(); // the main window holds the store: ask it for what is collected
   fit();
 });
@@ -280,6 +292,13 @@ listen<{ hostId: string; path: string | null; title: string } | null>("main-acti
 
 /** Where the message really went: the "last" target of the bar (spec 2.3). Nothing else is touched (rule 2b). */
 listen<QuickSent>("quick-sent", (e) => picker.noteSent(e.payload));
+
+/** A message that did not go out: its text is back in the bar, with the reason */
+listen<{ text: string; msg: string }>("quick-failed", (e) => {
+  if (e.payload.text && !input.value.includes(e.payload.text)) input.value = appendDraft(input.value, e.payload.text);
+  showError(e.payload.msg);
+  fit();
+});
 
 /** What the main window has collected (spec 2.6): the bar only draws it (rule 2c) */
 listen<CollectorState>("collector-state", (e) => collect.state(e.payload));

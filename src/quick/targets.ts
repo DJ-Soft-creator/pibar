@@ -8,10 +8,11 @@
 // draws what src/quick/pick.ts worked out.
 
 import { cleanBar } from "../shared/barTarget";
-import { CONFIGURED, hasAlternative, targetLabel, type BarSlot } from "../shared/barPick";
+import { CONFIGURED, hasAlternative, parseValue, placeOf, targetLabel, type BarSlot } from "../shared/barPick";
 import { cleanTitle, shortPath } from "../shared/format";
 import { t } from "../shared/i18n";
-import { nightKeep, nightNew, nightRow, nightText, sendBtn, setHint, switchBtn, target } from "./dom";
+import { pathName } from "../shared/subprojects";
+import { fillSelect, nightKeep, nightNew, nightRow, nightText, sendBtn, setHint, switchBtn, target } from "./dom";
 import type { PickPlan } from "./pick";
 import { state } from "./state";
 
@@ -42,6 +43,14 @@ export function renderTarget(plan: PickPlan) {
   gNew.label = t("New session");
   for (const h of state.config?.hosts ?? []) gNew.append(option(`new|${h.id}`, `${t("New")} · ${h.name}`));
   opts.push(gNew);
+
+  const projects = state.config?.projects ?? [];
+  const gProj = document.createElement("optgroup");
+  gProj.label = t("New session in a project");
+  for (const p of projects)
+    if (placeOf({ mode: "new", projectId: p.id }, projects).dir)
+      gProj.append(option(`proj|${p.id}`, `${t("New")} · ${pathName(projects, p)}`));
+  if (gProj.childElementCount) opts.push(gProj);
 
   // pinned sessions (sessionMeta, see src/main/sessionGroups.ts) get their own group, own names win
   const meta = (hostId: string, path: string) => state.config?.sessionMeta?.[`${hostId}|${path}`] ?? {};
@@ -74,10 +83,18 @@ export function renderTarget(plan: PickPlan) {
       .sort((a, b) => (b.s.timestamp > a.s.timestamp ? 1 : -1))
       .slice(0, 10),
   );
-  target.replaceChildren(...opts);
+  // the choice is an older session that is in none of the groups: it still has to be shown, the bar sends there
+  const picked = parseValue(plan.value);
+  const has = opts.some((o) =>
+    [o, ...o.querySelectorAll("option")].some((x) => (x as HTMLOptionElement).value === plan.value),
+  );
+  if (!has && picked.kind === "session" && picked.path) {
+    const s = state.sessions.get(picked.hostId)?.find((x) => x.path === picked.path);
+    const name = meta(picked.hostId, picked.path).name || s?.name || s?.title || t("Session");
+    opts.splice(1, 0, option(plan.value, cleanTitle(name).slice(0, 60)));
+  }
   // the plan says what is selected: the manual choice while it lasts, the configured target otherwise
-  const values = [...target.options].map((o) => o.value);
-  target.value = values.includes(plan.value) ? plan.value : (values[0] ?? "");
+  fillSelect(target, opts, plan.value);
 }
 
 /** The ⇄ switch: only with an alternative target, labelled "⇄ Standard" or the name of the alternative */

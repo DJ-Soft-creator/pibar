@@ -57,6 +57,19 @@
             <circle cx="9" cy="9" r="2.6" />
           </svg>
         </button>
+        <!-- 🖥 screen access for the target session: mode and time without questions (src/quick/screen.ts) -->
+        <button
+          id="q-screen"
+          class="qicon"
+          aria-expanded="false"
+          data-i18n-title="Screen: let Pi look or operate"
+          hidden
+        >
+          <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
+            <rect x="1.5" y="2.5" width="13" height="8.5" rx="1.5" />
+            <path d="M8 11v2.5M5 13.5h6" />
+          </svg>
+        </button>
         <!-- pin (📌): pinned, the bar stays open when it loses the focus (ui.bar.pinned, spec 2.5) -->
         <button id="q-pin" class="qicon qpin" aria-pressed="false">📌</button>
         <button id="q-send" class="qsend" data-i18n-title="Send (Enter)">
@@ -76,6 +89,22 @@
         <span class="qnight-text" id="q-night-text"></span>
         <button type="button" id="q-night-keep" class="qnight-btn" data-i18n="Continue">Weiter</button>
         <button type="button" id="q-night-new" class="qnight-btn" data-i18n="New">Neu</button>
+      </div>
+      <!-- screen access: goes along with the next message or utterance; "Stop" ends it everywhere at once -->
+      <div class="qscreen" id="q-screen-row" hidden>
+        <span id="q-screen-live" class="qscreen-live"></span>
+        <button type="button" id="q-screen-stop" class="qnight-btn" data-i18n="Stop">Stop</button>
+        <select id="q-screen-mode" class="qmini">
+          <option value="share" data-i18n="Look">Look</option>
+          <option value="control" data-i18n="Control">Control</option>
+        </select>
+        <label for="q-screen-time" data-i18n="without questions for">without questions for</label>
+        <input id="q-screen-time" type="number" min="0" step="any" />
+        <select id="q-screen-unit" class="qmini">
+          <option value="min" data-i18n="minutes">minutes</option>
+          <option value="h" data-i18n="hours">hours</option>
+        </select>
+        <button type="button" id="q-screen-ok" class="qnight-btn" data-i18n="Allow">Allow</button>
       </div>
       <!-- collector (spec 2.6): this target's collected notes, shown only while something of it is collected -->
       <div class="qcollect" id="q-collect" hidden>

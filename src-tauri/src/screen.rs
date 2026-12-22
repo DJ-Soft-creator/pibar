@@ -9,6 +9,7 @@ use crate::config::HostCfg;
 use crate::hostexec;
 use crate::i18n::tr;
 use serde::{Deserialize, Serialize};
+use std::sync::Mutex;
 use tauri::AppHandle;
 
 /// Source of the extension, written to the host unchanged.
@@ -269,9 +270,43 @@ pub fn request_access(kind: &str) {
     let _ = kind;
 }
 
+/// How PiBar stood before it hid itself for Pi: was its main window the one in front? [`restore`] puts it back the
+/// same way, so a screenshot taken during an allowed time never pulls PiBar in front of the app the user works in.
+static BEFORE: Mutex<Option<bool>> = Mutex::new(None);
+
+fn before() -> std::sync::MutexGuard<'static, Option<bool>> {
+    BEFORE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Hide PiBar so it covers nothing and takes no input; false = no window of it was visible, nothing to wait for
+#[cfg(target_os = "macos")]
+fn hide(app: &AppHandle) -> bool {
+    use tauri::Manager;
+    let window = |label: &str| app.get_webview_window(label);
+    let visible = |label: &str| window(label).is_some_and(|w| w.is_visible().unwrap_or(false));
+    if !visible(crate::quick::MAIN) && !visible(crate::quick::QUICK) {
+        return false;
+    }
+    let front = window(crate::quick::MAIN).is_some_and(|w| w.is_focused().unwrap_or(false));
+    // several actions in a row: the first one knows how it was
+    before().get_or_insert(front);
+    let _ = app.hide();
+    true
+}
+
+/// Undo [`hide`]: PiBar comes to the front only if it was in front, otherwise its windows just reappear
+pub fn restore(app: &AppHandle) {
+    let was = before().take();
+    match was {
+        Some(true) => show(app),
+        Some(false) => crate::barpanel::unhide(app),
+        None => {}
+    }
+}
+
 /// Carry out an approved request: hide PiBar (so it covers nothing), perform the action, take a screenshot of the
 /// main display. `show_after` brings PiBar back afterwards (sharing); while Pi operates the Mac it stays hidden until
-/// the next approval. On an error PiBar comes back, so the user sees it.
+/// the next approval or the end of the run. On an error PiBar comes back, so the user sees it.
 pub fn act(app: &AppHandle, a: &Action, hide: bool, show_after: bool) -> Result<Shot, String> {
     validate(a)?;
     #[cfg(target_os = "macos")]
@@ -289,8 +324,7 @@ pub fn act(app: &AppHandle, a: &Action, hide: bool, show_after: bool) -> Result<
                 "PiBar darf den Mac nicht steuern: unter Systemeinstellungen → Datenschutz & Sicherheit → Bedienungshilfen erlauben.",
             ));
         }
-        if hide {
-            let _ = app.hide();
+        if hide && self::hide(app) {
             std::thread::sleep(Duration::from_millis(450));
         }
         let res = (|| {
@@ -302,7 +336,7 @@ pub fn act(app: &AppHandle, a: &Action, hide: bool, show_after: bool) -> Result<
             capture(a.action == "view" && a.region)
         })();
         if show_after || res.is_err() {
-            show(app);
+            restore(app);
         }
         res
     }
@@ -313,8 +347,9 @@ pub fn act(app: &AppHandle, a: &Action, hide: bool, show_after: bool) -> Result<
     }
 }
 
-/// Bring PiBar back after it was hidden for a screen action
+/// Bring PiBar to the front (the approval dialog needs the user)
 pub fn show(app: &AppHandle) {
+    before().take();
     #[cfg(target_os = "macos")]
     {
         let _ = app.show();

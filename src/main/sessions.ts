@@ -60,6 +60,7 @@ import { closeEditor, reloadFiles, renderFiles } from "./files";
 import { refreshBranches } from "./branchNav";
 import { applyRewind, planRewind, undoFiles, type RewindPlan } from "./rewindFiles";
 import { questionDialog, uiRequest } from "./answerDialog";
+import { isGranted } from "../shared/screenGrant";
 import { isScreenRequest, screenRequest, screenSettled } from "./screenControl";
 import { answerStarted } from "./autoScroll";
 import { applyChatColors } from "./colors";
@@ -1381,7 +1382,9 @@ export const tabCallbacks: TabCallbacks = {
   onAnswerStart: (x) => x === state.active && answerStarted(),
   onUiRequest: (x, req) => {
     // Pi waits for its dialogs: show the session they belong to
-    if (["select", "confirm", "input", "editor"].includes(req.method) && x !== state.active) activate(x);
+    // (a screen request the user allowed for a while asks nothing, so the session on screen stays)
+    const quiet = isScreenRequest(req) && isGranted(x.screenUntil, Date.now());
+    if (!quiet && ["select", "confirm", "input", "editor"].includes(req.method) && x !== state.active) activate(x);
     // the screen extension asks for a screenshot or an action: approval dialog instead of a text question
     if (isScreenRequest(req)) return screenRequest(x, req);
     uiRequest(x, req, fillInput);

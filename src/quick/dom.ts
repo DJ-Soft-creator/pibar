@@ -19,6 +19,9 @@ export const effortSel = $<HTMLSelectElement>("q-effort");
 export const presetSel = $<HTMLSelectElement>("q-preset");
 export const micBtn = $<HTMLButtonElement>("q-mic");
 export const pinBtn = $<HTMLButtonElement>("q-pin");
+/** 🖥 screen access for the target session (src/quick/screen.ts) */
+export const screenBtn = $<HTMLButtonElement>("q-screen");
+export const screenRow = $("q-screen-row");
 export const improveBtn = $<HTMLButtonElement>("q-improve");
 /** 📞 call button (spec 2.4/2.5): only shown when dictation is set up (see callUi.ts) */
 export const callBtn = $<HTMLButtonElement>("q-call");
@@ -43,6 +46,10 @@ export const LAST_MODEL = "pibar.quick.model";
 export const LAST_EFFORT = "pibar.quick.effort";
 export const LAST_PRESET = "pibar.quick.preset";
 export const RECENT_MODELS = "pibar.quick.recentModels";
+/** The target picked last for the mode "choose in the bar" */
+export const LAST_PICK = "pibar.quick.pick";
+/** Mode and time of the screen access granted last: only prefilled, never granted by itself */
+export const LAST_SCREEN = "pibar.quick.screen";
 
 /** A stored value, null when the device keeps nothing (private mode). Writing is the strict half (writeStore). */
 export function readStore(key: string): string | null {
@@ -60,6 +67,25 @@ export function readStore(key: string): string | null {
  */
 export function writeStore(key: string, value: string): void {
   localStorage.setItem(key, value);
+}
+
+/** What a dropdown was filled with last: the same entries are not built again */
+const filled = new WeakMap<HTMLSelectElement, string>();
+
+/**
+ * Fill a dropdown and select `value` (the first entry when it is not there). While the dropdown has the focus – its
+ * list may be open under the mouse – nothing is touched: a session list that arrives late would otherwise swap the
+ * entries during the click. index.ts redraws once the focus has left it.
+ */
+export function fillSelect(sel: HTMLSelectElement, entries: HTMLElement[], value: string): void {
+  if (document.activeElement === sel) return;
+  const sig = entries.map((e) => e.outerHTML).join("");
+  if (filled.get(sel) !== sig) {
+    sel.replaceChildren(...entries);
+    filled.set(sel, sig);
+  }
+  const values = [...sel.options].map((o) => o.value);
+  sel.value = values.includes(value) ? value : (values[0] ?? "");
 }
 
 let hintTimer = 0;

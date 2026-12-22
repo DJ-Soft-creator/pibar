@@ -164,6 +164,29 @@ describe("sending into the resolved session", () => {
     expect(tab.sent).toEqual(["hallo", "nochwas"]);
   });
 
+  it("applies the bar's model and screen access before each utterance; a problem does not stop the message", async () => {
+    const seen: unknown[] = [];
+    const env = setup({
+      prepare: async (tab, payload) => {
+        seen.push([(tab as FakeTab).sent.length, payload.choice?.thinking, payload.screen?.minutes]);
+        return payload.screen ? "no permission" : "";
+      },
+    });
+    env.bridge.wire();
+    env.fire(QuickCallEvent.start, { target: TARGET });
+    const choice = { model: null, thinking: "high", preset: null };
+    env.fire(QuickCallEvent.send, { id: 1, target: TARGET, text: "a", choice, screen: { mode: "share", minutes: 5 } });
+    await new Promise((r) => setTimeout(r, 0));
+    env.fire(QuickCallEvent.send, { id: 2, target: TARGET, text: "b", choice });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(seen).toEqual([
+      [0, "high", 5],
+      [1, "high", undefined],
+    ]);
+    expect(env.tabs[0]!.sent).toEqual(["a", "b"]);
+    expect(errors(env)).toEqual([{ event: QuickCallEvent.error, payload: { id: undefined, msg: "no permission" } }]);
+  });
+
   it("sends without showing the main window: only the tab's send is used", async () => {
     const env = started();
     env.fire(QuickCallEvent.send, { id: 1, target: TARGET, text: "hallo" });
