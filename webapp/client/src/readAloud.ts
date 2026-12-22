@@ -4,6 +4,7 @@
 import { api } from "@shared/api";
 import { errMsg, toast } from "@shared/dom";
 import { getLang, t } from "@shared/i18n";
+import { levelSpeech, monoSamples, voiceVolume } from "@shared/loudness";
 import { PauseMark, sentenceStart } from "@shared/speechPause";
 import { speakableText } from "@shared/voice";
 import { sharedConfig, type WebVoiceCfg } from "./sharedConfig";
@@ -31,7 +32,7 @@ let speakId = 0;
 /** ⏸ holds the reading: a pause we asked for is not the end of the reading */
 const held = new PauseMark();
 /** What the system voice reads, its language and the character it is at (for the WebKit restart) */
-let spoken = { text: "", voice: "" };
+let spoken = { text: "", voice: "", volume: 1 };
 let spokenAt = 0;
 let utterance: SpeechSynthesisUtterance | null = null;
 let finishSpeak: (() => void) | null = null;
@@ -166,8 +167,11 @@ export async function speakText(text: string): Promise<void> {
       if (id !== speakId) return;
       const c = audioCtx();
       if (!c) throw new Error("Web Audio");
-      const buf = await decode(c, base64Bytes(a.data));
+      const raw = await decode(c, base64Bytes(a.data));
       if (id !== speakId) return;
+      const samples = levelSpeech(monoSamples(raw), raw.sampleRate, voiceVolume(v.tts.volume));
+      const buf = c.createBuffer(1, Math.max(1, samples.length), raw.sampleRate);
+      buf.getChannelData(0).set(samples);
       const src = c.createBufferSource();
       src.buffer = buf;
       src.connect(c.destination);
@@ -190,7 +194,7 @@ export async function speakText(text: string): Promise<void> {
       if (id === speakId) stopSpeaking();
       return;
     }
-    spoken = { text: say, voice: v?.tts?.voice?.trim().toLowerCase() ?? "" };
+    spoken = { text: say, voice: v?.tts?.voice?.trim().toLowerCase() ?? "", volume: voiceVolume(v?.tts?.volume) };
     spokenAt = 0;
     await new Promise<void>((resolve) => {
       finishSpeak = resolve;
@@ -206,6 +210,7 @@ function speakSentence(from: number, id: number) {
   const u = new SpeechSynthesisUtterance(spoken.text.slice(from));
   utterance = u;
   u.lang = getLang();
+  u.volume = Math.min(1, spoken.volume);
   if (spoken.voice) {
     const match = speechSynthesis.getVoices().find((x) => x.name.toLowerCase().includes(spoken.voice));
     if (match) u.voice = match;

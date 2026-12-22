@@ -669,6 +669,8 @@ pub struct TtsCfg {
     pub model: String,
     /// e.g. "alloy"; for "system" the name of a system voice (empty = default)
     pub voice: String,
+    /// Volume of the voice: 1 = normal loudness, up to 2 (src/shared/loudness.ts)
+    pub volume: f64,
     /// Read answers aloud automatically: "off", "quick" (answers to quick bar messages) or "all"
     pub auto_read: String,
 }
@@ -681,6 +683,7 @@ impl Default for TtsCfg {
             api_key: String::new(),
             model: "gpt-4o-mini-tts".into(),
             voice: String::new(),
+            volume: 1.0,
             auto_read: "off".into(),
         }
     }
@@ -1112,6 +1115,7 @@ mod tests {
         assert_eq!(cfg.voice.stt.provider, "api");
         assert_eq!(cfg.voice.stt.language, "");
         assert_eq!(cfg.voice.tts.auto_read, "off");
+        assert_eq!(cfg.voice.tts.volume, 1.0); // settings from before the volume existed
     }
 
     #[test]

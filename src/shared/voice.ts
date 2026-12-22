@@ -1,8 +1,9 @@
 // Voice in both windows: record (microphone) → text (Rust: voice.rs), optional improvement by a second LLM,
 // and reading answers aloud (system voice or API). The settings live in AppConfig.voice.
 import { api, VoiceCfg } from "./api";
-import { toast, errMsg } from "./dom";
+import { h, toast, errMsg } from "./dom";
 import { t } from "./i18n";
+import { levelAudio, voiceVolume } from "./loudness";
 import { PauseMark, sentenceStart } from "./speechPause";
 import { toWav } from "./wav";
 
@@ -115,7 +116,7 @@ let finishSpeak: (() => void) | null = null;
 /** The utterance that is spoken now: an older one was superseded by a restart */
 let utterance: SpeechSynthesisUtterance | null = null;
 /** What the system voice reads: the text, its language, the voice, and the character it is at */
-let spoken = { text: "", lang: "en", voice: "" };
+let spoken = { text: "", lang: "en", voice: "", volume: 1 };
 let spokenAt = 0;
 
 export function isSpeaking(): boolean {
@@ -181,6 +182,30 @@ export function speakableText(md: string): string {
     .trim();
 }
 
+/** The audio of the speech service at a usual loudness (loudness.ts), as a data URL for the audio element */
+async function levelled(a: { data: string; mimeType: string }, volume: number): Promise<string> {
+  const bytes = Uint8Array.from(atob(a.data), (c) => c.charCodeAt(0));
+  const raw = new Blob([bytes], { type: a.mimeType });
+  const blob = await levelAudio(raw, volume);
+  return `data:${blob.type};base64,${blob === raw ? a.data : await toBase64(blob)}`;
+}
+
+/** Slider for the volume of the voice with its value in percent; the system voice cannot go over 100 % */
+export function volumeSlider(value: unknown, max: 1 | 2, set: (v: number) => void): HTMLElement {
+  const now = Math.min(max, voiceVolume(value));
+  const label = h("span", { class: "muted small" });
+  const show = (v: number) => (label.textContent = ` ${Math.round(v * 100)} %`);
+  const input = h("input", { type: "range", min: "0.2", max: String(max), step: "0.1", value: String(now) });
+  input.title = t("Volume");
+  input.style.width = "160px";
+  input.addEventListener("input", () => {
+    set(Number(input.value));
+    show(Number(input.value));
+  });
+  show(now);
+  return h("span", {}, input, label);
+}
+
 /** Read a text aloud; resolves when it has finished or was stopped (⏸ holds it and does not finish it) */
 export async function speak(voice: VoiceCfg | undefined, text: string, lang = "en"): Promise<void> {
   stopSpeaking();
@@ -190,7 +215,8 @@ export async function speak(voice: VoiceCfg | undefined, text: string, lang = "e
   if (voice?.tts.provider === "api") {
     const a = await api.speakText(say);
     if (id !== speakingId) return;
-    const el = new Audio(`data:${a.mimeType};base64,${a.data}`);
+    const el = new Audio(await levelled(a, voiceVolume(voice.tts.volume)));
+    if (id !== speakingId) return;
     audio = el;
     if (held.paused) el.pause(); // ⏸ came while the voice was asked for
     await new Promise<void>((resolve) => {
@@ -208,7 +234,7 @@ export async function speak(voice: VoiceCfg | undefined, text: string, lang = "e
     return;
   }
   if (typeof speechSynthesis === "undefined") throw new Error(t("No system voice available."));
-  spoken = { text: say, lang, voice: voice?.tts.voice.trim() ?? "" };
+  spoken = { text: say, lang, voice: voice?.tts.voice.trim() ?? "", volume: voiceVolume(voice?.tts.volume) };
   spokenAt = 0;
   await new Promise<void>((resolve) => {
     finishSpeak = resolve;
@@ -221,6 +247,7 @@ function speakSentence(from: number, id: number) {
   const u = new SpeechSynthesisUtterance(spoken.text.slice(from));
   utterance = u;
   u.lang = spoken.lang;
+  u.volume = Math.min(1, spoken.volume);
   const name = spoken.voice.toLowerCase();
   if (name) {
     const v = speechSynthesis.getVoices().find((x) => x.name.toLowerCase().includes(name));

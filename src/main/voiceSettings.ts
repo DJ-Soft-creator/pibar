@@ -5,7 +5,7 @@ import type { VoiceCfg } from "../shared/api";
 import { h, errMsg, type KeysWith } from "../shared/dom";
 import { getLang, Msg, t } from "../shared/i18n";
 import { callCfg } from "../shared/callVad";
-import { DEFAULT_IMPROVE_PROMPT, improve, speak } from "../shared/voice";
+import { DEFAULT_IMPROVE_PROMPT, improve, speak, volumeSlider } from "../shared/voice";
 import { saveConfig, state } from "./state";
 
 const DICTATION_EXAMPLE =
@@ -14,7 +14,15 @@ const DICTATION_EXAMPLE =
 function defaults(): VoiceCfg {
   return {
     stt: { provider: "off", baseUrl: "", apiKey: "", model: "whisper-1", language: "", command: "" },
-    tts: { provider: "system", baseUrl: "", apiKey: "", model: "gpt-4o-mini-tts", voice: "", autoRead: "off" },
+    tts: {
+      provider: "system",
+      baseUrl: "",
+      apiKey: "",
+      model: "gpt-4o-mini-tts",
+      voice: "",
+      volume: 1,
+      autoRead: "off",
+    },
     improve: { enabled: false, afterDictation: false, baseUrl: "", apiKey: "", model: "gpt-4o-mini", prompt: "" },
     call: callCfg(undefined),
   };
@@ -140,6 +148,10 @@ export function voiceEditor(): { el: HTMLElement; get: () => VoiceCfg } {
       ...(tt.provider === "api"
         ? [...apiRows(tt, "gpt-4o-mini-tts / tts-1"), row(t("Speaker voice"), text(tt, "voice", "alloy"))]
         : [row(t("Speaker voice"), text(tt, "voice", t("empty = system default, e.g. Anna")))]),
+      row(
+        t("Volume"),
+        volumeSlider(tt.volume, tt.provider === "api" ? 2 : 1, (v) => (tt.volume = v)),
+      ),
       row(
         t("Read answers aloud"),
         select(tt, "autoRead", [

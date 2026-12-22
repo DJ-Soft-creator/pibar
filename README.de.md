@@ -350,7 +350,7 @@ Zahnrad → **Sprache & Audio**. Jeder Teil ist optional.
 | Teil | Auswahl |
 | --- | --- |
 | Diktieren | Aus · OpenAI-kompatible API (Basis-URL, Schlüssel, Modell z. B. `whisper-1`, Sprache) · lokaler Befehl mit `{file}` |
-| Vorlesen | Systemstimme (optional Stimmenname) · OpenAI-kompatible API (Modell z. B. `gpt-4o-mini-tts`, Stimme) |
+| Vorlesen | Systemstimme (optional Stimmenname) · OpenAI-kompatible API (Modell z. B. `gpt-4o-mini-tts`, Stimme) · Lautstärke; leise Stimmen werden automatisch angehoben |
 | Textverbesserung | Basis-URL, Schlüssel, Modell und Prompt (leer = eingebauter Prompt); „automatisch nach dem Diktat verbessern“ |
 | Anruf-Modus | Zuhören automatisch oder Push-to-Talk · Pause bis zum Senden (ms) · Antwort durch Sprechen unterbrechen |
 

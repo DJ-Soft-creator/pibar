@@ -6,7 +6,7 @@ import { api } from "@shared/api";
 import { errMsg, h } from "@shared/dom";
 import { t } from "@shared/i18n";
 import { callCfg, type CallCfg } from "@shared/callVad";
-import { DEFAULT_IMPROVE_PROMPT } from "@shared/voice";
+import { DEFAULT_IMPROVE_PROMPT, volumeSlider } from "@shared/voice";
 import { loadSharedConfig } from "../sharedConfig";
 import { button, field } from "../ui";
 import { speakText } from "../voiceInput";
@@ -15,7 +15,7 @@ import { checkInput, saveBar, secretInput, selectInput, textInput, type SecretFi
 
 interface Draft {
   stt: SecretField & { provider: string; baseUrl: string; model: string; language: string; command: string };
-  tts: SecretField & { provider: string; baseUrl: string; model: string; voice: string };
+  tts: SecretField & { provider: string; baseUrl: string; model: string; voice: string; volume?: number };
   improve: SecretField & { enabled: boolean; afterDictation: boolean; baseUrl: string; model: string; prompt: string };
   call: CallCfg;
   [k: string]: unknown;
@@ -133,6 +133,7 @@ export function renderVoice(root: HTMLElement, settings: AdminSettings, save: Sa
       ...(s.provider === "off"
         ? []
         : [
+            field(t("Volume"), volumeSlider(s.volume, s.provider === "api" ? 2 : 1, (v) => (s.volume = v))),
             tester(async () => {
               await speakText(t("Hello, this is Pi."));
               return t("Done.");

@@ -14,7 +14,7 @@ export interface WebVoiceCfg {
   /** Call mode (src/shared/call.ts) */
   call?: Partial<CallCfg>;
   stt?: { provider?: string; baseUrl?: string; apiKeySet?: boolean; model?: string; language?: string; command?: string };
-  tts?: { provider?: string; baseUrl?: string; apiKeySet?: boolean; model?: string; voice?: string };
+  tts?: { provider?: string; baseUrl?: string; apiKeySet?: boolean; model?: string; voice?: string; volume?: number };
   improve?: {
     enabled?: boolean;
     afterDictation?: boolean;

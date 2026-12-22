@@ -327,7 +327,7 @@ Gear icon → **Voice**. Every part is optional.
 | Part | Choices |
 | --- | --- |
 | Dictation | Off · OpenAI-compatible API (base URL, key, model e.g. `whisper-1`, language) · local command with `{file}` |
-| Read aloud | System voice (optional voice name) · OpenAI-compatible API (model e.g. `gpt-4o-mini-tts`, voice) |
+| Read aloud | System voice (optional voice name) · OpenAI-compatible API (model e.g. `gpt-4o-mini-tts`, voice) · volume; quiet voices are lifted automatically |
 | Text improvement | Base URL, key, model and prompt (empty = built-in prompt); "improve automatically after dictation" |
 | Call mode | Listening automatic or push-to-talk · pause that sends (ms) · interrupt the answer by speaking |
 

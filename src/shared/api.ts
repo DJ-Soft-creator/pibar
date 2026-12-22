@@ -193,6 +193,8 @@ export interface VoiceCfg {
     apiKey: string;
     model: string;
     voice: string;
+    /** Volume of the voice: 1 = normal loudness, up to 2 (loudness.ts); missing = 1 */
+    volume?: number;
     /** "off", "quick" (answers to quick bar messages) or "all" */
     autoRead: "off" | "quick" | "all";
   };
