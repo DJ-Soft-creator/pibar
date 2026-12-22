@@ -1227,6 +1227,44 @@ details.card[open] > summary::before {
   max-height: 360px;
   overflow: auto;
 }
+/* Tool calls: arguments as labelled, highlighted blocks (shared/toolArgsView.ts) */
+.tool-meta {
+  font-family: var(--mono);
+  font-size: calc(12px * var(--fs));
+  margin-top: 6px;
+  line-height: 1.5;
+  word-break: break-all;
+}
+.tool-meta .k {
+  color: var(--card-fg, var(--muted));
+}
+.tool-block {
+  margin-top: 8px;
+}
+.tool-label {
+  display: inline-block;
+  font-family: var(--mono);
+  font-size: calc(11px * var(--fs));
+  color: var(--card-fg, var(--muted));
+  opacity: 0.85;
+}
+.card pre.tool-code {
+  margin-top: 3px;
+}
+.tool-block.del pre.tool-code {
+  background: color-mix(in srgb, var(--danger) 10%, var(--code-bg));
+  border-left: 3px solid var(--danger);
+}
+.tool-block.add pre.tool-code {
+  background: color-mix(in srgb, var(--ok) 10%, var(--code-bg));
+  border-left: 3px solid var(--ok);
+}
+.tool-block.del .tool-label {
+  color: var(--danger);
+}
+.tool-block.add .tool-label {
+  color: var(--ok);
+}
 .card .sub {
   font-size: calc(11px * var(--fs));
   text-transform: uppercase;

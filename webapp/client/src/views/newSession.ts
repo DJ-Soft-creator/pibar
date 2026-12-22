@@ -18,6 +18,7 @@ import { setStartOptions } from "./chatSession";
 import { COLOR_NAMES, COLORS } from "@shared/sessionColors";
 import { notifyPatch, startMetaPatch } from "@shared/sessionStartMeta";
 import { invoke } from "../bridge";
+import { newFolderDialog } from "./filesActions";
 import { chatSettings, loadMeta, saveChatSettings, sharedConfig } from "./chatStore";
 
 export interface NewSessionOptions {
@@ -43,7 +44,7 @@ export function parentDir(path: string): string {
   return i <= 0 ? "/" : p.slice(0, i);
 }
 
-/** Browse the folders of a host; resolves with the chosen folder or null */
+/** Browse the folders of a host, "＋" creates one in the shown folder; resolves with the chosen folder or null */
 export function pickFolder(hostId: string, start: string): Promise<string | null> {
   return new Promise((resolve) => {
     let cur: DirListing | null = null;
@@ -69,6 +70,9 @@ export function pickFolder(hostId: string, start: string): Promise<string | null
         status.textContent = `${errMsg(e)} – ${t("Type the path instead.")}`;
       }
     };
+    const add = button("＋", () => cur && newFolderDialog(hostId, cur.path, (p) => void load(p, false)), "icon");
+    add.title = t("New folder");
+    add.setAttribute("aria-label", t("New folder"));
     const close = openModal(
       t("Choose folder"),
       h(
@@ -80,6 +84,7 @@ export function pickFolder(hostId: string, start: string): Promise<string | null
           button("↑", () => cur && void load(parentDir(cur.path)), "icon"),
           button("~", () => void load("~"), "icon"),
           pathEl,
+          add,
         ),
         list,
         status,

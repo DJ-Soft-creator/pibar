@@ -11,6 +11,7 @@ import { isStaleInstallError } from "@shared/piErrors";
 import type { AssistantMessage, Content, PiEvent, PiMessage, ToolArgs } from "@shared/piProtocol";
 import { stripPlanMode } from "@shared/planMode";
 import { placeTool, refreshToolGroup, type ToolGroupSelectors } from "@shared/toolGroups";
+import { codeBlock, renderRawArgs, renderToolArgs, resultLang } from "@shared/toolArgsView";
 import { isSubagentTool, subagentFromArgs, subagentFromDetails, type SubagentCall } from "@shared/subagents";
 import { canSpeak, isSpeaking, speakText, stopSpeaking } from "../voiceInput";
 
@@ -40,6 +41,8 @@ interface ToolCard {
   result: HTMLElement;
   summary: HTMLElement;
   argText: string;
+  /** Final arguments (for the language of a read result) */
+  argsObj?: ToolArgs;
   name: string;
   sub?: HTMLElement;
 }
@@ -261,8 +264,8 @@ export class MessageList {
     this.beginAssistant();
     const status = h("span", { class: "tool-status" });
     const summary = h("span", { class: "tool-sum" });
-    const args = h("pre", { class: "tool-args" });
-    const result = h("pre", { class: "tool-result", hidden: true });
+    const args = h("div", { class: "tool-args" });
+    const result = h("div", { class: "tool-result", hidden: true });
     const card = h("details", { class: "card tool" }, h("summary", {}, h("span", { class: "tool-name" }, name || "Tool"), summary, status), args, result);
     card.open = this.mode === "debug";
     // in a tool group: the "semi" view shows a run of tool calls as one small closed list (shared/toolGroups.ts)
@@ -275,7 +278,8 @@ export class MessageList {
     const tool = this.tools.get(id);
     if (!tool || !args) return;
     tool.summary.textContent = toolSummary(tool.name, args);
-    tool.args.textContent = JSON.stringify(args, null, 2);
+    tool.argsObj = args;
+    renderToolArgs(tool.args, tool.name, args);
     refreshToolGroup(tool.card);
     if (isSubagentTool(tool.name) && !this.subagents.has(id)) {
       const call = subagentFromArgs(args);
@@ -299,7 +303,8 @@ export class MessageList {
     if (!tool) return;
     const text = contentText(content);
     tool.result.hidden = !text;
-    tool.result.textContent = text.length > RESULT_MAX ? `${text.slice(0, RESULT_MAX)}\n…` : text;
+    const shown = text.length > RESULT_MAX ? `${text.slice(0, RESULT_MAX)}\n…` : text;
+    tool.result.replaceChildren(codeBlock(shown, isError ? "" : resultLang(tool.name, tool.argsObj)));
     if (!partial) this.toolStatus(id, isError ? "err" : "ok", isError ? t("failed") : t("done"));
   }
 
@@ -471,7 +476,7 @@ export class MessageList {
           const last = [...this.tools.values()].at(-1);
           if (last) {
             last.argText += a.delta;
-            last.args.textContent = last.argText;
+            renderRawArgs(last.args, last.argText);
           }
         } else if (a.type === "toolcall_end" && a.toolCall) this.toolArgs(a.toolCall.id, a.toolCall.arguments);
         break;

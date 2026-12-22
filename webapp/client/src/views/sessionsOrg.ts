@@ -9,6 +9,7 @@ import { COLORS, colorLabel } from "@shared/sessionColors";
 import { toggledColors } from "@shared/listFilter";
 import { state } from "../state";
 import { button } from "../ui";
+import { newFolderDialog as newHostDirDialog } from "./filesActions";
 import { data, deleteGroup, metaOf, prefs, saveGroup, setPrefs, type ListPrefs } from "./sessionsData";
 import { newFolderDialog } from "./sessionsFolders";
 import { newHostFolderDialog } from "./sessionsHostFolders";
@@ -54,8 +55,9 @@ export function groupSheet(g: SessionGroup) {
 // ---------------------------------------------------------------- projects (H3)
 
 /**
- * Folder picker over list_dirs (the files area's command): shows the folders of a host, ".." goes up. When the host
- * cannot list folders (command missing, error), the caller keeps the text field.
+ * Folder picker over list_dirs (the files area's command): shows the folders of a host, ".." goes up, "New folder"
+ * creates one in the shown folder (create_dir) and opens it. When the host cannot list folders (command missing,
+ * error), the caller keeps the text field.
  */
 export async function pickFolder(hostId: string, start: string): Promise<string | null> {
   let listing: DirListing;
@@ -92,6 +94,11 @@ export async function pickFolder(hostId: string, start: string): Promise<string 
         h(
           "div",
           { class: "sl-sheet-list" },
+          h(
+            "button",
+            { type: "button", class: "sl-sheet-item", onclick: () => newHostDirDialog(hostId, listing.path, (p) => void go(p)) },
+            `＋ ${t("New folder")}`,
+          ),
           listing.path !== "/" ? h("button", { type: "button", class: "sl-sheet-item", onclick: () => go(up) }, "⬑ ..") : null,
           ...listing.dirs.map((d) =>
             h("button", { type: "button", class: "sl-sheet-item", onclick: () => go(`${listing.path.replace(/\/$/, "")}/${d}`) }, `📁 ${d}`),

@@ -43,6 +43,7 @@ import {
 } from "../shared/format";
 import { getLang, t } from "../shared/i18n";
 import { placeTool, refreshToolGroup, type ToolGroupSelectors } from "../shared/toolGroups";
+import { codeBlock, renderRawArgs, renderToolArgs, resultLang } from "../shared/toolArgsView";
 import { isStaleInstallError } from "../shared/piErrors";
 import { PLAN_TOOLS, stripPlanMode, withPlanMode } from "../shared/planMode";
 import { subagentLimit } from "../shared/llmLimits";
@@ -79,6 +80,8 @@ interface ToolCard {
   args: HTMLElement;
   result: HTMLElement;
   argsRaw: string;
+  /** Final arguments (for the language of a read result) */
+  argsObj?: ToolArgs;
   /** Tool name (edit, write, bash, …) */
   name?: string;
 }
@@ -2042,7 +2045,7 @@ export class SessionTab {
     if (this.tools.has(id)) return;
     const preview = h("span", { class: "preview" }, "");
     const status = h("span", { class: "status" }, "");
-    const args = h("pre", {}, "");
+    const args = h("div", { class: "tool-in" });
     const result = h("div", {});
     const card = h(
       "details",
@@ -2062,7 +2065,7 @@ export class SessionTab {
     const card = id ? this.tools.get(id) : undefined;
     if (!card) return;
     card.argsRaw += delta;
-    card.args.textContent = card.argsRaw;
+    renderRawArgs(card.args, card.argsRaw);
     if (this.debug()) this.schedule();
   }
 
@@ -2074,7 +2077,8 @@ export class SessionTab {
     if (!card) return;
     const path = args?.path ?? args?.file_path;
     if (card.name && FILE_TOOLS.has(card.name) && typeof path === "string" && path) this.touched.add(path);
-    card.args.textContent = JSON.stringify(args ?? {}, null, 2);
+    card.argsObj = args;
+    renderToolArgs(card.args, card.name ?? "", args);
     card.preview.textContent = argPreview(args);
     refreshToolGroup(card.card);
   }
@@ -2107,7 +2111,7 @@ export class SessionTab {
       : [];
     card.result.replaceChildren(
       h("div", { class: "sub" }, isError ? t("Error") : t("Result")),
-      h("pre", {}, text || t("(empty)")),
+      text ? codeBlock(text, isError ? "" : resultLang(card.name ?? "", card.argsObj)) : h("pre", {}, t("(empty)")),
       ...imgs,
     );
     if (partial) return this.schedule();

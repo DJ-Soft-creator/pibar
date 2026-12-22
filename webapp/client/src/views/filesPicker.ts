@@ -1,11 +1,13 @@
 // Folder choice of the files tab when no chat is open (or to look at another folder): host, folders of the host's
-// sessions as quick picks, and a browser through the host's folders (list_dirs, like src/main/folderPicker.ts).
+// sessions as quick picks, and a browser through the host's folders with "New folder" (list_dirs, create_dir, like
+// src/main/folderPicker.ts).
 import { api, type DirListing } from "@shared/api";
 import { errMsg, h } from "@shared/dom";
 import { shortPath } from "@shared/format";
 import { t } from "@shared/i18n";
 import { state } from "../state";
 import { button } from "../ui";
+import { newFolderDialog } from "./filesActions";
 import { dirName } from "./filesShared";
 
 export interface PickerOpts {
@@ -69,6 +71,9 @@ export function folderPicker(opts: PickerOpts): (root: HTMLElement) => void {
     const here = cur?.path ?? "";
     const rel = (p: string) => (cur?.home && (p === cur.home || p.startsWith(`${cur.home}/`)) ? `~${p.slice(cur.home.length)}` : shortPath(p));
     const up = here && here !== "/" ? dirName(here) || "/" : "";
+    const add = button("＋", () => cur && newFolderDialog(hostId, cur.path, (p) => void load(p)), "fx-small");
+    add.title = t("New folder");
+    add.setAttribute("aria-label", t("New folder"));
     root.replaceChildren(
       h(
         "div",
@@ -103,6 +108,7 @@ export function folderPicker(opts: PickerOpts): (root: HTMLElement) => void {
           button("↑", () => up && void load(up), "fx-small"),
           button("~", () => void load("~"), "fx-small"),
           h("code", { class: "fx-pick-path" }, here ? `\u200e${rel(here)}\u200e` : "…"),
+          add,
         ),
         error ? h("p", { class: "error" }, error) : null,
         loading

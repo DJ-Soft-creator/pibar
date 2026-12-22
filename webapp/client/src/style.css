@@ -802,14 +802,49 @@ code {
 .tool-args,
 .tool-result {
   margin: 0 12px 10px;
+  font-size: 0.78rem;
+}
+
+/* Tool calls: arguments as labelled, highlighted blocks (shared/toolArgsView.ts) */
+.tool-code {
+  margin: 3px 0 0;
   padding: 8px 10px;
   background: var(--surface-2);
   border-radius: 8px;
-  overflow-x: auto;
-  font-size: 0.78rem;
+  overflow: auto;
   max-height: 320px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.tool-meta {
+  font-family: ui-monospace, Menlo, monospace;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.tool-meta .k,
+.tool-label {
+  color: var(--muted);
+}
+.tool-label {
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 0.72rem;
+}
+.tool-block {
+  margin-top: 8px;
+}
+.tool-block.del .tool-code {
+  background: color-mix(in srgb, var(--danger) 10%, var(--surface-2));
+  border-left: 3px solid var(--danger);
+}
+.tool-block.add .tool-code {
+  background: color-mix(in srgb, var(--ok) 10%, var(--surface-2));
+  border-left: 3px solid var(--ok);
+}
+.tool-block.del .tool-label {
+  color: var(--danger);
+}
+.tool-block.add .tool-label {
+  color: var(--ok);
 }
 
 .chat-note {
