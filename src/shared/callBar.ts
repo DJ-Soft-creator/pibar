@@ -189,9 +189,11 @@ export class CallBar {
   update() {
     const c = this.ctrl;
     const ptt = c.mode === "ptt";
-    this.el.dataset.phase = c.phase;
+    // hanging up while the last words are transcribed: the bar says so and takes no more clicks
+    this.el.dataset.phase = c.ending ? "transcribing" : c.phase;
+    for (const b of [this.modeBtn, this.talkBtn, this.latchBtn, this.pauseBtn, this.hangBtn]) b.disabled = c.ending;
     this.el.classList.toggle("paused", c.paused);
-    this.status.textContent = phaseText(c.phase, ptt, c.paused);
+    this.status.textContent = c.ending ? t("Hanging up …") : phaseText(c.phase, ptt, c.paused);
     const since = c.recordingSince;
     this.recTime.hidden = since === 0;
     this.recTime.textContent = since === 0 ? "" : t("Recording {time}", { time: mmss(Date.now() - since) });

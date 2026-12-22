@@ -27,6 +27,8 @@ export interface Env {
   draftedPhases: string[];
   /** Fail the next transcriptions */
   transcribeFails: boolean;
+  /** The transcriptions wait for this promise (a slow service) */
+  transcribeWaits: Promise<void> | null;
   /** Refuse drafts */
   draftFails: boolean;
   /** Fail sending */
@@ -35,9 +37,6 @@ export interface Env {
   said: string[];
 }
 
-/** The microphone the tests turn: level in dBFS, opens, and "fails" = getUserMedia denied */
-export const mic = { db: -70, opens: 0, fails: false };
-
 /** The microphone the call opens (its tracks are stopped when the call ends) */
 export class FakeStream {
   stopped = 0;
@@ -45,6 +44,9 @@ export class FakeStream {
     return [{ stop: () => this.stopped++ }];
   }
 }
+
+/** The microphone the tests turn: level in dBFS, opens, "fails" = getUserMedia denied, and the stream opened last */
+export const mic = { db: -70, opens: 0, fails: false, stream: null as FakeStream | null };
 
 export class FakeRecorder {
   static all: FakeRecorder[] = [];
@@ -119,7 +121,7 @@ function installBrowser() {
         getUserMedia: async () => {
           mic.opens++;
           if (mic.fails) throw new DOMException("denied", "NotAllowedError");
-          return new FakeStream();
+          return (mic.stream = new FakeStream());
         },
       },
     },
@@ -141,6 +143,7 @@ function makeHost(env: Env): CallHost {
       env.transcribed++;
       expect(data.length).toBeGreaterThan(0);
       expect(mime.length).toBeGreaterThan(0);
+      await env.transcribeWaits;
       if (env.transcribeFails) throw new Error("transcribe failed");
       const word = env.said.shift() ?? "wort";
       return word;
@@ -188,6 +191,7 @@ export function makeEnv(opts: { cfg?: Partial<CallCfg>; said?: string[] } = {}) 
     transcribed: 0,
     draftedPhases: [],
     transcribeFails: false,
+    transcribeWaits: null,
     draftFails: false,
     sendFails: false,
     said: opts.said ?? ["eins"],
@@ -247,6 +251,7 @@ export function useCallEnv() {
     mic.db = -70;
     mic.opens = 0;
     mic.fails = false;
+    mic.stream = null;
     installBrowser();
   });
 

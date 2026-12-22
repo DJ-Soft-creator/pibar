@@ -118,7 +118,11 @@
   display: inline-flex;
   vertical-align: -2px;
 }
-.call-bar .cb-btn:hover {
+.call-bar .cb-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.call-bar .cb-btn:hover:not(:disabled) {
   border-color: var(--accent);
 }
 .call-bar .cb-talk.on {

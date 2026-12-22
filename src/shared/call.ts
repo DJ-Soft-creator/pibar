@@ -114,6 +114,11 @@ export class CallController {
     return this.phase !== "ended";
   }
 
+  /** Hang up was pressed and the last words are still being transcribed (the microphone is closed already) */
+  get ending(): boolean {
+    return !!this.ends;
+  }
+
   /** 🔒 keeps the recording running without holding the talk button (push-to-talk only) */
   get latched(): boolean {
     return this.latchState.latched;
@@ -232,9 +237,13 @@ export class CallController {
   /** Two hang-ups at once end the call once; the promise says whether it really ended */
   hangUp(): Promise<boolean> {
     if (this.phase === "ended") return Promise.resolve(true);
-    this.ends ??= this.endCall().finally(() => {
-      this.ends = null;
-    });
+    if (!this.ends) {
+      this.ends = this.endCall().finally(() => {
+        this.ends = null;
+        if (this.active) this.listen(); // the draft was refused: the call goes on
+      });
+      this.host.onChange(); // the first click shows at once, even while the last words are transcribed
+    }
     return this.ends;
   }
 
@@ -287,14 +296,14 @@ export class CallController {
   }
 
   private beginPiece() {
-    if (this.paused || this.audio.recording) return;
+    if (this.paused || this.ends || this.audio.recording) return;
     this.audio.beginRec();
     this.ask.start(Date.now());
     this.startSegTimer();
   }
 
   private onLevel(db: number, dtMs: number) {
-    if (this.phase === "ended") return;
+    if (this.phase === "ended" || this.ends) return;
     this.db = db;
     const lvl = this.paused ? 0 : Math.max(0, Math.min(1, (db + 60) / 50));
     const moved = Math.abs(lvl - this.level) > 0.04;
@@ -455,10 +464,24 @@ export class CallController {
     }
   }
 
-  /** Hang up: what was heard goes into the input FIRST, the call is torn down only after that (rule 2a) */
+  /**
+   * Hang up: the reading and the microphone stop at once, what was heard goes into the input FIRST and the call is
+   * torn down only after that (rule 2a). While nobody speaks the running piece is only silence: it is thrown away,
+   * because a transcription makes up words for it and keeps the hang-up waiting.
+   */
   private async endCall(): Promise<boolean> {
+    if (this.phase !== "recording") this.audio.dropRec();
+    this.latchState.reset();
+    this.stopSegTimer();
+    this.ask.stop();
+    this.speech.stop();
+    this.level = 0;
+    const piece = this.audio.cutPiece(false);
     try {
-      await this.words.add(this.audio.cutPiece(false));
+      // the recorder hands its last audio over before the microphone goes away
+      const blob = await piece;
+      this.audio.close();
+      await this.words.add(blob);
     } catch (e) {
       // the piece that is still running could not be transcribed; what was heard before still goes over
       this.host.onError(errText(e));
@@ -468,6 +491,7 @@ export class CallController {
     } catch (e) {
       // the app refused the draft: the words stay and the call stays alive, so it can be hung up again
       this.host.onError(errText(e));
+      await this.audio.open().catch((err: unknown) => this.host.onError(errText(err)));
       return false;
     }
     this.stop();

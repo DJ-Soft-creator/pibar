@@ -46,6 +46,55 @@ describe("hanging up (rule 2a)", () => {
   });
 });
 
+describe("hanging up answers at once", () => {
+  it("throws the silence of the automatic mode away instead of transcribing it", async () => {
+    const env = await start({ cfg: { listen: "auto" }, said: ["Untertitel der Amara.org-Community"] });
+    await settle(500); // the call listens, nobody speaks
+    expect(await env.ctrl.hangUp()).toBe(true);
+    expect(env.transcribed).toBe(0);
+    expect(env.drafted).toEqual([]);
+    expect(env.ctrl.phase).toBe("ended");
+  });
+
+  it("still hands over what is being said in the automatic mode", async () => {
+    const env = await start({ cfg: { listen: "auto" }, said: ["hallo"] });
+    await settle(100); // the room is measured
+    mic.db = -20;
+    await settle(50);
+    expect(env.ctrl.phase).toBe("recording");
+    expect(await env.ctrl.hangUp()).toBe(true);
+    expect(env.drafted).toEqual(["hallo"]);
+  });
+
+  it("closes the microphone and says so while the last words are still transcribed", async () => {
+    const env = await start({ said: ["hallo"] });
+    await holdToTalk(env);
+    let finish!: () => void;
+    env.transcribeWaits = new Promise<void>((r) => (finish = r));
+    const changes = env.changes;
+    const done = env.ctrl.hangUp();
+    await settle();
+    expect(env.ctrl.ending).toBe(true);
+    expect(env.changes).toBeGreaterThan(changes); // the bar shows it after the first click
+    expect(mic.stream?.stopped).toBe(1);
+    expect(env.ctrl.phase).not.toBe("ended");
+    finish();
+    expect(await done).toBe(true);
+    expect(env.ctrl.ending).toBe(false);
+    expect(env.drafted).toEqual(["hallo"]);
+  });
+
+  it("listens again when the app refused the draft", async () => {
+    const env = await start({ said: ["hallo"] });
+    await holdToTalk(env);
+    env.draftFails = true;
+    expect(await env.ctrl.hangUp()).toBe(false);
+    expect(env.ctrl.ending).toBe(false);
+    expect(env.ctrl.phase).toBe("listening");
+    expect(mic.opens).toBe(2); // the microphone was closed at once and is open again
+  });
+});
+
 describe("concurrency and errors (rules 2b and 3)", () => {
   it("keeps what was said when ⏸ comes while the recording is sent", async () => {
     const env = await start({ said: ["hallo"] });

@@ -1012,6 +1012,7 @@ const de = {
   "Call ended": "Anruf beendet",
   Talk: "Sprechen",
   "Hang up": "Auflegen",
+  "Hanging up …": "Lege auf …",
   "Push-to-talk": "Push-to-Talk",
   "Switch between automatic listening and push-to-talk": "Zwischen automatischem Zuhören und Push-to-Talk wechseln",
   "Hold to talk (or hold Space)": "Zum Sprechen halten (oder Leertaste halten)",
