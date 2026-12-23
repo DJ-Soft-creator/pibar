@@ -6,7 +6,7 @@ use crate::config::HostCfg;
 use crate::hostexec::{self, shell_path, sq};
 use crate::i18n::tr;
 use base64::Engine;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// Paths for the file commands: absolute (or "~/"), without ".." segments or control characters, so nothing
 /// can be smuggled into the shell commands or out of the given folder by "..".
@@ -302,8 +302,10 @@ pub fn write(host: &HostCfg, path: &str, content: &str) -> Result<(), String> {
     hostexec::run_shell(host, &script, Some(content.as_bytes())).map(|_| ())
 }
 
-/// Largest file the panel uploads (it travels base64-encoded through the UI)
-const MAX_UPLOAD: u64 = 50_000_000;
+/// Largest file the panel uploads (in pieces, see [`Chunk`])
+const MAX_UPLOAD: u64 = 2_000_000_000;
+/// Most bytes in one call (they travel base64-encoded through the UI)
+const MAX_PIECE: u64 = 50_000_000;
 const EXISTS: &str = "__PIBAR_EXISTS__";
 
 /// Decode and check the base64 payload of an upload before anything runs on the host
@@ -311,10 +313,54 @@ pub fn decode_upload(data: &str) -> Result<Vec<u8>, String> {
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(data)
         .map_err(|_| tr("Invalid upload data", "Ungültige Upload-Daten"))?;
-    if bytes.len() as u64 > MAX_UPLOAD {
-        return Err(tr("File too large to upload (max. 50 MB)", "Datei zu groß zum Hochladen (max. 50 MB)"));
+    if bytes.len() as u64 > MAX_PIECE {
+        return Err(tr("Too much data in one call (max. 50 MB)", "Zu viele Daten in einem Aufruf (max. 50 MB)"));
     }
     Ok(bytes)
+}
+
+/// One piece of a big upload (src/shared/upload.ts); `id` names the temp file, `abort` deletes it
+#[derive(Deserialize, Debug, Clone)]
+pub struct Chunk {
+    pub id: String,
+    pub offset: u64,
+    pub total: u64,
+    #[serde(default)]
+    pub abort: bool,
+}
+
+/// Check a piece of `len` bytes before anything runs on the host (the id becomes part of a file name)
+pub fn check_chunk(c: &Chunk, len: u64) -> Result<(), String> {
+    if c.total > MAX_UPLOAD {
+        return Err(tr("File too large to upload (max. 2 GB)", "Datei zu groß zum Hochladen (max. 2 GB)"));
+    }
+    let id_ok = (8..=64).contains(&c.id.len()) && c.id.chars().all(|x| x.is_ascii_alphanumeric());
+    let fits = c.offset.checked_add(len).is_some_and(|end| end <= c.total);
+    if !id_ok || !fits || (len == 0 && !c.abort) {
+        return Err(tr("Invalid upload data", "Ungültige Upload-Daten"));
+    }
+    Ok(())
+}
+
+/// Shell script for one piece: append stdin to the temp file, check its size (a cut connection must not leave a
+/// broken file behind), and rename it after the last piece. A failed piece removes the temp file.
+pub fn chunk_script(path: &str, c: &Chunk, len: u64, overwrite: bool) -> String {
+    let p = sq(path);
+    let tmp = sq(&format!("{path}.{}.pibar-tmp", c.id));
+    if c.abort {
+        return format!("rm -f {tmp}");
+    }
+    let end = c.offset + len;
+    let (first, last) = (c.offset == 0, end == c.total);
+    let guard = if !overwrite && (first || last) {
+        format!("if [ -e {p} ]; then rm -f {tmp}; echo {EXISTS}; exit 0; fi; ")
+    } else {
+        String::new()
+    };
+    let size_is = |n: u64| format!("[ \"$(wc -c < {tmp} | tr -d ' ')\" = {n} ]");
+    let write = if first { format!("cat > {tmp}") } else { format!("{} && cat >> {tmp}", size_is(c.offset)) };
+    let finish = if last { format!(" && mv {tmp} {p}") } else { String::new() };
+    format!("{guard}{write} && {}{finish} || {{ rm -f {tmp}; echo 'Upload incomplete' >&2; exit 1; }}", size_is(end))
 }
 
 /// Shell script that writes stdin to `path` (temp file, then rename, like [`write`]);
@@ -328,13 +374,20 @@ pub fn upload_script(path: &str, overwrite: bool) -> String {
 /// Upload a file of any type (e.g. PDF) into a folder on the host; `data` is base64. Works over SSH too:
 /// the bytes go through stdin of the same shell Pi uses, no extra tools needed on the host.
 /// Returns false when the file exists and `overwrite` is off (the UI asks and tries again).
-pub fn upload(host: &HostCfg, path: &str, data: &str, overwrite: bool) -> Result<bool, String> {
+pub fn upload(host: &HostCfg, path: &str, data: &str, overwrite: bool, chunk: Option<&Chunk>) -> Result<bool, String> {
     check_path_shape(path)?;
     if path.ends_with('/') {
         return Err(tr(format!("Not a file path: {path}"), format!("Kein Dateipfad: {path}")));
     }
     let bytes = decode_upload(data)?;
-    let out = hostexec::run_shell(host, &upload_script(path, overwrite), Some(&bytes))?;
+    let script = match chunk {
+        Some(c) => {
+            check_chunk(c, bytes.len() as u64)?;
+            chunk_script(path, c, bytes.len() as u64, overwrite)
+        }
+        None => upload_script(path, overwrite),
+    };
+    let out = hostexec::run_shell(host, &script, Some(&bytes))?;
     Ok(out.trim() != EXISTS)
 }
 
@@ -595,8 +648,67 @@ mod tests {
     fn upload_payload_is_checked() {
         assert_eq!(decode_upload("aGk=").unwrap(), b"hi");
         assert!(decode_upload("!!!").is_err());
-        let big = base64::engine::general_purpose::STANDARD.encode(vec![0u8; MAX_UPLOAD as usize + 1]);
+        let big = base64::engine::general_purpose::STANDARD.encode(vec![0u8; MAX_PIECE as usize + 1]);
         assert!(decode_upload(&big).is_err());
+    }
+
+    fn chunk(offset: u64, total: u64) -> Chunk {
+        Chunk { id: "abcdef0123456789".into(), offset, total, abort: false }
+    }
+
+    #[test]
+    fn chunks_are_checked() {
+        assert!(check_chunk(&chunk(0, 10), 10).is_ok());
+        assert!(check_chunk(&chunk(0, 125_000_000), 8_000_000).is_ok());
+        assert!(check_chunk(&chunk(8, 10), 3).is_err()); // beyond the end
+        assert!(check_chunk(&chunk(u64::MAX, 10), 3).is_err());
+        assert!(check_chunk(&chunk(0, 10), 0).is_err());
+        assert!(check_chunk(&chunk(0, MAX_UPLOAD + 1), 10).is_err());
+        assert!(check_chunk(&Chunk { id: "../../etc/x".into(), ..chunk(0, 10) }, 5).is_err());
+        assert!(check_chunk(&Chunk { abort: true, ..chunk(0, 10) }, 0).is_ok());
+    }
+
+    #[test]
+    fn chunks_build_the_file_and_clean_up() {
+        use std::io::Write;
+        let dir = std::env::temp_dir().join(format!("pibar-chunks-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = format!("{}/it's groß.bin", dir.to_string_lossy());
+        // (success, "exists" marker)
+        let run = |c: &Chunk, len: u64, bytes: &[u8], overwrite: bool| {
+            let mut p = std::process::Command::new("sh")
+                .arg("-c")
+                .arg(chunk_script(&path, c, len, overwrite))
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .unwrap();
+            let _ = p.stdin.take().unwrap().write_all(bytes);
+            let out = p.wait_with_output().unwrap();
+            (out.status.success(), String::from_utf8_lossy(&out.stdout).trim() == EXISTS)
+        };
+        let files = || std::fs::read_dir(&dir).unwrap().count();
+        assert_eq!(run(&chunk(0, 5), 3, &[0, 159, 10], false), (true, false));
+        assert!(!std::path::Path::new(&path).exists()); // only the temp file so far
+        assert_eq!(run(&chunk(3, 5), 2, &[255, 0], false), (true, false));
+        assert_eq!(std::fs::read(&path).unwrap(), [0, 159, 10, 255, 0]);
+        assert_eq!(files(), 1);
+        // exists: kept, or replaced with overwrite
+        assert_eq!(run(&chunk(0, 5), 3, b"abc", false), (true, true));
+        assert_eq!(run(&chunk(0, 4), 3, b"abc", true), (true, false));
+        // cut off in the middle, then a piece at the wrong place: error, temp file gone, old file kept
+        assert!(!run(&chunk(3, 5), 2, b"d", true).0);
+        assert_eq!(files(), 1);
+        assert!(!run(&chunk(3, 5), 2, b"de", true).0);
+        assert_eq!(std::fs::read(&path).unwrap(), [0, 159, 10, 255, 0]);
+        // abort
+        assert!(run(&chunk(0, 5), 3, b"abc", true).0);
+        assert_eq!(files(), 2);
+        assert!(run(&Chunk { abort: true, ..chunk(0, 5) }, 0, b"", true).0);
+        assert_eq!(files(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

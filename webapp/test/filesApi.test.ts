@@ -122,7 +122,7 @@ test("commands: host rights, list/read/write/delete through the router, paths ou
   assert.deepEqual((dirs.body.result as { dirs: string[] }).dirs, ["proj"]);
 });
 
-test("upload_file: 20 MB through the command router, MAX_UPLOAD_MB default 25", async (t) => {
+test("upload_file: 20 MB through the command router, 125 MB in pieces", async (t) => {
   const c = await start(t);
   const big = Buffer.alloc(20_000_000, 7);
   big[0] = 0;
@@ -132,6 +132,17 @@ test("upload_file: 20 MB through the command router, MAX_UPLOAD_MB default 25", 
   assert.equal(res.status, 200, JSON.stringify(res.body));
   assert.equal(res.body.result, true);
   assert.ok(readFileSync(path).equals(big));
+  // bigger than one request may be: in pieces of 8 MB, as src/shared/upload.ts sends them
+  const huge = Buffer.alloc(125_000_000, 3);
+  huge[huge.length - 1] = 9;
+  const hugePath = join(c.f.home, "huge.bin");
+  for (let offset = 0; offset < huge.length; offset += 8_000_000) {
+    const data = huge.subarray(offset, offset + 8_000_000).toString("base64");
+    const chunk = { id: "abcdef0123456789", offset, total: huge.length };
+    const r = await c.call("upload_file", { hostId: "fake", path: hugePath, data, chunk });
+    assert.equal(r.body.result, true, JSON.stringify(r.body));
+  }
+  assert.ok(readFileSync(hugePath).equals(huge));
   // other commands keep the global 10 MB body limit
   const other = await fetch(`${c.url}/api/cmd/write_file`, {
     method: "POST",

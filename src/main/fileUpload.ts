@@ -1,12 +1,11 @@
 // Upload files from this computer into a folder of the session (any type, e.g. PDF), locally and over SSH.
 // Dialog with a picker and drop zone; folder rows of the tree accept dropped files directly (files.ts).
-import { api } from "../shared/api";
 import { h, errMsg, openModal, toast } from "../shared/dom";
-import { toBase64 } from "../shared/attach";
 import { t } from "../shared/i18n";
+import { uploadToHost } from "../shared/upload";
 
-/** Same limit as the Rust core (files.rs): the bytes travel base64-encoded through the UI */
-export const MAX_UPLOAD = 50_000_000;
+/** Same limit as the Rust core (files.rs) */
+export const MAX_UPLOAD = 2_000_000_000;
 
 function fmtSize(n: number): string {
   if (n < 1024) return `${n} B`;
@@ -22,7 +21,7 @@ export function droppedFiles(dt: DataTransfer): File[] {
   return Array.from(dt.files).filter((_, i) => !entries[i]?.isDirectory);
 }
 
-type Item = { file: File; status: HTMLElement; row: HTMLElement };
+type Item = { file: File; status: HTMLElement; error: HTMLElement; row: HTMLElement };
 
 /**
  * Pick or drop files and upload them into `folder` on the host. Existing files are kept unless the user
@@ -39,6 +38,7 @@ export function uploadDialog(hostId: string, folder: string, onDone: (paths: str
     for (const file of files) {
       if (items.some((it) => it.file.name === file.name)) continue; // same name twice: one entry
       const status = h("span", { class: "upload-status" });
+      const error = h("span", { class: "upload-error", hidden: true });
       const row = h(
         "div",
         { class: "upload-row" },
@@ -59,8 +59,9 @@ export function uploadDialog(hostId: string, folder: string, onDone: (paths: str
           },
           "×",
         ),
+        error,
       );
-      const item: Item = { file, status, row };
+      const item: Item = { file, status, error, row };
       items.push(item);
       list.append(row);
     }
@@ -95,14 +96,21 @@ export function uploadDialog(hostId: string, folder: string, onDone: (paths: str
     const done: string[] = [];
     const conflicts: Item[] = [];
     let failed = 0;
-    for (const it of overwrite ? items.filter((x) => x.status.dataset.state === "conflict") : items) {
+    // a second try leaves out what already arrived
+    const todo = items.filter((x) =>
+      overwrite ? x.status.dataset.state === "conflict" : x.status.dataset.state !== "ok",
+    );
+    for (const it of todo) {
       it.status.dataset.state = "busy";
       it.status.textContent = "…";
       it.status.title = "";
+      it.error.hidden = true;
       const path = `${folder}/${it.file.name}`;
       try {
-        if (it.file.size > MAX_UPLOAD) throw new Error(t("File too large (max. 50 MB)"));
-        const written = await api.uploadFile(hostId, path, toBase64(await it.file.arrayBuffer()), overwrite);
+        if (it.file.size > MAX_UPLOAD) throw new Error(t("File too large (max. 2 GB)"));
+        const written = await uploadToHost(hostId, path, it.file, overwrite, (part) => {
+          it.status.textContent = `${Math.floor(part * 100)} %`;
+        });
         if (!written) {
           it.status.dataset.state = "conflict";
           it.status.textContent = "!";
@@ -117,7 +125,8 @@ export function uploadDialog(hostId: string, folder: string, onDone: (paths: str
         const msg = errMsg(e);
         it.status.dataset.state = "err";
         it.status.textContent = "✕";
-        it.status.title = msg;
+        it.error.textContent = msg;
+        it.error.hidden = false;
         failed++;
       }
     }

@@ -154,7 +154,12 @@ pub fn run_shell(h: &HostCfg, script: &str, stdin: Option<&[u8]>) -> Result<Stri
     let mut child = cmd.spawn().map_err(|e| spawn_error(h, e))?;
     if let Some(data) = stdin {
         if let Some(mut si) = child.stdin.take() {
-            si.write_all(data).map_err(|e| e.to_string())?;
+            // the script may end before it read everything (file exists, no permission): its answer says why
+            if let Err(e) = si.write_all(data) {
+                if e.kind() != std::io::ErrorKind::BrokenPipe {
+                    return Err(e.to_string());
+                }
+            }
         }
     }
     let out = child.wait_with_output().map_err(|e| e.to_string())?;

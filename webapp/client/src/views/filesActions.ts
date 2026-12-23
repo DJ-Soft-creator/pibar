@@ -1,10 +1,11 @@
 // Create and upload in the files tab (task G4): new file (no extension → Markdown, like the desktop) and new folder
-// in a folder of the tree, and uploads from the phone (camera, photos, Files app) through upload_file (base64;
+// in a folder of the tree, and uploads from the phone (camera, photos, Files app) through upload_file (in pieces;
 // existing files are asked about once, then overwritten). Downloads and deletes live in filesShared.ts.
 import { api } from "@shared/api";
 import { errMsg, h, openModal, toast } from "@shared/dom";
 import { baseName, shortPath } from "@shared/format";
 import { t } from "@shared/i18n";
+import { uploadToHost } from "@shared/upload";
 import { button, confirmDialog, field } from "../ui";
 import { joinPath } from "./filesShared";
 
@@ -58,23 +59,12 @@ export function newFolderDialog(hostId: string, base: string, done: (path: strin
   });
 }
 
-/** File content as base64 (without the data: prefix) */
-function readBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const r = new FileReader();
-    r.onload = () => {
-      const s = String(r.result);
-      resolve(s.slice(s.indexOf(",") + 1));
-    };
-    r.onerror = () => reject(r.error ?? new Error("read failed"));
-    r.readAsDataURL(file);
-  });
-}
-
 /** Status of a running upload, shown by the tree */
 export interface UploadProgress {
   done: number;
   total: number;
+  /** Percent of the current file, for files that go in pieces */
+  percent?: number;
 }
 
 /**
@@ -105,15 +95,15 @@ async function upload(
   done: (paths: string[]) => void,
 ) {
   const uploaded: string[] = [];
-  const existing: { file: File; path: string; data: string }[] = [];
+  const existing: { file: File; path: string }[] = [];
   let failed = 0;
   progress({ done: 0, total: files.length });
   for (const [i, file] of files.entries()) {
     const path = joinPath(folder, file.name);
     try {
-      const data = await readBase64(file);
-      if (await api.uploadFile(hostId, path, data, false)) uploaded.push(path);
-      else existing.push({ file, path, data });
+      const part = (p: number) => progress({ done: i, total: files.length, percent: Math.floor(p * 100) });
+      if (await uploadToHost(hostId, path, file, false, part)) uploaded.push(path);
+      else existing.push({ file, path });
     } catch (e) {
       failed++;
       toast(`${file.name}: ${errMsg(e)}`, "err", 8000);
@@ -124,15 +114,17 @@ async function upload(
   if (existing.length) {
     const names = existing.map((x) => x.file.name).join(", ");
     if (await confirmDialog(t("These files already exist. Overwrite?"), names, t("Overwrite"))) {
-      for (const x of existing) {
+      for (const [i, x] of existing.entries()) {
+        const part = (p: number) => progress({ done: i, total: existing.length, percent: Math.floor(p * 100) });
         try {
-          await api.uploadFile(hostId, x.path, x.data, true);
+          await uploadToHost(hostId, x.path, x.file, true, part);
           uploaded.push(x.path);
         } catch (e) {
           failed++;
           toast(`${x.file.name}: ${errMsg(e)}`, "err", 8000);
         }
       }
+      progress(null);
     }
   }
   if (uploaded.length) toast(t("Files uploaded: {n}", { n: uploaded.length }));

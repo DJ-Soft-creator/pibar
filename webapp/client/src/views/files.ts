@@ -468,7 +468,7 @@ function renderTree(root: HTMLElement, tg: Target) {
       h("span", { class: "fx-folder-host" }, `${ctx.hostName}${fromChat ? ` · ${t("Chat")}` : ""}`),
     ),
     ...[
-      S.upload ? h("p", { class: "fx-progress" }, `${t("Uploading …")} ${S.upload.done}/${S.upload.total}`) : null,
+      S.upload ? h("p", { class: "fx-progress" }, `${t("Uploading …")} ${S.upload.done}/${S.upload.total}${S.upload.percent === undefined ? "" : ` · ${S.upload.percent} %`}`) : null,
       ...treeBody(ctx, tg),
     ].filter((x): x is HTMLElement => x !== null),
   );

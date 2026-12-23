@@ -235,7 +235,7 @@ MIT-Lizenz
 - **Kontext**: Ordner oder Datei aus dem Baum in die Eingabe ziehen oder Rechtsklick → Zum Kontext hinzufügen; Pi
   bekommt den Pfad und liest mit seinen Werkzeugen, was es braucht
 - **Upload**: Dateien beliebigen Typs (z. B. PDF) vom eigenen Rechner in einen Ordner des Baums – „+“ oder
-  Rechtsklick → „Dateien hochladen …“, oder auf einen Ordner ziehen (auch über SSH, max. 50 MB pro Datei);
+  Rechtsklick → „Dateien hochladen …“, oder auf einen Ordner ziehen (auch über SSH, max. 2 GB pro Datei);
   vorhandene Dateien werden erst nach Rückfrage überschrieben, und der „Nur Markdown“-Filter schaltet sich ab,
   damit die Uploads sichtbar sind
 - **Download**: Rechtsklick auf eine Datei → „Herunterladen …“ speichert sie über einen nativen Speichern-Dialog

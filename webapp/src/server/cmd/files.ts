@@ -7,6 +7,7 @@ import {
   argOptStringArray,
   argString,
   argStringArray,
+  CommandError,
   type CommandContext,
   type CommandRegistry,
 } from "../commands.js";
@@ -24,6 +25,7 @@ import {
   uploadFile,
   writeFile,
   type FolderListing,
+  type UploadChunk,
 } from "../host/files.js";
 import { OUTSIDE, sessionRoots } from "../host/pathGuard.js";
 
@@ -31,6 +33,18 @@ import { OUTSIDE, sessionRoots } from "../host/pathGuard.js";
 export function hostExtraRoots(ctx: CommandContext): string[] {
   const d = ctx.store.hosts.get(ctx.host.id)?.defaultDir.trim() ?? "";
   return d ? [d] : [];
+}
+
+/** `chunk` of upload_file: null for a file in one call; the values are checked by checkChunk */
+function argChunk(args: Record<string, unknown>): UploadChunk | null {
+  const c = args.chunk;
+  if (c === undefined || c === null) return null;
+  if (typeof c !== "object" || Array.isArray(c)) throw new CommandError(400, "chunk must be an object");
+  const o = c as Record<string, unknown>;
+  if (typeof o.offset !== "number" || typeof o.total !== "number") {
+    throw new CommandError(400, "chunk needs offset and total");
+  }
+  return { id: argString(o, "id"), offset: o.offset, total: o.total, abort: argOptBool(o, "abort", false) };
 }
 
 /** Run a guarded file operation with the host's allowed folders */
@@ -101,7 +115,8 @@ export function registerFileCommands(registry: CommandRegistry, maxUpload = maxU
       const path = argString(args, "path");
       const data = argString(args, "data");
       const overwrite = argOptBool(args, "overwrite", false);
-      return guarded(ctx, (roots) => uploadFile(ctx.exec, ctx.host, path, data, overwrite, maxUpload, roots));
+      const chunk = argChunk(args);
+      return guarded(ctx, (roots) => uploadFile(ctx.exec, ctx.host, path, data, overwrite, maxUpload, roots, chunk));
     },
   });
   registry.register("download_file", {

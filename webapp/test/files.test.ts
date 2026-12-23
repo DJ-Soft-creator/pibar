@@ -2,7 +2,7 @@
 // guard (../, absolute paths outside, symlinks out of the allowed folders, protected credential folders).
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -142,11 +142,11 @@ test("upload script and payload (files.rs: upload_guards_existing_files, upload_
   assert.equal(decodeUpload(Buffer.alloc(10).toString("base64"), 10).length, 10);
 });
 
-test("MAX_UPLOAD_MB: default 25, own value, nonsense falls back", () => {
-  assert.equal(maxUploadBytes(undefined), 25_000_000);
+test("MAX_UPLOAD_MB: default 2000, own value, nonsense falls back", () => {
+  assert.equal(maxUploadBytes(undefined), 2_000_000_000);
   assert.equal(maxUploadBytes("40"), 40_000_000);
-  assert.equal(maxUploadBytes("abc"), 25_000_000);
-  assert.equal(maxUploadBytes("-1"), 25_000_000);
+  assert.equal(maxUploadBytes("abc"), 2_000_000_000);
+  assert.equal(maxUploadBytes("-1"), 2_000_000_000);
 });
 
 test("imageType (files.rs: images_are_read_only_and_typed)", () => {
@@ -232,6 +232,34 @@ test("read, write, create, image, HEAD version on the fake host", async (t) => {
   );
   assert.deepEqual(await readHead(f.exec, f.host, `${dir}/README.md`, []), { inGit: true, text: "neu 'quoted' $HOME\n" });
   assert.deepEqual(await readHead(f.exec, f.host, `${dir}/main.ts`, []), { inGit: true, text: null });
+});
+
+test("upload in pieces (files.rs: chunks_build_the_file_and_clean_up)", async (t) => {
+  const f = fakeHost(t);
+  const dir = project(f);
+  const path = `${dir}/it's groß.bin`;
+  const send = (bytes: Buffer, offset: number, total: number, overwrite = false, extra = {}) =>
+    uploadFile(f.exec, f.host, path, bytes.toString("base64"), overwrite, 100, [], {
+      id: "abcdef0123456789",
+      offset,
+      total,
+      abort: false,
+      ...extra,
+    });
+  const temps = () => readdirSync(dir).filter((n) => n.endsWith(".pibar-tmp"));
+  assert.equal(await send(Buffer.from([0, 159, 10]), 0, 5), true);
+  assert.equal(temps().length, 1);
+  assert.equal(await send(Buffer.from([255, 0]), 3, 5), true);
+  assert.deepEqual(readFileSync(path), Buffer.from([0, 159, 10, 255, 0]));
+  assert.equal(await send(Buffer.from("abc"), 0, 5), false);
+  await assert.rejects(send(Buffer.from("de"), 3, 5, true), /Upload incomplete/);
+  assert.equal(await send(Buffer.from("abc"), 0, 5, true), true);
+  await send(Buffer.alloc(0), 0, 5, true, { abort: true });
+  assert.deepEqual(temps(), []);
+  assert.equal(readFileSync(path).length, 5);
+  await assert.rejects(send(Buffer.from("abc"), 0, 101), /too large to upload/);
+  await assert.rejects(send(Buffer.from("abc"), 3, 5), /Invalid upload data/);
+  await assert.rejects(send(Buffer.from("abc"), 0, 5, true, { id: "../../etc" }), /Invalid upload data/);
 });
 
 test("upload: binary bytes, existing file kept, overwrite, size limit", async (t) => {

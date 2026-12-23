@@ -294,10 +294,13 @@ export async function writeFile(
 
 const EXISTS = "__PIBAR_EXISTS__";
 
-/** Default of MAX_UPLOAD_MB: largest upload in MB (it travels base64-encoded through the command router) */
-export const DEFAULT_MAX_UPLOAD_MB = 25;
+/** Default of MAX_UPLOAD_MB: largest upload in MB (big files arrive in pieces, src/shared/upload.ts) */
+export const DEFAULT_MAX_UPLOAD_MB = 2000;
 
-/** Upload limit in bytes from MAX_UPLOAD_MB (invalid or unset → 25 MB) */
+/** Most bytes in one request (they travel base64-encoded through the command router) */
+export const MAX_PIECE = 25_000_000;
+
+/** Upload limit in bytes from MAX_UPLOAD_MB (invalid or unset → 2 GB) */
 export function maxUploadBytes(env: string | undefined = process.env.MAX_UPLOAD_MB): number {
   const n = Number(env);
   const mb = env !== undefined && env.trim() !== "" && Number.isFinite(n) && n > 0 ? n : DEFAULT_MAX_UPLOAD_MB;
@@ -322,6 +325,41 @@ export function uploadScript(path: string, overwrite: boolean): string {
   return `${guard}cat > ${p}.pibar-tmp && mv ${p}.pibar-tmp ${p}`;
 }
 
+/** One piece of a big upload (files.rs: Chunk); `id` names the temp file, `abort` deletes it */
+export interface UploadChunk {
+  id: string;
+  offset: number;
+  total: number;
+  abort: boolean;
+}
+
+/** Check a piece of `len` bytes before anything runs on the host (files.rs: check_chunk) */
+export function checkChunk(c: UploadChunk, len: number, maxBytes: number): void {
+  if (c.total > maxBytes) throw new Error(`File too large to upload (max. ${Math.round(maxBytes / 1_000_000)} MB)`);
+  const ints = Number.isSafeInteger(c.offset) && Number.isSafeInteger(c.total) && c.offset >= 0;
+  if (!/^[A-Za-z0-9]{8,64}$/.test(c.id) || !ints || c.offset + len > c.total || (len === 0 && !c.abort)) {
+    throw new Error("Invalid upload data");
+  }
+}
+
+/**
+ * Shell script for one piece (files.rs: chunk_script): append stdin to the temp file, check its size (a cut
+ * connection must not leave a broken file behind), rename after the last piece; a failed piece removes the temp file.
+ */
+export function chunkScript(path: string, c: UploadChunk, len: number, overwrite: boolean): string {
+  const p = shellPath(path);
+  const tmp = shellPath(`${path}.${c.id}.pibar-tmp`);
+  if (c.abort) return `rm -f ${tmp}`;
+  const end = c.offset + len;
+  const first = c.offset === 0;
+  const last = end === c.total;
+  const guard = !overwrite && (first || last) ? `if [ -e ${p} ]; then rm -f ${tmp}; echo ${EXISTS}; exit 0; fi; ` : "";
+  const sizeIs = (n: number) => `[ "$(wc -c < ${tmp} | tr -d ' ')" = ${n} ]`;
+  const write = first ? `cat > ${tmp}` : `${sizeIs(c.offset)} && cat >> ${tmp}`;
+  const finish = last ? ` && mv ${tmp} ${p}` : "";
+  return `${guard}${write} && ${sizeIs(end)}${finish} || { rm -f ${tmp}; echo 'Upload incomplete' >&2; exit 1; }`;
+}
+
 /** Upload a file of any type; returns false when the file exists and `overwrite` is off (the UI asks, then retries) */
 export async function uploadFile(
   exec: HostExec,
@@ -331,11 +369,14 @@ export async function uploadFile(
   overwrite: boolean,
   maxBytes: number,
   roots: string[],
+  chunk: UploadChunk | null = null,
 ): Promise<boolean> {
   checkPathShape(path);
   if (path.endsWith("/")) throw new Error(`Not a file path: ${path}`);
-  const bytes = decodeUpload(data, maxBytes);
-  const out = await exec.runShell(host, guardPrefix(roots, [{ path }]) + uploadScript(path, overwrite), {
+  const bytes = decodeUpload(data, Math.min(maxBytes, MAX_PIECE));
+  if (chunk) checkChunk(chunk, bytes.length, maxBytes);
+  const script = chunk ? chunkScript(path, chunk, bytes.length, overwrite) : uploadScript(path, overwrite);
+  const out = await exec.runShell(host, guardPrefix(roots, [{ path }]) + script, {
     stdin: bytes,
     timeoutMs: 300_000,
   });

@@ -1,4 +1,5 @@
 // Interface to the Rust core: types and all invoke() calls (counterpart: src-tauri/src/lib.rs)
+import type { UploadChunk } from "./upload";
 import type { SessionWatch } from "./sessionSync";
 import type { CallCfg } from "./callVad";
 import { invoke } from "@tauri-apps/api/core";
@@ -926,10 +927,11 @@ export const api = {
   /** File content in Git HEAD, for the diff view */
   readFileHead: (hostId: string, path: string) => invoke<HeadVersion>("read_file_head", { hostId, path }),
   writeFile: (hostId: string, path: string, content: string) => invoke<void>("write_file", { hostId, path, content }),
-  /** Upload a file of any type (e.g. PDF) into a folder on the host; data is base64 (src/main/fileUpload.ts).
+  /** Upload a file of any type (e.g. PDF) into a folder on the host; data is base64. Use uploadToHost
+   * (src/shared/upload.ts): it sends big files in pieces (`chunk`).
    * false = the file exists and was kept; ask the user, then call again with overwrite. */
-  uploadFile: (hostId: string, path: string, data: string, overwrite = false) =>
-    invoke<boolean>("upload_file", { hostId, path, data, overwrite }),
+  uploadFile: (hostId: string, path: string, data: string, overwrite = false, chunk?: UploadChunk) =>
+    invoke<boolean>("upload_file", { hostId, path, data, overwrite, chunk }),
   /** Download a file of any type from the host to this computer: Rust reads it and shows a native save dialog.
    * false = the user cancelled the dialog (src-tauri/src/lib.rs, files::download). */
   downloadFile: (hostId: string, path: string) => invoke<boolean>("download_file", { hostId, path }),

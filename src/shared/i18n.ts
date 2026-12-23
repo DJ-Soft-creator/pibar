@@ -578,7 +578,7 @@ const de = {
   "Uploading …": "Wird hochgeladen …",
   "Drop files here or click to choose (any type, e.g. PDF)":
     "Dateien hier ablegen oder klicken zum Auswählen (beliebige Typen, z. B. PDF)",
-  "File too large (max. 50 MB)": "Datei zu groß (max. 50 MB)",
+  "File too large (max. 2 GB)": "Datei zu groß (max. 2 GB)",
   "File already exists": "Datei existiert bereits",
   "These files already exist. Overwrite?": "Diese Dateien existieren bereits. Überschreiben?",
   "Files uploaded: {n}": "Dateien hochgeladen: {n}",

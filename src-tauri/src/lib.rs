@@ -568,6 +568,7 @@ async fn create_file(app: AppHandle, host_id: String, path: String) -> Result<()
 }
 
 /// Upload a file of any type (e.g. PDF) into a folder on the host; data is base64.
+/// Big files come in pieces (`chunk`, src/shared/upload.ts).
 /// false = the file exists and was kept (ask the user, then call again with overwrite).
 #[tauri::command]
 async fn upload_file(
@@ -576,10 +577,11 @@ async fn upload_file(
     path: String,
     data: String,
     overwrite: Option<bool>,
+    chunk: Option<files::Chunk>,
 ) -> Result<bool, String> {
     let host = config::find_host(&app, &host_id)?;
     let overwrite = overwrite.unwrap_or(false);
-    tauri::async_runtime::spawn_blocking(move || files::upload(&host, &path, &data, overwrite))
+    tauri::async_runtime::spawn_blocking(move || files::upload(&host, &path, &data, overwrite, chunk.as_ref()))
         .await
         .map_err(|e| e.to_string())?
 }

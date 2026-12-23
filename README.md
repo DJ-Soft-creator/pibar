@@ -219,7 +219,7 @@ License
 - **Context**: drag a folder or file from the tree into the input, or right click → Add to context; Pi gets the path
   and reads what it needs with its tools
 - **Upload**: files of any type (e.g. PDF) from your computer into a folder of the tree – "+" or right click →
-  "Upload files …", or drop them onto a folder (also over SSH, max. 50 MB per file); existing files are only
+  "Upload files …", or drop them onto a folder (also over SSH, max. 2 GB per file); existing files are only
   overwritten after confirmation, and the "docs only" filter turns off so the uploads show up
 - **Download**: right click on a file → "Download …" saves it to your computer through a native save dialog
   (any file type, also over SSH, max. 50 MB)

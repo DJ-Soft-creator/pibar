@@ -38,7 +38,7 @@ printed **once** to the server log — copy it from there.
 | `ADMIN_PASSWORD` | *(random)*   | bootstrap admin password (first start only)    |
 | `SSH_DIR`        | *(own ~/.ssh)* | folder with the SSH key, `known_hosts`, optional `config` |
 | `DEV_LOCAL_HOME` | *(unset)*    | **development only**: host commands run with bash on this machine against this `$HOME` instead of SSH (e.g. with `node ../dev/fake-pi.mjs` as the host's Pi command) |
-| `MAX_UPLOAD_MB`  | `25`         | largest file `upload_file` accepts (it travels base64-encoded; only that command gets the bigger body limit) |
+| `MAX_UPLOAD_MB`  | `2000`       | largest file `upload_file` accepts; big files arrive in pieces of 8 MB (about 11 MB per request, a proxy in front must allow that) |
 | `COOKIE_SECURE`  | `auto`       | `Secure` on the session cookie: `auto` (HTTPS, also via the proxy), `always`, `never` |
 | `CLIENT_DIR`     | `./dist/client` | static client directory (Vite build)        |
 | `VAPID_SUBJECT`  | `mailto:admin@example.com` | contact of the operator sent to the push services (`mailto:` or `https:` URL); set your own |

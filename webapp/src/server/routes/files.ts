@@ -6,7 +6,7 @@ import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import express, { type NextFunction, type Request, type RequestHandler, type Response } from "express";
 import type { CommandDeps } from "../commands.js";
 import { tokenFromRequest } from "../helpers.js";
-import { checkPathShape, DL_MARK, downloadScript, maxUploadBytes } from "../host/files.js";
+import { checkPathShape, DL_MARK, downloadScript, MAX_PIECE, maxUploadBytes } from "../host/files.js";
 import { sessionRoots } from "../host/pathGuard.js";
 import type { HostExec, HostTarget } from "../host/hostexec.js";
 import type { Store } from "../store.js";
@@ -172,12 +172,12 @@ export function fileRoutes(deps: FileRouteDeps): express.Router {
 }
 
 /**
- * Body parser for /api/cmd/upload_file with room for a base64 file of MAX_UPLOAD_MB. Only for logged-in requests:
+ * Body parser for /api/cmd/upload_file with room for one base64 piece (MAX_PIECE). Only for logged-in requests:
  * anonymous ones fall through to the global 10 MB parser (and get the router's 401), so nobody can make the
  * server parse big bodies without a login. The exact file size is checked again when decoding (decodeUpload).
  */
 export function uploadJson(store: Store, maxBytes = maxUploadBytes()): RequestHandler {
-  const parse = express.json({ limit: Math.ceil((maxBytes * 4) / 3) + 1_000_000 });
+  const parse = express.json({ limit: Math.ceil((Math.min(maxBytes, MAX_PIECE) * 4) / 3) + 1_000_000 });
   return (req, res, next) => {
     const t = tokenFromRequest(req);
     if (!t || !store.userForToken(t.token)) return next();
