@@ -4,6 +4,7 @@
 // - "always": forced – every change jumps to the end, even after scrolling up
 // - "off":    never scroll by itself (⌘J still jumps to the end)
 import { $ } from "../shared/dom";
+import { followAfterScroll } from "../shared/followEnd";
 import { t, type Msg } from "../shared/i18n";
 import type { MenuEntry } from "./menu";
 import { saveConfig, state } from "./state";
@@ -114,11 +115,12 @@ export function wireAutoScroll() {
   document.addEventListener("keydown", (e) => {
     if (["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown", " "].includes(e.key)) userInput();
   });
+  let last = scroller.scrollTop;
   scroller.addEventListener("scroll", () => {
-    if (scrollMode() === "auto" && performance.now() - userAt < 400) {
-      // the user scrolled: up → pause, back at the end → follow again
-      if (gap() > 40) follow = false;
-      else if (gap() < 4) follow = true;
-    }
+    const top = scroller.scrollTop;
+    // the user scrolled: up → pause, back down at the end → follow again
+    if (scrollMode() === "auto" && performance.now() - userAt < 400)
+      follow = followAfterScroll(follow, { top, last, gap: gap() });
+    last = top;
   });
 }

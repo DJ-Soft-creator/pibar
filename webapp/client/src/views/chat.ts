@@ -8,7 +8,7 @@ import type { QuickAction } from "@shared/api";
 import type { FileAttachment } from "@shared/attach";
 import { errMsg, h, openModal, toast } from "@shared/dom";
 import { icon } from "@shared/icons";
-import { cleanTitle, withFiles } from "@shared/format";
+import { cleanTitle, stripAnswerStyle, withFiles } from "@shared/format";
 import { t } from "@shared/i18n";
 import type { PiEvent, PiMessage } from "@shared/piProtocol";
 import { branchMessages, lastModel, parseSessionLock, sessionLockText, type SessionLock } from "@shared/sessionLock";
@@ -21,11 +21,15 @@ import { button } from "../ui";
 import { ChatCall } from "./chatCall";
 import { ChatSync } from "./chatSync";
 import { takeArmedCall } from "./journal";
-import { Composer } from "./chatComposer";
+import { collectedMessage } from "@shared/collectBox";
+import { stripPlanMode } from "@shared/planMode";
+import { renderOtherRuns } from "@shared/otherRuns";
+import { collectBox, collectKey, onOtherRuns, otherRuns } from "./chatPending";
+import { Composer, type SendWhen } from "./chatComposer";
 import { diagnoseDialog, questionDialog, uiRequest } from "./chatDialogs";
 import { refreshBranches, subagentDialog, userAction } from "./chatExtras";
 import { MessageList } from "./chatRender";
-import { ChatSession, type QueueWhen } from "./chatSession";
+import { ChatSession } from "./chatSession";
 import { modelLabel, modelSheet, optionsSheet, renderStatusLine, statsSheet } from "./chatSheets";
 import { chatSettings } from "./chatStore";
 import { startNewSession } from "./newSession";
@@ -47,6 +51,8 @@ export class ChatView {
   private readonly modelChip: HTMLButtonElement;
   private readonly scroller: HTMLElement;
   private readonly activity: HTMLElement;
+  /** Other sessions working on this server, with "queue message" */
+  private readonly othersBar: HTMLElement;
   private readonly statusLine: HTMLElement;
   private readonly questionBar: HTMLElement;
   private undoBar: HTMLElement;
@@ -93,13 +99,19 @@ export class ChatView {
     this.scroller = h("div", { class: "chat-msgs", onscroll: () => this.onScroll() }, this.list.el);
     this.wireTouch();
     this.activity = h("div", { class: "chat-status", hidden: true });
+    this.othersBar = h("div", { class: "other-runs", hidden: true });
     this.questionBar = h("div", { class: "question-bar", hidden: true });
     this.undoBar = h("div", { class: "undo-bar", hidden: true });
     this.composer = new Composer({
       send: (text, att, when) => this.send(text, att, when),
-      abort: () => void this.session.abort().catch((e: unknown) => toast(errMsg(e), "err")),
+      // a message that only waits comes back into the input instead of getting lost
+      abort: () => void (this.session.slotWait ? this.unqueue() : this.session.abort().catch((e: unknown) => toast(errMsg(e), "err"))),
       commands: () => this.session.commands,
       unqueue: () => void this.unqueue(),
+      sendCollected: () => this.sendCollected(),
+      removeCollected: (n) => this.collected(() => collectBox().drop([n.id])),
+      setCollecting: (on) => this.collected(() => collectBox().setOn(collectKey(this.target), on)),
+      typed: () => this.renderOthers(),
       quick: (a) => void this.quick(a),
       call: () => this.call.toggle(),
     });
@@ -132,13 +144,18 @@ export class ChatView {
       },
     });
     this.statusLine = h("button", { class: "status-line", type: "button", "aria-label": t("Session statistics"), onclick: () => void statsSheet(this.session) });
-    this.el = h("div", { class: "chat" }, head, this.scroller, this.activity, this.undoBar, this.questionBar, this.composer.el, this.statusLine);
+    this.el = h("div", { class: "chat" }, head, this.scroller, this.activity, this.othersBar, this.undoBar, this.questionBar, this.composer.el, this.statusLine);
   }
 
   // ------------------------------------------------------------------ lifecycle
 
   async start() {
     this.armedCall = takeArmedCall(this.target);
+    // the minutes go on, and sessions start and end elsewhere
+    this.collectKey = collectKey(this.target);
+    const clock = window.setInterval(() => this.renderOthers(), 15_000);
+    this.unlisten.push(onOtherRuns(() => this.renderOthers()), () => clearInterval(clock));
+    this.renderCollected();
     this.list.note(t("Starting Pi on {host} …", { host: this.target.hostName }), "loading");
     this.unlisten.push(
       await listen<{ handle: number; event: PiEvent; seq?: number }>("pi-event", (e) => {
@@ -457,12 +474,23 @@ export class ChatView {
     this.modelChip.disabled = !s.alive;
     this.list.setMode(s.viewMode());
     this.activity.hidden = !s.streaming && !s.slotWait;
-    if (s.slotWait) this.activity.textContent = t("Waiting for {provider} – place {n}", { provider: s.slotWait.provider, n: s.slotWait.position });
+    const after = s.slotWait?.after ?? 0;
+    if (after) this.activity.textContent = after > 1 ? t("Waits until {n} other sessions are done", { n: after }) : t("Waits until another session is done");
+    else if (s.slotWait) this.activity.textContent = t("Waiting for {provider} – place {n}", { provider: s.slotWait.provider, n: s.slotWait.position });
     else if (!s.streaming) this.activity.textContent = "";
     else if (!this.activity.textContent) this.activity.textContent = s.detached ? t("Runs in the background …") : t("Pi is working …");
     this.composer.setState(s.streaming, s.detached, s.background, !!s.slotWait);
     this.composer.setContextMode(s.contextMode);
-    this.composer.setQueue(s.queue.steering, s.queue.followUp);
+    const held = (s.slotWait?.messages ?? []).map((m) => stripPlanMode(stripAnswerStyle(m)));
+    this.composer.setQueue(s.queue.steering, s.queue.followUp, held);
+    this.renderOthers();
+    // a new session got its file: what was collected in it follows
+    const key = collectKey(this.target);
+    if (this.collectKey && key !== this.collectKey) {
+      this.collected(() => collectBox().move(this.collectKey, key));
+      this.collectKey = key;
+      this.renderCollected();
+    }
     renderStatusLine(this.statusLine, s);
     this.questionBar.hidden = !this.questions.length || s.streaming;
     this.questionBar.replaceChildren(
@@ -470,6 +498,59 @@ export class ChatView {
       button(t("Answer"), () => questionDialog(this.questions, (text) => this.send(text, [], "followUp").then(() => {})), "primary"),
     );
     if (this.target.path && state.chat === this.target) rememberChat();
+  }
+
+  /** Key the collected messages of this chat are under right now */
+  private collectKey = "";
+
+  private renderCollected() {
+    const box = collectBox();
+    const key = collectKey(this.target);
+    this.composer.setCollected(box.notes(key), box.isOn(key));
+    this.renderOthers();
+  }
+
+  /** Change the collected messages and show them; false = the browser could not keep the change */
+  private collected(change: () => void): boolean {
+    try {
+      change();
+      return true;
+    } catch (e) {
+      toast(errMsg(e), "err");
+      return false;
+    } finally {
+      this.renderCollected();
+    }
+  }
+
+  private renderOthers() {
+    if (this.disposed) return;
+    const runs = otherRuns(this.session.handle, this.target);
+    const notes = collectBox().notes(collectKey(this.target)).length > 0;
+    renderOtherRuns(this.othersBar, runs, {
+      open: (r) => {
+        const to = runs.find((x) => x.key === r.key)?.target;
+        if (to) openChat(to);
+      },
+      queue: () => void (this.composer.hasDraft() ? this.composer.submit("queue") : this.sendCollected(true)),
+      canQueue: this.composer.hasDraft() || notes,
+    });
+  }
+
+  private sendingCollected = false;
+
+  /** Everything collected goes out as one message; it leaves the store only when it is on its way */
+  private async sendCollected(queue = false) {
+    const box = collectBox();
+    const notes = box.notes(collectKey(this.target));
+    if (!notes.length || this.sendingCollected) return;
+    this.sendingCollected = true;
+    try {
+      const ok = await this.send(collectedMessage(notes, t("Collected messages")), [], queue ? "queue" : "followUp");
+      if (ok) this.collected(() => box.drop(notes.map((n) => n.id)));
+    } finally {
+      this.sendingCollected = false;
+    }
   }
 
   showUndo(label: string, run: () => Promise<void>) {
@@ -538,8 +619,16 @@ export class ChatView {
 
   // ------------------------------------------------------------------ sending
 
-  async send(text: string, att: FileAttachment[], when: QueueWhen): Promise<boolean> {
+  async send(text: string, att: FileAttachment[], when: SendWhen): Promise<boolean> {
     const s = this.session;
+    if (when === "collect") {
+      if (att.some((a) => a.kind === "image")) {
+        toast(t("Images cannot be collected – send them right away."), "err");
+        return false;
+      }
+      const files = att.flatMap((a) => (a.kind === "text" ? [{ name: a.name, text: a.text }] : []));
+      return this.collected(() => collectBox().add(collectKey(this.target), withFiles(text, files)));
+    }
     if (!s.alive) {
       toast(this.locked ? t("This session is in use on another device. Take it over to write here.") : t("Pi has stopped."), "err");
       return false;
@@ -558,7 +647,7 @@ export class ChatView {
         return false;
       }
       this.sync.reset();
-      if (s.background && !s.streaming && !images.length && s.target.path) {
+      if (when !== "queue" && s.background && !s.streaming && !images.length && s.target.path) {
         const live = s.handle;
         const ok = await s.sendToBackground(message);
         if (ok) {
@@ -568,7 +657,8 @@ export class ChatView {
         return ok;
       }
       const queued = s.streaming;
-      await s.send(message, images, when);
+      await s.send(message, images, when === "queue" ? "followUp" : when, when === "queue");
+      if (!queued && s.slotWait?.after) toast(t("Queued – it starts when the other sessions are done."));
       if (queued) toast(when === "steer" ? t("Pi reads it before its next step.") : t("Queued – Pi reads it after the current answer."));
       this.stick = true;
       return true;
@@ -586,7 +676,9 @@ export class ChatView {
 
   private async unqueue() {
     try {
-      const items = await this.session.clearQueue();
+      const held = this.session.slotWait?.messages.map((m) => stripPlanMode(stripAnswerStyle(m)));
+      if (held) await this.session.abort();
+      const items = held ?? (await this.session.clearQueue());
       if (items.length) this.composer.fillForEdit(items.join("\n\n"));
     } catch (e) {
       toast(errMsg(e), "err");

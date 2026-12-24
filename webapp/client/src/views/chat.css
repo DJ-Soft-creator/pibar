@@ -457,6 +457,141 @@
   overflow-wrap: anywhere;
 }
 
+/* other working sessions (src/shared/otherRuns.ts) and collected messages (src/shared/collectView.ts) */
+.other-runs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 4px calc(var(--safe-right) + 16px) 0 calc(var(--safe-left) + 16px);
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.other-runs[hidden],
+.collect-bar[hidden] {
+  display: none;
+}
+
+.other-run {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 32px;
+  padding: 2px 12px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.other-name,
+.collect-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.other-time,
+.collect-time {
+  flex: none;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.other-queue {
+  min-height: 36px;
+  margin-left: auto;
+  padding: 2px 4px;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.other-queue:disabled {
+  color: var(--muted);
+  opacity: 0.6;
+}
+
+.collect-bar {
+  max-height: 30vh;
+  overflow-y: auto;
+  padding: 6px calc(var(--safe-right) + 10px) 0 calc(var(--safe-left) + 10px);
+  font-size: 0.82rem;
+}
+
+.collect-head,
+.collect-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.collect-head {
+  color: var(--muted);
+}
+
+.collect-send {
+  min-height: 36px;
+  margin-left: auto;
+  padding: 2px 14px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.collect-item {
+  margin-top: 4px;
+  padding: 0 4px 0 8px;
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+
+.collect-text {
+  flex: 1;
+}
+
+.attach-menu.send-menu {
+  right: calc(var(--safe-right) + 10px);
+  left: auto;
+  max-width: 300px;
+}
+
+.composer .send-more {
+  color: var(--muted);
+  font-size: 1rem;
+}
+
+.attach-menu.send-menu button {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  padding: 8px 16px;
+}
+
+.send-menu button:disabled {
+  opacity: 0.45;
+}
+
+.send-menu small {
+  color: var(--muted);
+}
+
+.send-menu small:empty {
+  display: none;
+}
+
 .plus-btn {
   flex: none;
   width: 44px;

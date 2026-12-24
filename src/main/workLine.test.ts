@@ -22,6 +22,10 @@ describe("workState", () => {
     const work = workState({ ...idle, streaming: true, workSince: 5, activity: "screen_click" });
     expect(work).toEqual({ text: "Pi is using your screen …", since: 5, screen: true });
   });
+  it("does not mark an app in the background", () => {
+    const work = workState({ ...idle, streaming: true, workSince: 5, activity: "app_click" });
+    expect(work).toEqual({ text: "Pi is using an app in the background …", since: 5 });
+  });
   it("shows a starting session and a run in the background", () => {
     expect(workState({ ...idle, alive: false, starting: 7 })).toEqual({ text: "Session is starting …", since: 7 });
     expect(workState({ ...idle, streaming: true, bg: { handle: 1, started: 9 } })?.since).toBe(9);

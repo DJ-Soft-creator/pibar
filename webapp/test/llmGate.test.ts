@@ -2,7 +2,6 @@
 // is told so, starts when the first turn settles, can be taken back with abort, and a slash command gives its slot back.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { CommandError } from "../src/server/commands.js";
 import { PiManager } from "../src/server/host/pi.js";
 import { LlmGate } from "../src/server/llmGate.js";
 import type { LlmLimit } from "../src/server/slotGate.js";
@@ -61,14 +60,15 @@ test("LlmGate: the second prompt on a full provider waits, is told its place and
   await until(() => gate.status()[0]?.active === 0);
 });
 
-test("LlmGate: abort takes a waiting prompt back, a second message while waiting is refused", async (t) => {
+test("LlmGate: abort takes a waiting prompt back, also a second one behind it", async (t) => {
   const f = fakeHost(t);
   const { gate, open, seen } = setup(t, f);
   const h1 = open("one");
   const h2 = open("two");
   await gate.send(h1, "alice", prompt("eins"));
   await gate.send(h2, "bob", prompt("zwei"));
-  await assert.rejects(gate.send(h2, "bob", prompt("noch eins")), (e: unknown) => e instanceof CommandError && e.status === 409);
+  await gate.send(h2, "bob", prompt("noch eins"));
+  assert.deepEqual(gate.waitingNotice(h2)?.messages, ["zwei", "noch eins"]);
 
   const answer = await gate.send(h2, "bob", { type: "abort" });
   assert.equal(answer.success, true);
@@ -115,4 +115,43 @@ test("LlmGate: a message while the session's turn runs goes to Pi's own queue an
   const again = await gate.send(h1, "alice", { type: "prompt", message: "und noch was", streamingBehavior: "followUp" });
   assert.equal((again.data as { disposition?: string }).disposition, "queued");
   assert.equal(gate.status()[0]?.active, 1);
+});
+
+test("LlmGate: a queued message waits for the other sessions without any limit, and what follows it goes along", async (t) => {
+  const f = fakeHost(t);
+  const { gate, open, seen, events, pi } = setup(t, f, []);
+  const [a, b, c] = [open("a"), open("b"), open("c")] as [number, number, number];
+  await gate.send(a, "alice", prompt("eins"));
+  await until(() => seen(a, "agent_start"));
+  assert.ok((pi.info(a)?.since ?? 0) > 0);
+  const answer = await gate.send(b, "alice", prompt("zwei"), [a]);
+  assert.equal((answer.data as { disposition?: string }).disposition, "waiting");
+  await gate.send(b, "alice", prompt("drei"));
+  assert.deepEqual(gate.waitingNotice(b), { type: "pibar_queue", state: "waiting", provider: "", position: 0, after: 1, messages: ["zwei", "drei"] });
+  // the third one lines up behind both
+  await gate.send(c, "alice", prompt("vier"), [a, b]);
+
+  await until(() => seen(a, "agent_settled"));
+  assert.equal(pi.info(a)?.since, 0);
+  await until(() => seen(b, "agent_start"));
+  assert.ok(seen(b, "pibar_queue", "started"));
+  assert.equal(seen(c, "agent_start"), false);
+  await until(() => seen(c, "agent_start"), 15_000);
+  const at = (h: number, type: string) => events.findIndex((e) => e.handle === h && e.ev.type === type);
+  assert.ok(at(b, "agent_settled") >= 0 && at(b, "agent_settled") < at(c, "agent_start"));
+});
+
+test("LlmGate: taking a queued message back lets the ones behind it move on; a waiting process is not idle", async (t) => {
+  const f = fakeHost(t);
+  const { gate, open, seen, pi } = setup(t, f, []);
+  const [a, b] = [open("a"), open("b")] as [number, number];
+  await gate.send(a, "alice", prompt("eins"), [999]);
+  await gate.send(b, "alice", prompt("zwei"), [a]);
+  gate.tick();
+  pi.sweep(() => false, 1000);
+  assert.ok(pi.info(a));
+  await gate.send(a, "alice", { type: "abort" });
+  assert.equal(gate.waitingNotice(a), null);
+  await until(() => seen(b, "agent_start"));
+  assert.equal(seen(a, "agent_start"), false);
 });

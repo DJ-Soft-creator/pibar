@@ -42,6 +42,8 @@ export interface PiInfo {
   sessionPath: string | null;
   alive: boolean;
   streaming: boolean;
+  /** Working since (ms since epoch), 0 = idle */
+  since: number;
   /** A follower of a run in the background (bg.ts): it streams the run's log and takes no commands */
   follow: boolean;
 }
@@ -223,6 +225,7 @@ export class PiManager {
       alive: true,
       // a followed run is working from the first moment; its agent_settled ends that
       streaming: follow,
+      since: follow ? Date.now() : 0,
       follow,
       child,
       pending: new Map(),
@@ -288,6 +291,7 @@ export class PiManager {
     p.child.on("close", () => {
       p.alive = false;
       p.streaming = false;
+      p.since = 0;
       for (const w of p.pending.values()) {
         clearTimeout(w.timer);
         w.reject(new Error("Pi process has ended"));
@@ -303,10 +307,14 @@ export class PiManager {
 
   private event(p: PiProc, msg: Record<string, unknown>) {
     if (msg.type === "agent_start") {
+      if (!p.streaming) p.since = Date.now();
       p.streaming = true;
       p.runs++;
     }
-    else if (msg.type === "agent_settled") p.streaming = false;
+    else if (msg.type === "agent_settled") {
+      p.streaming = false;
+      p.since = 0;
+    }
     p.lastActivity = Date.now();
     const seq = ++p.seq;
     p.buffer.push({ seq, event: msg });

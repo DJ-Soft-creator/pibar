@@ -61,6 +61,7 @@ import { refreshBranches } from "./branchNav";
 import { applyRewind, planRewind, undoFiles, type RewindPlan } from "./rewindFiles";
 import { questionDialog, uiRequest } from "./answerDialog";
 import { isGranted } from "../shared/screenGrant";
+import { appRequest, appsSettled, isAppRequest, isQuietAppRequest } from "./appControl";
 import { isScreenRequest, screenRequest, screenSettled } from "./screenControl";
 import { answerStarted } from "./autoScroll";
 import { applyChatColors } from "./colors";
@@ -88,6 +89,7 @@ import {
   groupCollapsed,
   toggleGroup,
 } from "./sessionGroups";
+import { moveCollected } from "./collectSend";
 import { sendQueueSettled } from "./sendQueue";
 import { sessionKids, subagentClosed } from "./subagents";
 import { versionChevron, versionKids, versionMap, type VersionNode } from "./sessionVersions";
@@ -1179,6 +1181,8 @@ function rekey(tab: SessionTab, before: string, inherit = false) {
   if (tab === state.active) rememberSession(tab);
   state.tabs.delete(before);
   state.tabs.set(tab.key, tab);
+  // a branch leaves them with the session it came from
+  if (!inherit) moveCollected(before, tab.key);
   const folders = state.config.sessionFolders[before];
   if (folders) state.config.sessionFolders[tab.key] = [...folders];
   if (!inherit) delete state.config.sessionFolders[before];
@@ -1394,10 +1398,12 @@ export const tabCallbacks: TabCallbacks = {
   onUiRequest: (x, req) => {
     // Pi waits for its dialogs: show the session they belong to
     // (a screen request the user allowed for a while asks nothing, so the session on screen stays)
-    const quiet = isScreenRequest(req) && isGranted(x.screenUntil, Date.now());
+    const quiet = (isScreenRequest(req) && isGranted(x.screenUntil, Date.now())) || isQuietAppRequest(x, req);
     if (!quiet && ["select", "confirm", "input", "editor"].includes(req.method) && x !== state.active) activate(x);
     // the screen extension asks for a screenshot or an action: approval dialog instead of a text question
     if (isScreenRequest(req)) return screenRequest(x, req);
+    // the same for an app Pi wants to operate in the background
+    if (isAppRequest(req)) return appRequest(x, req);
     uiRequest(x, req, fillInput);
   },
   onHandle: (x) => {
@@ -1416,6 +1422,7 @@ export const tabCallbacks: TabCallbacks = {
     markSettled(x);
     // screen control: PiBar comes back after hiding itself for Pi; a pending restart without the tools
     screenSettled(x);
+    appsSettled(x);
     // the next queued message (of this or another session) may start now (src/main/sendQueue.ts)
     sendQueueSettled(x);
     // Pi may have written files or committed: refresh the file panel of the visible session

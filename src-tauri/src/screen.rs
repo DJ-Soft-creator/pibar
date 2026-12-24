@@ -363,9 +363,15 @@ pub fn show(app: &AppHandle) {
     crate::quick::show_main(app);
 }
 
-/// Screenshot of the main display (or a region the user drags), at most MAX_EDGE wide or high, as JPEG
+/// Screenshot of the main display (or a region the user drags)
 #[cfg(target_os = "macos")]
 fn capture(region: bool) -> Result<Shot, String> {
+    shoot(&[if region { "-i" } else { "-m" }])
+}
+
+/// Screenshot with the given options of `screencapture`, at most MAX_EDGE wide or high, as JPEG
+#[cfg(target_os = "macos")]
+pub fn shoot(what: &[&str]) -> Result<Shot, String> {
     use base64::Engine;
     use std::process::Command;
     let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
@@ -373,7 +379,7 @@ fn capture(region: bool) -> Result<Shot, String> {
     let p = path.to_string_lossy().to_string();
     let mut c = Command::new("screencapture");
     c.args(["-x", "-t", "jpg"]);
-    c.arg(if region { "-i" } else { "-m" });
+    c.args(what);
     c.arg(&p).status().map_err(|e| tr(format!("Screenshot failed: {e}"), format!("Screenshot fehlgeschlagen: {e}")))?;
     if !path.exists() {
         return Err(tr("Screenshot cancelled", "Screenshot abgebrochen"));

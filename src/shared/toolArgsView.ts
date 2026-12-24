@@ -4,6 +4,7 @@
 // chatRender.ts; the pure part (toolArgParts, langForPath) is tested in toolArgsView.test.ts.
 import hljs from "highlight.js/lib/common";
 import { h } from "./dom";
+import { followAfterScroll } from "./followEnd";
 import type { ToolArgs } from "./piProtocol";
 
 /** One piece of a tool call's input: a short value line or a code block */
@@ -170,9 +171,34 @@ export function renderToolArgs(target: HTMLElement, name: string, args: ToolArgs
   target.replaceChildren(...nodes);
 }
 
-/** The arguments while they stream in (raw JSON text) */
-export function renderRawArgs(target: HTMLElement, raw: string) {
-  target.replaceChildren(h("pre", { class: "tool-code" }, raw));
+/** Boxes of running tool calls: their text node, and whether the user scrolled to the end and wants to stay there */
+const liveBoxes = new WeakMap<HTMLElement, { pre: HTMLElement; text: Text; follow: boolean }>();
+
+/**
+ * Text that still grows (arguments streaming in, output of a running command). The box stays the same element and only
+ * its text changes: a new box per update would jump to its start and cut off the scroll gesture on it.
+ */
+export function renderLiveText(target: HTMLElement, raw: string) {
+  let box = liveBoxes.get(target);
+  if (!box || box.pre.parentElement !== target) {
+    const text = document.createTextNode("");
+    const pre = h("pre", { class: "tool-code" }, text);
+    const made = { pre, text, follow: false };
+    let last = 0;
+    pre.addEventListener("wheel", (e) => e.deltaY < 0 && (made.follow = false), { passive: true });
+    pre.addEventListener("scroll", () => {
+      const top = pre.scrollTop;
+      made.follow = followAfterScroll(made.follow, { top, last, gap: pre.scrollHeight - top - pre.clientHeight });
+      last = top;
+    });
+    target.replaceChildren(pre);
+    liveBoxes.set(target, made);
+    box = made;
+  }
+  const { pre, text } = box;
+  if (raw.startsWith(text.data)) text.appendData(raw.slice(text.length));
+  else text.data = raw;
+  if (box.follow) pre.scrollTop = pre.scrollHeight;
 }
 
 /** Language of a tool's result: a read is shown in the file's language, everything else plain */

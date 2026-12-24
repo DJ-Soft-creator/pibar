@@ -1300,8 +1300,8 @@ details.card[open] > summary::before {
 }
 /* answers without visible text (only thinking and tool calls): gone completely – no gap, no time, no actions.
    Two ways, so it also holds while text is still streaming in: the class set by sessionTab.ts, and the content. */
-.mode-natural .msg.assistant.technical,
-.mode-natural .msg.assistant:not(:has(.part.text .md > *, .error, .note)) {
+.mode-natural .msg.assistant.technical:not(:has(.shots)),
+.mode-natural .msg.assistant:not(:has(.part.text .md > *, .error, .note, .shots)) {
   display: none;
 }
 /* Tool groups (shared/toolGroups.ts): invisible outside the semi view, the cards look as before */
@@ -1376,7 +1376,8 @@ details.card[open] > summary::before {
   display: none;
 }
 /* answers with nothing visible in semi (only thinking, or tool calls of a closed run): gone completely */
-.mode-semi .msg.assistant:not(:has(.part.text .md > *, .error, .note, .tool-group:not(.cont), .tool-group.open)) {
+.mode-semi
+  .msg.assistant:not(:has(.part.text .md > *, .error, .note, .shots, .tool-group:not(.cont), .tool-group.open)) {
   display: none;
 }
 .mode-semi .msg.assistant.technical > .msg-time,
@@ -2050,6 +2051,106 @@ body.resizing-v .term-split::after {
 .md img {
   cursor: zoom-in;
 }
+/* Screenshots of what Pi did on the Mac (src/main/shotStrip.ts); data-shots on <html> = fold | mini | last */
+.shots {
+  margin: 4px 0 8px;
+}
+.shots-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.shots-head,
+.shots-view {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: calc(12px * var(--fs));
+  cursor: pointer;
+}
+.shots-head:hover,
+.shots-view:hover {
+  background: var(--code-bg);
+}
+.shots-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+/* collapsed: closed until clicked; in the other views a click closes the strip */
+[data-shots="fold"] .shots:not(.flip) .shots-row,
+:root:not([data-shots="fold"]) .shots.flip .shots-row {
+  display: none;
+}
+.shots-chev {
+  transition: transform 0.15s;
+}
+[data-shots="fold"] .shots.flip .shots-chev,
+:root:not([data-shots="fold"]) .shots:not(.flip) .shots-chev {
+  transform: rotate(90deg);
+}
+.shot {
+  width: 132px;
+  margin: 0;
+}
+.shot-pic {
+  position: relative;
+  line-height: 0;
+}
+.shot .msg-img {
+  width: 100%;
+  max-width: none;
+  height: 84px;
+  max-height: none;
+  margin: 0;
+  object-fit: contain;
+  background: var(--code-bg);
+}
+.shot figcaption {
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: calc(11px * var(--fs));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.shot-mark {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  border: 3px solid var(--danger);
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.8);
+  pointer-events: none;
+}
+/* small pictures are letterboxed, so the place would be off */
+.shot-mark[hidden],
+[data-shots="mini"] .shot-mark,
+[data-shots="fold"] .shot-mark,
+.shot:not(:last-child) .shot-mark {
+  display: none;
+}
+[data-shots="last"] .shot:last-child {
+  width: 100%;
+}
+[data-shots="last"] .shot:last-child .shot-pic {
+  width: fit-content;
+  max-width: 100%;
+}
+[data-shots="last"] .shot:last-child .msg-img {
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: 420px;
+}
 /* Settings → chat colours (src/main/colorSettings.ts) */
 .color-head {
   display: flex;
@@ -2356,7 +2457,8 @@ body.resizing-v .term-split::after {
   color: inherit;
 }
 /* without a session the header has nothing to choose for it */
-#app.no-session :is(#fld-preset, #fld-model, #fld-thinking, #btn-default, #fld-temp, #fld-plan, #fld-screen) {
+#app.no-session
+  :is(#fld-preset, #fld-model, #fld-thinking, #btn-default, #fld-temp, #fld-plan, #fld-screen, #fld-apps) {
   display: none;
 }
 /* native dropdowns look and measure like .dd-btn */
@@ -4722,6 +4824,106 @@ button.ghost.danger-text {
   color: var(--muted);
 }
 .queue-when.steer {
+  color: var(--accent);
+}
+/* other sessions that are working (src/shared/otherRuns.ts) */
+.other-runs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-self: center;
+  gap: 4px 8px;
+  width: 100%;
+  max-width: 860px;
+  padding: 2px 24px 4px;
+  font-size: calc(12.5px * var(--fs));
+  color: var(--muted);
+}
+.other-runs[hidden] {
+  display: none;
+}
+.other-run {
+  display: inline-flex;
+  gap: 6px;
+  min-width: 0;
+  max-width: 280px;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+}
+.other-run:hover {
+  background: var(--bg-hover);
+}
+.other-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.other-time {
+  flex: none;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.other-queue {
+  margin-left: auto;
+  padding: 1px 8px;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+}
+.other-queue:disabled {
+  color: var(--muted);
+  opacity: 0.6;
+  cursor: default;
+}
+/* collected messages of the session (src/shared/collectView.ts) */
+.collect-bar {
+  max-height: 180px;
+  overflow-y: auto;
+}
+.collect-head,
+.collect-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 4px 2px 6px;
+  font-size: calc(12.5px * var(--fs));
+}
+.collect-head {
+  color: var(--muted);
+}
+.collect-send {
+  margin-left: auto;
+  padding: 1px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+}
+.collect-time {
+  flex: none;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.collect-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.collect-item .msg-act {
+  width: 22px;
+  height: 22px;
+  font-size: calc(14px * var(--fs));
+}
+#btn-send-more.on {
+  border-color: var(--accent);
   color: var(--accent);
 }
 /* sent "to the queue": waits for the other sessions (src/main/sendQueue.ts) */

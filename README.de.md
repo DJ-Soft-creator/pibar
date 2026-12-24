@@ -94,10 +94,16 @@ MIT-Lizenz
   dazwischen (vor Pis nächstem Schritt); wartende Nachrichten bleiben über dem Eingabefeld sichtbar und lassen sich
   umstellen, zurückholen oder löschen
 - **In die Warteschlange** (⌥⇧Enter oder das Menü des Senden-Knopfs): die Nachricht wartet, bis ihre Session frei
-  ist und keine andere offene Session mit demselben Provider arbeitet, dann startet sie – eingereihte Nachrichten aller
+  ist, die beim Einreihen laufenden Sessions fertig sind und keine andere offene Session mit demselben Provider arbeitet, dann startet sie – eingereihte Nachrichten aller
   Sessions laufen pro Provider nacheinander (praktisch für einen lokalen LLM-Server). Über dem Eingabefeld als „wartet
   auf macmini · 2“ zu sehen, lässt sich zurück ins Eingabefeld holen oder entfernen. Die Warteschlange lebt in der
   offenen App: nach einem Neustart ist sie weg, und ein anderes Gerät sieht sie nicht
+- **Andere laufende Sessions** stehen über dem Eingabefeld, mit Name und seit wann sie arbeiten; „Nachricht einreihen“
+  startet deine, sobald sie fertig sind. In der Webapp führt der Server die Warteschlange, sie läuft also auch bei
+  gesperrtem Handy weiter
+- **Nachrichten sammeln** („Senden ▾“ neben dem Eingabefeld, Webapp: ▾ neben dem Sendebutton): Nachrichten pro Session
+  beiseitelegen und später als eine senden. Mit „In dieser Session immer sammeln“ sammelt der Sendebutton; ⌘Enter
+  sendet alles
 - **Chat-Farben** (Einstellungen): Farbprofile mit Hintergrund- und Textfarbe für Denken, Toolaufrufe, Antworten und
   eigene Nachrichten – getrennt für dunkel und hell, als Hex-Werte (`#2b3a55`) eingetragen; ein Profil pro Host, so
   kann jeder Server anders aussehen
@@ -261,6 +267,9 @@ MIT-Lizenz
 - **Bildschirmzugriff ist gut zu sehen**: Solange Pi auf deinen Mac schaut oder ihn bedient, läuft ein roter Rahmen um
   den Bildschirm, und ein roter Mauszeiger zeigt, wo geklickt wird. Die Zeit ohne Nachfrage (5 Minuten bis 2 Stunden
   oder eine eigene) wählst du direkt im Freigabe-Dialog
+- **Apps im Hintergrund** (Kopfzeile → Apps): Pi bedient einzelne Apps auf diesem Mac, während du weiterarbeitest. Du
+  gibst jede App für eine Zeit oder für die Session frei; Passwort-Manager, Terminals und die Systemeinstellungen
+  bleiben gesperrt. Jeder Schritt erscheint mit Screenshot im Chat – eingeklappt, klein oder der neueste groß
 - Seitenleisten: am Rand in der Breite ziehen (Doppelklick: Standardbreite), mit ⌘B / ⌥⌘B ausblenden
 - Funktioniert auf halbem Bildschirm: in schmalen Fenstern schweben die Seitenleisten über dem Chat
 - **Session-Tabs** oben im Chat-Panel: jede offene Session (über alle Hosts) ist ein Tab – Klick wechselt hin, ×

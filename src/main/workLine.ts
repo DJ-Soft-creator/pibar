@@ -17,6 +17,9 @@ export function workState(tab: WorkTab | null): { text: string; since: number; s
   // the tools of the extension pibar-screen
   if (tab.activity.startsWith("screen_"))
     return { text: t("Pi is using your screen …"), since: tab.workSince, screen: true };
+  // the tools of the extension pibar-apps: the screen stays the user's, so no red
+  if (tab.activity.startsWith("app_"))
+    return { text: t("Pi is using an app in the background …"), since: tab.workSince };
   return {
     text: tab.activity ? t("Pi is working: {tool} …", { tool: tab.activity }) : t("Pi is working …"),
     since: tab.workSince,

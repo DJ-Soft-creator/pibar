@@ -1,4 +1,5 @@
 mod agents;
+mod apps;
 mod barcfg;
 mod barpanel;
 mod bg;
@@ -37,6 +38,7 @@ use terminal::TermManager;
 
 /// What the menu bar shows: a screen session ("● Screen") and a running call ("● Call")
 static SCREEN_MARK: AtomicBool = AtomicBool::new(false);
+static APPS_MARK: AtomicBool = AtomicBool::new(false);
 static CALL_MARK: AtomicBool = AtomicBool::new(false);
 
 // ---------- Settings ----------
@@ -178,6 +180,7 @@ async fn pi_open(
     system_prompt: Option<String>,
     force: Option<bool>,
     screen: Option<String>,
+    apps: Option<bool>,
 ) -> Result<u32, String> {
     let host = config::find_host(&app, &host_id)?;
     // session lock (src-tauri/src/lock.rs): another live Pi (the webapp) holding the session refuses the start,
@@ -188,7 +191,7 @@ async fn pi_open(
         tauri::async_runtime::spawn_blocking(move || lock::claim(&h, &p, force)).await.map_err(|e| e.to_string())??;
     }
     let prompts = pi::Prompts { append: append_prompt, system: system_prompt };
-    mgr.open(&app, &host, &cwd, session_path, tools, prompts, screen.as_deref())
+    mgr.open(&app, &host, &cwd, session_path, tools, prompts, screen.as_deref(), apps.unwrap_or(false))
 }
 
 /// The session's Pi works on this file now (new session saved, fork, other branch): its lock follows
@@ -391,12 +394,53 @@ fn screen_glow(app: AppHandle, on: bool) {
     glow::show(&app, on)
 }
 
+// ---------- Apps in the background (src-tauri/src/apps.rs) ----------
+
+/// What this Mac allows PiBar (Screen Recording, Accessibility); `supported` = false off macOS
+#[tauri::command]
+fn apps_status() -> apps::Status {
+    apps::status()
+}
+
+/// Ask macOS for Accessibility
+#[tauri::command]
+fn apps_request_access() {
+    apps::request_access()
+}
+
+/// Install the apps extension on a host (Pi loads it on the next start of a session)
+#[tauri::command]
+async fn apps_install(app: AppHandle, host_id: String) -> Result<(), String> {
+    let host = config::find_host(&app, &host_id)?;
+    tauri::async_runtime::spawn_blocking(move || apps::install(&host)).await.map_err(|e| e.to_string())?
+}
+
+/// Running apps of this Mac
+#[tauri::command]
+async fn apps_list() -> Result<Vec<apps::AppInfo>, String> {
+    tauri::async_runtime::spawn_blocking(apps::list).await.map_err(|e| e.to_string())
+}
+
+/// The app Pi named, running or installed
+#[tauri::command]
+async fn apps_resolve(name: String) -> Result<apps::AppInfo, String> {
+    tauri::async_runtime::spawn_blocking(move || apps::resolve(&name)).await.map_err(|e| e.to_string())?
+}
+
+/// Look at or operate an app the user allowed; it stays in the background
+#[tauri::command]
+async fn apps_act(action: apps::Action) -> Result<apps::View, String> {
+    tauri::async_runtime::spawn_blocking(move || apps::act(&action)).await.map_err(|e| e.to_string())?
+}
+
 /// Mark in the menu bar that something runs: "screen" = a session may see or operate the screen ("● Screen"),
-/// "call" = a call is running ("● Call"). Both can be on at the same time; the title shows what is on.
+/// "apps" = a session may operate apps in the background ("● Apps"),
+/// "call" = a call is running ("● Call"). Several can be on at the same time; the title shows what is on.
 #[tauri::command]
 fn indicator_set(app: AppHandle, kind: String, active: bool) -> Result<(), String> {
     match kind.as_str() {
         "screen" => SCREEN_MARK.store(active, Ordering::SeqCst),
+        "apps" => APPS_MARK.store(active, Ordering::SeqCst),
         "call" => CALL_MARK.store(active, Ordering::SeqCst),
         other => return Err(format!("unknown indicator: {other}")),
     }
@@ -405,7 +449,7 @@ fn indicator_set(app: AppHandle, kind: String, active: bool) -> Result<(), Strin
 }
 
 /// The menu bar title and tip for the marks that are on (pure, so both languages can be tested)
-fn indicator_text(screen: bool, call: bool, german: bool) -> (String, String) {
+fn indicator_text(screen: bool, apps: bool, call: bool, german: bool) -> (String, String) {
     let pick = |en: &str, de: &str| if german { de.to_string() } else { en.to_string() };
     // plain words: emoji look out of place next to the other menu bar items
     let mut on: Vec<String> = Vec::new();
@@ -415,6 +459,9 @@ fn indicator_text(screen: bool, call: bool, german: bool) -> (String, String) {
     if screen {
         on.push(pick("Screen", "Bildschirm"));
     }
+    if apps {
+        on.push("Apps".into());
+    }
     let title = if on.is_empty() { String::new() } else { format!("● {}", on.join(" · ")) };
     let mut tips: Vec<String> = Vec::new();
     if call {
@@ -423,15 +470,19 @@ fn indicator_text(screen: bool, call: bool, german: bool) -> (String, String) {
     if screen {
         tips.push(pick("PiBar – Pi may see your screen", "PiBar – Pi darf deinen Bildschirm sehen"));
     }
+    if apps {
+        tips.push(pick("PiBar – Pi may operate apps", "PiBar – Pi darf Apps bedienen"));
+    }
     (title, if tips.is_empty() { "PiBar".to_string() } else { tips.join(" · ") })
 }
 
 /// Set the menu bar title and tip from the marks that are on
 fn indicator(app: &AppHandle) {
     let screen = SCREEN_MARK.load(Ordering::SeqCst);
+    let apps = APPS_MARK.load(Ordering::SeqCst);
     let call = CALL_MARK.load(Ordering::SeqCst);
     let Some(tray) = app.tray_by_id("pibar") else { return };
-    let (title, tip) = indicator_text(screen, call, i18n::is_german());
+    let (title, tip) = indicator_text(screen, apps, call, i18n::is_german());
     #[cfg(target_os = "macos")]
     let _ = tray.set_title(Some(title));
     #[cfg(not(target_os = "macos"))]
@@ -846,7 +897,7 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let stop = MenuItem::with_id(
         app,
         "screen-stop",
-        tr("Stop Pi's screen access", "Bildschirmzugriff von Pi beenden"),
+        tr("Stop Pi's access to screen and apps", "Zugriff von Pi auf Bildschirm und Apps beenden"),
         true,
         None::<&str>,
     )?;
@@ -863,7 +914,7 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     tray.on_menu_event(|app, ev| match ev.id.as_ref() {
         "open" => quick::show_main(app),
         "quick" => quick::toggle_quick(app),
-        // the main window switches every session off (src/main/screenControl.ts)
+        // the main window switches every session off (src/main/screenControl.ts, appControl.ts)
         "screen-stop" => {
             let _ = app.emit("screen-stop", ());
         }
@@ -961,6 +1012,12 @@ pub fn run() {
             screen_show,
             screen_restore,
             screen_glow,
+            apps_status,
+            apps_request_access,
+            apps_install,
+            apps_list,
+            apps_resolve,
+            apps_act,
             indicator_set,
             bg_follow,
             bg_running,
@@ -1030,21 +1087,22 @@ mod tests {
     /// The menu bar shows what runs: a call, a screen session, or both at once
     #[test]
     fn indicator_shows_call_and_screen() {
-        assert_eq!(indicator_text(false, false, false).0, "");
-        assert_eq!(indicator_text(false, true, false).0, "● Call");
-        assert_eq!(indicator_text(true, false, false).0, "● Screen");
-        assert_eq!(indicator_text(true, true, false).0, "● Call · Screen");
+        assert_eq!(indicator_text(false, false, false, false).0, "");
+        assert_eq!(indicator_text(false, false, true, false).0, "● Call");
+        assert_eq!(indicator_text(true, false, false, false).0, "● Screen");
+        assert_eq!(indicator_text(true, false, true, false).0, "● Call · Screen");
+        assert_eq!(indicator_text(false, true, false, true), ("● Apps".into(), "PiBar – Pi darf Apps bedienen".into()));
     }
 
     /// The tip names every mark that is on, in the active language
     #[test]
     fn indicator_tip_names_every_mark() {
-        assert_eq!(indicator_text(false, false, true).1, "PiBar");
-        let (title, tip) = indicator_text(true, true, true);
+        assert_eq!(indicator_text(false, false, false, true).1, "PiBar");
+        let (title, tip) = indicator_text(true, false, true, true);
         assert_eq!(title, "● Anruf · Bildschirm");
         assert!(tip.contains("ein Anruf läuft"), "{tip}");
         assert!(tip.contains("Bildschirm sehen"), "{tip}");
-        let (_, tip_en) = indicator_text(false, true, false);
+        let (_, tip_en) = indicator_text(false, false, true, false);
         assert_eq!(tip_en, "PiBar – a call is running");
     }
 }

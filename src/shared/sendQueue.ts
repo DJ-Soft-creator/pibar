@@ -1,5 +1,5 @@
-// Messages sent "to the queue" (desktop: src/main/sendQueue.ts): they wait until their session is idle and no other
-// session works with the same provider, then go out one by one. Pure choice of what may start now, tested in
+// Messages sent "to the queue" (desktop: src/main/sendQueue.ts): they wait until their session is idle, the sessions
+// that ran when they were queued are done and no other session works with the same provider, then go out one by one. Pure choice of what may start now, tested in
 // sendQueue.test.ts; the order is first come, first served, and a session's messages keep their order.
 
 export interface QueueView<T> {
@@ -7,6 +7,8 @@ export interface QueueView<T> {
   provider(tab: T): string;
   /** The session may take a new message now (alive, not working, not running in the background, not read only) */
   idle(tab: T): boolean;
+  /** The item at this place still waits for sessions that ran when it was queued */
+  held?(index: number): boolean;
   /** Providers busy right now (another session works with them), lower case */
   busy: Set<string>;
 }
@@ -22,7 +24,7 @@ export function nextToStart<T>(items: { tab: T }[], view: QueueView<T>): number[
   items.forEach((it, i) => {
     if (seen.has(it.tab)) return;
     seen.add(it.tab);
-    if (!view.idle(it.tab)) return;
+    if (!view.idle(it.tab) || view.held?.(i)) return;
     const p = view.provider(it.tab).toLowerCase();
     if (busy.has(p)) return;
     busy.add(p);

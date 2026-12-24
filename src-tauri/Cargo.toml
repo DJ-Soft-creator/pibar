@@ -28,8 +28,11 @@ tokio = { version = "1", features = ["sync", "time"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # "highsierra": scroll events for the screen control (src-tauri/src/screen.rs)
-core-graphics = { version = "0.24", features = ["highsierra"] }
+core-graphics = { version = "0.24", features = ["elcapitan", "highsierra"] }
 libc = "0.2"
 core-foundation = "0.10"
+# the running apps, for operating them in the background (src-tauri/src/apps/mac.rs)
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "libc", "NSRunningApplication", "NSWorkspace"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSString"] }
 # the quick bar as a panel, so it also opens over apps in full screen (src-tauri/src/barpanel.rs)
 tauri-nspanel = "2.1.1"

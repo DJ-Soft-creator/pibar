@@ -15,6 +15,7 @@ import {
 } from "../shared/contextMode";
 import { promptPlan } from "../shared/projectPrompt";
 import type { ResolvedProject } from "../shared/subprojects";
+import { ShotStrip } from "./shotStrip";
 import { resolvedForSession } from "./subprojects";
 import { sessionStarted } from "./terminal";
 import type { BranchChoice } from "../shared/branches";
@@ -43,14 +44,16 @@ import {
 } from "../shared/format";
 import { getLang, t } from "../shared/i18n";
 import { placeTool, refreshToolGroup, type ToolGroupSelectors } from "../shared/toolGroups";
-import { codeBlock, renderRawArgs, renderToolArgs, resultLang } from "../shared/toolArgsView";
+import { codeBlock, renderLiveText, renderToolArgs, resultLang } from "../shared/toolArgsView";
 import { isStaleInstallError } from "../shared/piErrors";
 import { PLAN_TOOLS, stripPlanMode, withPlanMode } from "../shared/planMode";
 import { subagentLimit } from "../shared/llmLimits";
 import { isSubagentTool, subagentFromArgs, subagentFromDetails, type SubagentCall } from "../shared/subagents";
 import { resolveChoice } from "../shared/presets";
+import { APP_TOOLS, type AppGrants } from "../shared/appControl";
 import { imageProblem } from "../shared/screenGrant";
 import type { ScreenMode } from "../shared/screenMode";
+import { isShotTool, shotInfo } from "../shared/shotView";
 import { clampTemp, isTemp, parseTemperatureStatus, temperatureCommand } from "../shared/temperature";
 import { speak, stopSpeaking } from "../shared/voice";
 import { icon, IconName } from "../shared/icons";
@@ -263,6 +266,10 @@ export class SessionTab {
   screenMode: ScreenMode = "off";
   /** Until then screen requests run without asking (ms since epoch, 0 = every request asks); never saved either */
   screenUntil = 0;
+  /** May Pi operate apps in the background (src/main/appControl.ts)? Never saved: every session starts with "off" */
+  appsOn = false;
+  /** Apps the user allowed in this session, each until its own time; never saved either */
+  readonly appGrants: AppGrants = new Map();
   /**
    * Context mode as Pi's mode-guard extension reports it (footer status); "" = not reported yet, usually because the
    * extension is not loaded on this host
@@ -496,8 +503,12 @@ export class SessionTab {
    */
   private async openPi(): Promise<number | null> {
     const prompts = await this.promptFiles();
+    // a session with a tool selection of its own gets the app tools in addition; Plan mode only reads
+    const extra = this.appsOn && this.toolset && !this.planMode ? APP_TOOLS : [];
+    const tools = this.toolset && [...this.toolset, ...extra];
+    const { hostId, cwd, sessionPath, screenMode, appsOn } = this;
     const open = (force: boolean) =>
-      api.piOpen(this.hostId, this.cwd, this.sessionPath ?? undefined, this.toolset, prompts, force, this.screenMode);
+      api.piOpen(hostId, cwd, sessionPath ?? undefined, tools, prompts, force, screenMode, appsOn);
     const force = this.forceOpen;
     const quiet = this.quietOpen;
     this.forceOpen = false;
@@ -637,6 +648,7 @@ export class SessionTab {
     this.el.innerHTML = "";
     this.stats = emptyStats();
     this.tools.clear();
+    this.shots = null;
     this.cur = null;
     this.userCount = 0;
     this.userTexts = [];
@@ -1460,6 +1472,7 @@ export class SessionTab {
       }
       case "toolResult":
         this.toolResult(m.toolCallId, m.content, !!m.isError);
+        this.addShots(m.toolCallId, m.content, m.details);
         this.trackSubagent(m.toolCallId, m.details, true, !!m.isError);
         break;
       default:
@@ -1545,6 +1558,7 @@ export class SessionTab {
         break;
       case "tool_execution_end":
         this.toolResult(ev.toolCallId, ev.result?.content, !!ev.isError, ev.durationMs);
+        this.addShots(ev.toolCallId, ev.result?.content, ev.result?.details);
         this.trackSubagent(ev.toolCallId, ev.result?.details, true, !!ev.isError);
         this.activity = "";
         this.reqStart = performance.now(); // the next model call starts now
@@ -1646,6 +1660,7 @@ export class SessionTab {
   }
 
   private userBubble(content: Content | undefined, ts?: number | string) {
+    this.shots = null;
     let text = "";
     const imgs: HTMLElement[] = [];
     if (typeof content === "string") text = content;
@@ -2096,7 +2111,7 @@ export class SessionTab {
     const card = id ? this.tools.get(id) : undefined;
     if (!card) return;
     card.argsRaw += delta;
-    renderRawArgs(card.args, card.argsRaw);
+    renderLiveText(card.args, card.argsRaw);
     if (this.debug()) this.schedule();
   }
 
@@ -2140,6 +2155,16 @@ export class SessionTab {
             return h("img", { class: "msg-img", src });
           })
       : [];
+    if (partial && text && !imgs.length) {
+      // output of a running tool: keep the box, so it can be scrolled while it grows
+      let live = card.result.querySelector<HTMLElement>(":scope > .tool-live");
+      if (!live) {
+        live = h("div", { class: "tool-live" });
+        card.result.replaceChildren(h("div", { class: "sub" }, t("Result")), live);
+      }
+      renderLiveText(live, text);
+      return this.schedule();
+    }
     card.result.replaceChildren(
       h("div", { class: "sub" }, isError ? t("Error") : t("Result")),
       text ? codeBlock(text, isError ? "" : resultLang(card.name ?? "", card.argsObj)) : h("pre", {}, t("(empty)")),
@@ -2149,6 +2174,21 @@ export class SessionTab {
     const dur = durationMs !== undefined ? ` · ${(durationMs / 1000).toFixed(1)} s` : "";
     this.setToolStatus(id, isError ? "err" : "ok", (isError ? t("Error") : t("done")) + dur);
     if (this.debug()) this.schedule();
+  }
+
+  /** Screenshots since the last user message (src/main/shotStrip.ts) */
+  private shots: ShotStrip | null = null;
+
+  /** Pictures of the app and screen tools also go into the strip that every chat view shows */
+  private addShots(id: string, content: Content | undefined, details: unknown) {
+    const card = this.tools.get(id);
+    if (!card || !isShotTool(card.name) || !Array.isArray(content)) return;
+    for (const c of content) {
+      if (c.type !== "image" || !c.data) continue;
+      this.shots ??= new ShotStrip();
+      const src = `data:${c.mimeType || "image/png"};base64,${c.data}`;
+      this.shots.add(src, shotInfo(card.name ?? "", details), card.card.closest(".msg.assistant"));
+    }
   }
 
   private addUsage(u: Usage) {

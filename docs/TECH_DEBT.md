@@ -21,7 +21,7 @@ Warteschlangen wirklich gebraucht werden.
 
 ## Offene Punkte
 
-### 1. Nachrichten einreihen (Warteschlange pro Session) – Desktop umgesetzt, Webapp offen
+### 1. Nachrichten einreihen (Warteschlange pro Session) – umgesetzt
 
 - **Wunsch:** Nachrichten in eine Warteschlange schicken, die abgearbeitet wird, sobald die anderen Sessions fertig sind.
 - **Heute:** Nur die erste Nachricht einer Session wartet auf einen Slot (Webapp); eine zweite wird mit 409 abgelehnt.
@@ -30,8 +30,9 @@ Warteschlangen wirklich gebraucht werden.
   über dem Eingabefeld wie Pis Queue, einzelne Einträge entfernen/zurückholen, ■ leert alles.
 
 - **Stand Desktop:** umgesetzt in [`sendQueue.ts`](../src/main/sendQueue.ts) (⌥⇧Enter / Menü am Senden-Knopf), nur im
-  Speicher des Fensters. **Offen:** dasselbe in der Webapp (dort heute 409 für die zweite wartende Nachricht) und
-  Speichern über einen Neustart.
+  Speicher des Fensters. **Webapp:** im Server ([`llmGate.ts`](../webapp/src/server/llmGate.ts), „Nachricht einreihen“),
+  weitere Nachrichten reihen sich dahinter ein. **Offen:** Speichern über einen Neustart; Desktop und Webapp kennen die
+  laufenden Sessions des anderen nicht.
 
 ### 2. Zwei Geräte gleichzeitig
 

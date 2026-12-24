@@ -32,10 +32,14 @@ const PATHS = {
   /** journal */
   book: '<path d="M4 2.5h8.5v11H4A1.5 1.5 0 0 1 2.5 12V4A1.5 1.5 0 0 1 4 2.5z"/><path d="M5.5 2.5v11M8 5.5h2.5"/>',
   screen: '<rect x="1.5" y="2.5" width="13" height="8.5" rx="1.5"/><path d="M8 11v2.5M5 13.5h6"/>',
+  /** apps in the background: a window in front of another */
+  apps: '<rect x="1.5" y="2.5" width="9.5" height="7.5" rx="1.5"/><path d="M1.5 5h9.5"/><path d="M13 5.8a1.5 1.5 0 0 1 1.5 1.4V12a1.5 1.5 0 0 1-1.5 1.5H6.5A1.5 1.5 0 0 1 5 12.2"/>',
   temperature: '<path d="M6.5 9V3.5a1.5 1.5 0 0 1 3 0V9a2.9 2.9 0 1 1-3 0z"/><path d="M8 6.5v4"/>',
   lock: '<rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/>',
   cloud: '<path d="M4.6 12.5a2.7 2.7 0 0 1-.4-5.4 3.9 3.9 0 0 1 7.4-.6 3 3 0 0 1-.1 6z"/>',
   refresh: '<path d="M13 8a5 5 0 1 1-1.5-3.6"/><path d="M13 2.2v2.9h-2.9"/>',
+  /** collected messages: an inbox tray */
+  tray: '<path d="M2 9.5h3.2l1 1.8h3.6l1-1.8H14"/><path d="M4 3h8l2 6.5V13H2V9.5z"/>',
   list: '<path d="M2.5 4h11M2.5 8h11M2.5 12h11"/>',
   chat: '<path d="M3.5 3h9A1.5 1.5 0 0 1 14 4.5v5a1.5 1.5 0 0 1-1.5 1.5H8l-3.5 2.8V11h-1A1.5 1.5 0 0 1 2 9.5v-5A1.5 1.5 0 0 1 3.5 3z"/>',
   select: '<rect x="2.5" y="2.5" width="11" height="11" rx="2"/><path d="M5.3 8.2l2 2 3.5-4.2"/>',

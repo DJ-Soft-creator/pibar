@@ -11,15 +11,27 @@ import { icon } from "@shared/icons";
 import { t } from "@shared/i18n";
 import { quickActionIconSvg } from "@shared/quickActions";
 import { createCallButton, createDictationButton, createImproveButton } from "../voiceInput";
+import { renderCollected } from "@shared/collectView";
+import type { CollectorEntry } from "@shared/collector";
 import type { QueueWhen } from "./chatSession";
+
+/** Besides Pi's own queue: "queue" waits for the other sessions, "collect" only puts the message aside */
+export type SendWhen = QueueWhen | "queue" | "collect";
 
 export interface ComposerCallbacks {
   /** Send; false = nothing was sent (text and attachments stay) */
-  send(text: string, attachments: FileAttachment[], when: QueueWhen): Promise<boolean>;
+  send(text: string, attachments: FileAttachment[], when: SendWhen): Promise<boolean>;
   abort(): void;
   commands(): PiCommand[];
   /** Take the queued messages back into the input */
   unqueue(): void;
+  /** Send everything collected in this session */
+  sendCollected(): Promise<void>;
+  removeCollected(n: CollectorEntry): void;
+  /** Collect by default in this session, or stop that */
+  setCollecting(on: boolean): void;
+  /** The input changed between empty and filled */
+  typed(): void;
   /** A quick action was tapped (sent like a message) */
   quick(a: QuickAction): void;
   /** Phone button: start or end the call mode */
@@ -41,6 +53,8 @@ export class Composer {
   private readonly chips: HTMLElement;
   private readonly quickBar: HTMLElement;
   private readonly queueBox: HTMLElement;
+  private readonly collectBar: HTMLElement;
+  private readonly sendMenu: HTMLElement;
   private readonly slash: HTMLElement;
   private readonly bgChip: HTMLElement;
   private readonly callBtn: HTMLElement | null;
@@ -50,6 +64,10 @@ export class Composer {
   private streaming = false;
   private when: QueueWhen = "followUp";
   private queue: string[] = [];
+  /** Messages the server holds back until it is their turn */
+  private held: string[] = [];
+  private collecting = false;
+  private hadText = false;
 
   constructor(private readonly cb: ComposerCallbacks) {
     this.input = h("textarea", {
@@ -60,7 +78,7 @@ export class Composer {
       onkeydown: (e: KeyboardEvent) => {
         if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
           e.preventDefault();
-          void this.submit();
+          void (this.collecting ? this.submitAll() : this.submit());
         } else if (e.key === "Escape") this.slash.hidden = true;
       },
       onblur: () => setTimeout(() => (this.slash.hidden = true), 200),
@@ -101,6 +119,24 @@ export class Composer {
     this.chips = h("div", { class: "chips", hidden: true });
     this.quickBar = h("div", { class: "quick-bar", hidden: true });
     this.queueBox = h("div", { class: "queue-box", hidden: true });
+    this.collectBar = h("div", { class: "collect-bar", hidden: true });
+    this.sendMenu = h("div", { class: "attach-menu send-menu", hidden: true, role: "menu" });
+    const more = h(
+      "button",
+      {
+        class: "icon-btn send-more",
+        type: "button",
+        "aria-label": t("Send options"),
+        "aria-haspopup": "menu",
+        // the text field keeps the focus, so the keyboard of the phone stays open
+        onmousedown: (e: MouseEvent) => e.preventDefault(),
+        onclick: () => this.toggleSendMenu(),
+      },
+      "▾",
+    );
+    document.addEventListener("click", (e) => {
+      if (!this.sendMenu.contains(e.target as Node) && e.target !== more) this.sendMenu.hidden = true;
+    });
     this.slash = h("div", { class: "slash-menu", hidden: true, role: "listbox" });
     this.bgChip = h("div", { class: "bg-chip", hidden: true }, icon("cloud", 12), ` ${t("In the background")}`);
     const mic = createDictationButton((text) => this.insert(text));
@@ -112,9 +148,10 @@ export class Composer {
       { class: "composer-wrap" },
       this.slash,
       this.queueBox,
+      this.collectBar,
       this.quickBar,
       this.chips,
-      h("div", { class: "composer" }, plus, attachMenu, files, photos, camera, this.input, improve, mic, this.callBtn, this.bgChip, h("div", { class: "send-col" }, this.stopBtn, this.sendBtn, this.ctxHint)),
+      h("div", { class: "composer" }, plus, attachMenu, files, photos, camera, this.input, improve, mic, this.callBtn, this.bgChip, more, this.sendMenu, h("div", { class: "send-col" }, this.stopBtn, this.sendBtn, this.ctxHint)),
     );
   }
 
@@ -123,6 +160,64 @@ export class Composer {
     this.ctxHint.hidden = !mode;
     this.ctxHint.textContent = mode === "public" ? t("Public") : mode === "private" ? t("Private") : "";
     this.ctxHint.classList.toggle("public", mode === "public");
+  }
+
+  /** The messages collected in this session, and whether the send button collects */
+  setCollected(notes: CollectorEntry[], collecting: boolean) {
+    this.collecting = collecting;
+    this.sendBtn.replaceChildren(collecting ? icon("tray", 20) : "↑");
+    this.sendBtn.setAttribute("aria-label", collecting ? t("Collect") : t("Send"));
+    renderCollected(this.collectBar, notes, {
+      send: () => void this.cb.sendCollected(),
+      edit: (n) => {
+        this.cb.removeCollected(n);
+        this.fillForEdit(n.text);
+      },
+      remove: (n) => this.cb.removeCollected(n),
+    });
+  }
+
+  private toggleSendMenu() {
+    const none = !this.hasDraft();
+    const item = (label: string, desc: string, off: boolean, run: () => void) =>
+      h(
+        "button",
+        {
+          type: "button",
+          role: "menuitem",
+          disabled: off,
+          onclick: () => {
+            this.sendMenu.hidden = true;
+            run();
+          },
+        },
+        h("span", {}, label),
+        h("small", {}, desc),
+      );
+    this.sendMenu.replaceChildren(
+      item(t("Queue message"), t("Starts when the other sessions are done"), none, () => void this.submit("queue")),
+      item(t("Collect this message"), t("Put aside, sent later together with the others"), none, () => void this.submit("collect")),
+      item(
+        `${this.collecting ? "✓ " : ""}${t("Always collect in this session")}`,
+        t("The send button collects until switched off"),
+        false,
+        () => this.cb.setCollecting(!this.collecting),
+      ),
+      ...(this.collecting ? [item(t("Send"), "", none, () => void this.submit(this.when))] : []),
+    );
+    this.sendMenu.hidden = !this.sendMenu.hidden;
+  }
+
+  hasDraft(): boolean {
+    return !!this.input.value.trim() || this.attachments.length > 0;
+  }
+
+  /** Tell the chat when there is something to queue (or no longer) */
+  private noteDraft() {
+    const now = this.hasDraft();
+    if (now === this.hadText) return;
+    this.hadText = now;
+    this.cb.typed();
   }
 
   /** The phone button shows a call that runs */
@@ -149,6 +244,7 @@ export class Composer {
   }
 
   private renderChips() {
+    this.noteDraft();
     this.chips.hidden = !this.attachments.length;
     this.chips.replaceChildren(
       ...this.attachments.map((a, i) =>
@@ -197,13 +293,15 @@ export class Composer {
     this.renderQueue();
   }
 
-  setQueue(steering: string[], followUp: string[]) {
+  setQueue(steering: string[], followUp: string[], held: string[] = []) {
+    this.held = held;
     this.queue = [...steering.map((s) => `⇢ ${s}`), ...followUp];
     this.renderQueue();
   }
 
   private renderQueue() {
-    const show = this.streaming && (this.queue.length > 0 || this.input.value.trim() !== "");
+    const list = this.streaming ? this.queue : this.held;
+    const show = list.length > 0 || (this.streaming && this.input.value.trim() !== "");
     this.queueBox.hidden = !show;
     if (!show) return;
     const seg = h(
@@ -212,9 +310,9 @@ export class Composer {
       h("button", { type: "button", class: this.when === "followUp" ? "on" : "", onclick: () => this.setWhen("followUp") }, t("After the answer")),
       h("button", { type: "button", class: this.when === "steer" ? "on" : "", onclick: () => this.setWhen("steer") }, t("Right away")),
     );
-    const items = this.queue.map((q) => h("div", { class: "queue-item" }, q.length > 120 ? `${q.slice(0, 120)} …` : q));
+    const items = list.map((q) => h("div", { class: "queue-item" }, q.length > 120 ? `${q.slice(0, 120)} …` : q));
     this.queueBox.replaceChildren(
-      seg,
+      ...(this.streaming ? [seg] : []),
       ...(items.length
         ? [h("div", { class: "queue-head" }, t("Waiting ({n})", { n: items.length }), h("button", { type: "button", class: "link-btn", onclick: () => this.cb.unqueue() }, t("Back into the input"))), ...items]
         : []),
@@ -254,6 +352,7 @@ export class Composer {
     if (/^\/\S*$/.test(this.input.value)) this.openSlash(false);
     else this.slash.hidden = true;
     if (this.streaming) this.renderQueue();
+    this.noteDraft();
   }
 
   private openSlash(fromMenu: boolean) {
@@ -298,12 +397,19 @@ export class Composer {
     if (fromMenu) this.input.focus();
   }
 
-  private async submit() {
+  /** What is in the input joins the collected messages, then all go out as one */
+  private async submitAll() {
+    if (this.hasDraft() && !(await this.submit("collect"))) return;
+    await this.cb.sendCollected();
+  }
+
+  /** Send the input; without `when` as the button says. false = it is still there */
+  async submit(when?: SendWhen): Promise<boolean> {
     const text = this.input.value.trim();
-    if (!text && !this.attachments.length) return;
+    if (!text && !this.attachments.length) return false;
     this.sendBtn.disabled = true;
     try {
-      const ok = await this.cb.send(text, this.attachments, this.when);
+      const ok = await this.cb.send(text, this.attachments, when ?? (this.collecting ? "collect" : this.when));
       if (ok) {
         this.input.value = this.parkedDraft ?? "";
         this.parkedDraft = null;
@@ -311,6 +417,7 @@ export class Composer {
         this.renderChips();
         this.onInput();
       }
+      return ok;
     } finally {
       this.sendBtn.disabled = false;
     }

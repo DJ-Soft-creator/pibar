@@ -1,5 +1,5 @@
-// "Send to the queue" (desktop): a message waits until its session is idle and no other open session works with the
-// same provider, then it goes to Pi like a normal message. The choice is src/shared/sendQueue.ts (first come, first
+// "Send to the queue" (desktop): a message waits until its session is idle, the other sessions that ran when it was
+// queued are done and no other open session works with the same provider, then it goes to Pi like a normal message. The choice is src/shared/sendQueue.ts (first come, first
 // served, one per provider), so with one Mac mini the queued messages of all sessions run one after another.
 //
 // The queue lives in this window: it is worked off while PiBar is open and is gone after a restart. Another device
@@ -7,6 +7,7 @@
 import { errMsg, toast } from "../shared/dom";
 import { t } from "../shared/i18n";
 import { nextToStart, placeOf } from "../shared/sendQueue";
+import { otherRuns, runTitle, stillRuns, type RunId } from "./otherSessions";
 import type { SessionTab } from "./sessionTab";
 import { state } from "./state";
 
@@ -18,6 +19,8 @@ export interface QueuedMessage {
   /** The message as it goes to Pi (context and attached files already in it) */
   text: string;
   images: Image[];
+  /** Sessions that ran when it was queued and have not finished since */
+  after: RunId[];
 }
 
 /** A queued message was just handed to its session; until Pi starts working it still counts as busy */
@@ -69,7 +72,9 @@ function busyProviders(): Set<string> {
 export function pumpSendQueue(): void {
   // a session another device uses right now keeps its messages until it is free again
   for (const it of [...items]) if (!it.tab.alive && !it.tab.readOnly) items.splice(items.indexOf(it), 1);
-  const picks = nextToStart(items, { provider: providerOf, idle, busy: busyProviders() });
+  for (const it of items) if (it.after.length) it.after = it.after.filter(stillRuns);
+  const held = (i: number) => items[i]!.after.length > 0;
+  const picks = nextToStart(items, { provider: providerOf, idle, held, busy: busyProviders() });
   if (!picks.length) return;
   const started = picks.map((i) => items[i]!);
   for (const it of started) {
@@ -88,7 +93,7 @@ export function pumpSendQueue(): void {
 
 /** Queue a message of a session; it starts at once when nothing is in the way */
 export function enqueueSend(tab: SessionTab, text: string, images: Image[] = []): void {
-  items.push({ id: nextId++, tab, text, images });
+  items.push({ id: nextId++, tab, text, images, after: otherRuns(tab).map((r) => r.id) });
   // settle events start the next one; the timer only catches what no event announces (a slash command without a turn)
   timer ??= setInterval(() => {
     if (items.length) pumpSendQueue();
@@ -99,10 +104,19 @@ export function enqueueSend(tab: SessionTab, text: string, images: Image[] = [])
   changed();
 }
 
-/** The queued messages of a session, in order, with their place among those waiting for the same provider */
-export function queuedFor(tab: SessionTab): { item: QueuedMessage; place: number; provider: string }[] {
+/** The queued messages of a session, in order: the sessions they wait for (`behind`), then their place at the provider */
+export function queuedFor(tab: SessionTab): { item: QueuedMessage; place: number; provider: string; behind: string }[] {
   return items.flatMap((item, i) =>
-    item.tab === tab ? [{ item, place: placeOf(items, i, providerOf), provider: providerOf(tab) }] : [],
+    item.tab === tab
+      ? [
+          {
+            item,
+            place: placeOf(items, i, providerOf),
+            provider: providerOf(tab),
+            behind: item.after.map(runTitle).join(", "),
+          },
+        ]
+      : [],
   );
 }
 

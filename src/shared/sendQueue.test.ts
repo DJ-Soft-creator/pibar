@@ -31,6 +31,13 @@ describe("nextToStart", () => {
     expect(nextToStart([{ tab: a }, { tab: b }, { tab: a }], view())).toEqual([1]);
   });
 
+  it("keeps an item that waits for certain sessions, and lets others pass", () => {
+    const a = tab("a", "cloud");
+    const b = tab("b", "cloud");
+    const items = [{ tab: a }, { tab: b }, { tab: a }];
+    expect(nextToStart(items, { ...view(), held: (i) => i === 0 })).toEqual([1]);
+  });
+
   it("compares providers without regard to case; an unknown provider counts as one", () => {
     const a = tab("a", "MacMini");
     const b = tab("b", "");

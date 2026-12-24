@@ -2656,6 +2656,8 @@ dependencies = [
  "core-foundation",
  "core-graphics 0.24.0",
  "libc",
+ "objc2-app-kit",
+ "objc2-foundation",
  "portable-pty",
  "rfd",
  "serde",

@@ -115,6 +115,10 @@ export type PiEvent =
       state: "waiting" | "started" | "cancelled" | "failed";
       provider?: string;
       position?: number;
+      /** So many other sessions have to finish first (the user queued the message) */
+      after?: number;
+      /** The messages that wait, as they go to Pi */
+      messages?: string[];
       error?: string;
     }
   | { type: "message_start" | "message_end"; message?: PiMessage }

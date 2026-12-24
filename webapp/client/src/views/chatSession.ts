@@ -68,6 +68,8 @@ interface Attached {
   joined: boolean;
   streaming: boolean;
   seq: number;
+  /** A message that waits for its turn (the notice the chat missed), null = none */
+  queue?: PiEvent | null;
 }
 
 /** Live counters of this chat (fallback for the status line when Pi has no get_session_stats) */
@@ -116,7 +118,7 @@ export class ChatSession {
   readonly speed = new SpeedMeter();
   queue: { steering: string[]; followUp: string[] } = { steering: [], followUp: [] };
   /** The last message waits for a free slot of its provider (LLM limits of the server); null = it does not */
-  slotWait: { provider: string; position: number } | null = null;
+  slotWait: { provider: string; position: number; after: number; messages: string[] } | null = null;
   contextMode: ContextMode = "";
   contextStripped: string[] = [];
   temperature: number | null = null;
@@ -229,6 +231,9 @@ export class ChatSession {
     this.alive = true;
     this.detached = false;
     this.streaming = a.streaming;
+    // a message that was queued before this page joined still waits
+    this.slotWait = null;
+    if (a.queue) this.onEvent(a.queue);
     this.contextStatusSeen = false;
     this.tempStatusSeen = false;
     return a;
@@ -683,7 +688,10 @@ export class ChatSession {
         this.queue = { steering: ev.steering ?? [], followUp: ev.followUp ?? [] };
         return true;
       case "pibar_queue":
-        this.slotWait = ev.state === "waiting" ? { provider: ev.provider ?? "", position: ev.position ?? 1 } : null;
+        this.slotWait =
+          ev.state === "waiting"
+            ? { provider: ev.provider ?? "", position: ev.position ?? 1, after: ev.after ?? 0, messages: ev.messages ?? [] }
+            : null;
         return true;
       case "extension_ui_request":
         if (ev.method === "setStatus" && ev.statusKey === "pibar-temperature") {
@@ -729,8 +737,11 @@ export class ChatSession {
     return withPlanMode(withAnswerStyle(text, chatSettings().answerMode), this.planMode);
   }
 
-  /** Send a message; while Pi works it waits in Pi's queue: "followUp" after the answer, "steer" in between */
-  async send(text: string, images: Image[] = [], when: QueueWhen = "followUp") {
+  /**
+   * Send a message; while Pi works it waits in Pi's queue: "followUp" after the answer, "steer" in between.
+   * `afterOthers`: it starts when the other working sessions are done, also while this page is closed.
+   */
+  async send(text: string, images: Image[] = [], when: QueueWhen = "followUp", afterOthers = false) {
     if (text.startsWith("/")) this.quiet.asked();
     if (this.detached) {
       toast(t("Pi is still working – wait for the answer."));
@@ -741,6 +752,8 @@ export class ChatSession {
     const cmd: { type: "prompt"; [k: string]: unknown } = { type: "prompt", message: this.message(text) };
     if (images.length) cmd.images = images.map((i) => ({ type: "image", data: i.data, mimeType: i.mimeType }));
     if (this.streaming) cmd.streamingBehavior = when;
+    // the server holds it back until the sessions that work right now are done (webapp/src/server/llmGate.ts)
+    else if (afterOthers) cmd.pibarAfter = true;
     await this.pi(cmd);
     // a new session gets its file with the first message
     if (!this.target.path) setTimeout(() => void this.refreshState().then(() => this.cb.changed()), 800);

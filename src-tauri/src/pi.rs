@@ -136,6 +136,7 @@ impl PiManager {
         tools: Option<Vec<String>>,
         prompts: Prompts,
         screen: Option<&str>,
+        apps: bool,
     ) -> Result<u32, String> {
         let mut args = Vec::new();
         if let Some(p) = &session_path {
@@ -152,7 +153,8 @@ impl PiManager {
         };
         let lock = crate::lock::write_prefix(crate::lock::owner(), &lock_file);
         // screen sharing (src-tauri/src/screen.rs): the extension registers its tools only with PIBAR_SCREEN set
-        let pre = format!("{}{lock}", crate::screen::env_prefix(screen));
+        // the same for apps in the background (src-tauri/src/apps.rs) with PIBAR_APPS
+        let pre = format!("{}{}{lock}", crate::screen::env_prefix(screen), crate::apps::env_prefix(apps));
         let child = hostexec::spawn_pi(host, cwd, &args, &pre)?;
         self.register(app, child, lock_file)
     }

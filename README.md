@@ -86,11 +86,16 @@ License
   and it stays there
 - **Messages while Pi works**: Enter queues the message (Pi gets it when done), ⌥Enter puts it in between (before
   Pi's next step); waiting messages stay visible above the input and can be switched, taken back or removed
-- **Send to the queue** (⌥⇧Enter or the menu of the send button): the message waits until its session is idle and no
-  other open session works with the same provider, then it starts – queued messages of all sessions run one after
-  another per provider (handy for one local LLM server). Shown above the input as "waits for macmini · 2", can be
+- **Send to the queue** (⌥⇧Enter or the menu of the send button): the message waits until its session is idle,
+  the sessions that ran when you queued it are done and no other open session works with the same provider, then it
+  starts – queued messages of all sessions run one after another per provider (handy for one local LLM server). Shown above the input as "waits for macmini · 2", can be
   taken back into the input or removed. The queue lives in the open app: it is gone after a restart and another
   device does not see it
+- **Other running sessions** show above the input with their name and for how long they have been working; "Queue
+  message" lets yours start when they are done. In the webapp the server keeps the queue, so it goes on with the phone
+  locked
+- **Collect messages** ("Send ▾" next to the input, webapp: ▾ next to the send button): put messages aside per session
+  and send them later as one. "Always collect in this session" makes the send button collect; ⌘Enter sends everything
 - **Chat colours** (settings): colour profiles with background and text colour for thinking, tool calls, answers and
   your own messages – separately for dark and light, entered as hex values (`#2b3a55`); a profile per host, so each
   server can look different
@@ -241,6 +246,9 @@ License
 - **Screen access is easy to see**: while Pi looks at or operates your Mac, a red frame runs around the screen and a red
   pointer shows where it clicks; the time without questions (5 minutes to 2 hours or your own) can be chosen right in the
   approval dialog
+- **Apps in the background** (header → Apps): Pi operates single apps of this Mac while you go on working. You allow each
+  app for a time or for the session; password managers, terminals and the system settings stay closed. Every step shows
+  in the chat with a screenshot – collapsed, small, or the newest one big
 - Side panels: resize by dragging the edge (double click: default width), hide with ⌘B / ⌥⌘B
 - Works in half a screen: in narrow windows the side panels float over the chat
 - **Session tabs** at the top of the chat panel: every open session (across all hosts) is a tab – click to switch, ×

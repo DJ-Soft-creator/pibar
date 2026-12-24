@@ -53,7 +53,9 @@ export function registerPiCommands(registry: CommandRegistry, pi: PiManager, gat
         force: argOptBool(args, "force", false),
       });
       const info = pi.info(handle);
-      return { handle, joined, streaming: info?.streaming ?? false, seq: pi.replay(handle, Number.MAX_SAFE_INTEGER).seq };
+      const seq = pi.replay(handle, Number.MAX_SAFE_INTEGER).seq;
+      // `queue`: a message that still waits (its notice came before this page joined)
+      return { handle, joined, streaming: info?.streaming ?? false, seq, queue: gate?.waitingNotice(handle) ?? null };
     },
   });
   /** Webapp only: the Pi processes running on the user's hosts (session list marks, "working" badges) */
@@ -64,8 +66,16 @@ export function registerPiCommands(registry: CommandRegistry, pi: PiManager, gat
     run: async (ctx, args) => {
       const handle = handleOf(ctx, pi, args);
       if (!isRecord(args.cmd) || typeof args.cmd.type !== "string") throw new CommandError(400, "cmd must be a Pi command");
+      // "queue message": the prompt waits for the other sessions that work or wait right now (webapp only)
+      const { pibarAfter, ...cmd } = args.cmd;
+      const own = pi.info(handle);
+      const others = pi
+        .list()
+        .filter((p) => p.handle !== handle && canUseHost(ctx.user, p.hostId))
+        .filter((p) => !(p.hostId === own?.hostId && p.sessionPath && p.sessionPath === own.sessionPath))
+        .filter((p) => (p.alive && p.streaming) || gate?.waiting(p.handle));
       // a prompt that starts a turn waits for a free slot of its provider (llmGate.ts)
-      return gate ? gate.send(handle, ctx.user.id, args.cmd) : pi.send(handle, args.cmd);
+      return gate ? gate.send(handle, ctx.user.id, cmd, pibarAfter === true ? others.map((p) => p.handle) : []) : pi.send(handle, cmd);
     },
   });
   /** What the LLM limits are busy with now: per provider the limit, running and waiting prompts (admins) */

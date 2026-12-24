@@ -38,8 +38,10 @@ import {
   type ScreenShot,
   type ScreenStatus,
 } from "../shared/screenMode";
+import { timeChoice } from "./grantTime";
 import { openMenu, type MenuEntry } from "./menu";
 import type { SessionTab } from "./sessionTab";
+import { shotViewItems } from "./shotStrip";
 import { state } from "./state";
 
 const MODES: [ScreenMode, Msg, Msg][] = [
@@ -50,25 +52,8 @@ const MODES: [ScreenMode, Msg, Msg][] = [
 
 type Choice = "allow" | "while" | "region" | "deny" | "stop";
 
-/** "Allow for …" in the approval dialog: the time chosen last is offered first (this window's localStorage) */
+/** "Allow for …" in the approval dialog: the time chosen last (grantTime.ts) */
 const DIALOG_TIME = "pibar.screen.dialogMinutes";
-const DEFAULT_DIALOG_MINUTES = 15;
-
-function dialogMinutes(): number {
-  try {
-    return grantMinutes(localStorage.getItem(DIALOG_TIME) ?? "", "min") ?? DEFAULT_DIALOG_MINUTES;
-  } catch {
-    return DEFAULT_DIALOG_MINUTES;
-  }
-}
-
-function rememberDialogMinutes(minutes: number) {
-  try {
-    localStorage.setItem(DIALOG_TIME, String(minutes));
-  } catch {
-    /* only the preselection is lost */
-  }
-}
 
 let status: ScreenStatus | null = null;
 let rerender: () => void = () => {};
@@ -152,6 +137,7 @@ function menuItems(tab: SessionTab): MenuEntry[] {
       onSelect: () => void setScreenMode(tab, m),
     });
   if (tab.screenMode !== "off") items.push(...timeItems(tab));
+  items.push({ separator: true }, ...shotViewItems());
   const blind = imageProblem(tab.model);
   if (blind) {
     items.push({ separator: true });
@@ -406,67 +392,6 @@ async function handle(tab: SessionTab, req: UiRequest) {
   }
 }
 
-/** Time without questions in the approval dialog: the presets of the header menu or a time of one's own */
-function timeChoice(changed: (minutes: number | null) => void) {
-  const start = dialogMinutes();
-  let own = !GRANT_PRESETS.includes(start);
-  let preset = own ? DEFAULT_DIALOG_MINUTES : start;
-  const value = h("input", { type: "number", min: "1", step: "any", value: String(start) }) as HTMLInputElement;
-  const unit = h(
-    "select",
-    {},
-    h("option", { value: "min" }, t("minutes")),
-    h("option", { value: "h" }, t("hours")),
-  ) as HTMLSelectElement;
-  const ownRow = h("span", { class: "grant-own" }, value, unit);
-  const minutes = () => (own ? grantMinutes(value.value, unit.value as GrantUnit) : preset);
-  const chip = (label: string, on: () => boolean, choose: () => void) => {
-    const el = h("button", { type: "button", class: "grant-chip", onclick: () => (choose(), draw()) }, label);
-    return { el, on };
-  };
-  const chips = [
-    ...GRANT_PRESETS.map((m) =>
-      chip(
-        minutesLabel(m),
-        () => !own && preset === m,
-        () => {
-          own = false;
-          preset = m;
-        },
-      ),
-    ),
-    chip(
-      t("Own time…"),
-      () => own,
-      () => {
-        own = true;
-        setTimeout(() => value.select(), 0);
-      },
-    ),
-  ];
-  const draw = () => {
-    for (const c of chips) {
-      c.el.classList.toggle("on", c.on());
-      c.el.setAttribute("aria-pressed", String(c.on()));
-    }
-    ownRow.hidden = !own;
-    const m = minutes();
-    if (m !== null) rememberDialogMinutes(m);
-    changed(m);
-  };
-  value.addEventListener("input", draw);
-  unit.addEventListener("change", draw);
-  const el = h(
-    "div",
-    { class: "grant-time" },
-    h("span", { class: "muted" }, t("Without questions for:")),
-    ...chips.map((c) => c.el),
-    ownRow,
-  );
-  draw();
-  return { el, minutes };
-}
-
 /** The approval dialog: what Pi wants, why, where (marked on the last screenshot). Closing it declines. */
 function approve(tab: SessionTab, a: ScreenAction): Promise<{ choice: Choice; minutes: number }> {
   return new Promise((resolve) => {
@@ -479,7 +404,7 @@ function approve(tab: SessionTab, a: ScreenAction): Promise<{ choice: Choice; mi
     };
     const control = tab.screenMode === "control";
     const allowFor = h("button", { class: "ghost", onclick: () => pick("while") });
-    const time = timeChoice((minutes) => {
+    const time = timeChoice(DIALOG_TIME, false, (minutes) => {
       allowFor.textContent =
         minutes === null ? t("Allow for a while") : t("Allow for {time}", { time: minutesLabel(minutes) });
       allowFor.disabled = minutes === null;

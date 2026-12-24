@@ -35,8 +35,12 @@ import { defaultViewMode, type SessionTab } from "./sessionTab";
 import { defaultHostId, loadAllSessions, newSessionDialog, openQuestions, undoBranch } from "./sessions";
 import { settingsDialog } from "./settings";
 import { saveConfig, state } from "./state";
+import { renderAppsButton, wireAppsButton } from "./appControl";
 import { renderScreenButton, wireScreenButton } from "./screenControl";
+import { wireShotView } from "./shotStrip";
 import { enqueueSend, onSendQueue, queuedFor, removeQueued } from "./sendQueue";
+import { renderOthers } from "./otherSessions";
+import { collecting, collectNote, hasCollected, renderCollectBar, sendCollected, setCollecting } from "./collectSend";
 
 const elChatScroll = $("chat-scroll");
 const elEmpty = $("empty");
@@ -45,13 +49,14 @@ const elSend = $("btn-send") as HTMLButtonElement;
 const elBg = $("btn-bg") as HTMLButtonElement;
 const elCtx = $("btn-context") as HTMLButtonElement;
 
-const SEND_ICON: Record<"send" | "steer" | "stop", string> = {
+const SEND_ICON: Record<"send" | "steer" | "stop" | "collect", string> = {
   send: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3.5M3.8 7.5 8 3.3l4.2 4.2"/></svg>',
   steer:
     '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 12.5V9a3.5 3.5 0 0 1 3.5-3.5h5.5M9.5 2.5l3 3-3 3"/></svg>',
   stop: '<svg width="16" height="16" viewBox="0 0 16 16"><rect x="4.5" y="4.5" width="7" height="7" rx="1.6" fill="currentColor"/></svg>',
+  collect: iconSvg("tray", 16),
 };
-let sendMode: "send" | "steer" | "stop" | "" = "";
+let sendMode: keyof typeof SEND_ICON | "" = "";
 
 /**
  * Background mode of the session on screen, visible in two places: the pill next to the input (click = off again) and
@@ -67,7 +72,13 @@ function renderBackground(tab: SessionTab | null) {
 function renderSendButton() {
   const tab = state.active;
   const typed = !!elInput.value.trim() || hasAttachments();
-  const mode = tab?.bg ? "stop" : tab?.streaming ? (typed ? "steer" : "stop") : "send";
+  const collects = collecting(tab);
+  const busy = tab?.bg ? "stop" : tab?.streaming ? (typed ? "steer" : "stop") : "send";
+  const mode = collects && typed ? "collect" : busy;
+  elSendMore.replaceChildren(h("span", {}, collects ? t("Collect") : t("Send")), h("span", {}, "▾"));
+  elSendMore.disabled = !tab?.alive;
+  elSendMore.classList.toggle("on", collects);
+  drawOthers();
   elSend.disabled = !tab?.alive || (mode === "send" && !typed);
   if (mode !== sendMode) {
     sendMode = mode;
@@ -80,11 +91,13 @@ function renderSendButton() {
       ? t("Stop the run in the background")
       : mode === "stop"
         ? t("Stop (Esc)")
-        : mode === "steer"
-          ? t("Queue: Pi gets it when done (Enter) · ⌥Enter: in between, before Pi's next step")
-          : isJournal(tab)
-            ? t("Send (⌘Enter) · ⇧⌘↩ in the background")
-            : t("Send (Enter) · ⇧⌘↩ in the background")) +
+        : mode === "collect"
+          ? t("Collect (Enter) · ⌘Enter sends everything")
+          : mode === "steer"
+            ? t("Queue: Pi gets it when done (Enter) · ⌥Enter: in between, before Pi's next step")
+            : isJournal(tab)
+              ? t("Send (⌘Enter) · ⇧⌘↩ in the background")
+              : t("Send (Enter) · ⇧⌘↩ in the background")) +
     (tab?.background ? ` · ${t("This session sends in the background")}` : "") +
     (tab?.contextMode ? ` · ${contextLabel(tab.contextMode)}` : "") +
     ` · ${t("Right-click: background menu")}`;
@@ -113,6 +126,7 @@ function renderContext(tab: SessionTab | null) {
   );
   elCtx.title = t("Context: {mode} – click for private/public and sections", { mode });
 }
+const elSendMore = $("btn-send-more") as HTMLButtonElement;
 const elPreset = $("sel-preset") as HTMLSelectElement;
 const elModel = $("sel-model") as HTMLSelectElement;
 const elThinking = $("sel-thinking") as HTMLSelectElement;
@@ -395,6 +409,7 @@ export function showEmpty() {
   renderPlan();
   renderTemp();
   renderScreenButton();
+  renderAppsButton();
   applyChatColors();
 }
 
@@ -429,6 +444,7 @@ export function renderToolbar() {
   renderBackground(tab);
   renderJournal(tab);
   renderQueue(tab);
+  drawCollected();
   $("question-bar").hidden = !tab?.questions.length || tab.streaming;
 
   // switching sessions also switches their view
@@ -436,6 +452,7 @@ export function renderToolbar() {
   renderPlan();
   renderTemp();
   renderScreenButton();
+  renderAppsButton();
 
   // in every view: what Pi is doing right now, and for how long
   renderWorkLine();
@@ -586,7 +603,7 @@ function renderQueue(tab: SessionTab | null) {
   const same = (a: QueueItem, b: QueueItem) => a.text === b.text && a.when === b.when;
   const act = (title: string, label: string | Node, fn: () => void) =>
     h("button", { type: "button", class: "msg-act", title, "aria-label": title, onclick: fn }, label);
-  const queued = ({ item, place, provider }: ReturnType<typeof queuedFor>[number]) => {
+  const queued = ({ item, place, provider, behind }: ReturnType<typeof queuedFor>[number]) => {
     const shown = stripPlanMode(stripAnswerStyle(item.text));
     return h(
       "div",
@@ -594,7 +611,11 @@ function renderQueue(tab: SessionTab | null) {
       h(
         "span",
         { class: "queue-when queued" },
-        provider ? t("waits for {provider} · {n}", { provider, n: place }) : t("waits · {n}", { n: place }),
+        behind
+          ? t("waits for {name}", { name: behind })
+          : provider
+            ? t("waits for {provider} · {n}", { provider, n: place })
+            : t("waits · {n}", { n: place }),
       ),
       h("span", { class: "queue-text" }, shown.replace(/\s+/g, " ")),
       act(t("Back into the input"), icon("edit", 13), () => {
@@ -648,10 +669,43 @@ export function appendToInput(text: string) {
   fillInput(cur && !/\s$/.test(cur) ? `${cur} ${text}` : cur + text);
 }
 
-async function sendInput(when: QueueWhen | "background" | "queue" = "followUp") {
+/** Line about the other running sessions; its button queues the input, or what was collected */
+function drawOthers() {
+  const typed = !!elInput.value.trim() || hasAttachments();
+  const tab = state.active;
+  renderOthers(typed || hasCollected(tab), () => {
+    if (typed) void sendInput("queue");
+    else if (tab) void sendCollected(tab, true).finally(renderToolbar);
+  });
+}
+
+/** Collected messages of the session on screen */
+function drawCollected() {
+  renderCollectBar(state.active, renderToolbar, (text) => {
+    // a draft already in the input is parked and comes back after the edited message is sent
+    if (elInput.value.trim() && parkedDraft === null) parkedDraft = elInput.value;
+    fillInput(text);
+    renderSendButton();
+  });
+}
+
+/** What is in the input joins the collected messages, then all of them go out as one */
+async function sendAll() {
+  const tab = state.active;
+  if (!tab) return;
+  if ((elInput.value.trim() || hasAttachments()) && !(await sendInput("collect"))) return;
+  await sendCollected(tab);
+  renderToolbar();
+}
+
+/** The send button and Enter: send, or put aside in a session that collects */
+const sendDefault = () => sendInput(collecting(state.active) ? "collect" : "followUp");
+
+/** Send what is in the input; false = nothing went out, the text is back in the input */
+async function sendInput(when: QueueWhen | "background" | "queue" | "collect" = "followUp"): Promise<boolean> {
   const tab = state.active;
   const text = elInput.value.trim();
-  if ((!text && !hasAttachments()) || !tab || !tab.alive) return;
+  if ((!text && !hasAttachments()) || !tab || !tab.alive) return false;
   elInput.value = "";
   // the parked draft comes back right away; on failure the sent text returns and the draft is parked again
   const draft = parkedDraft;
@@ -662,7 +716,7 @@ async function sendInput(when: QueueWhen | "background" | "queue" = "followUp") 
     elInput.value = text;
   };
   autoGrow();
-  tab.undo = null; // working on in the branch: no undo any more
+  if (when !== "collect") tab.undo = null; // working on in the branch: no undo any more
   renderToolbar();
   const files = takeAttachments();
   const texts = files.filter((f) => f.kind === "text").map((f) => ({ name: f.name, text: f.text ?? "" }));
@@ -676,36 +730,66 @@ async function sendInput(when: QueueWhen | "background" | "queue" = "followUp") 
     texts.length || images.length ? t("Have a look at the attached files.") : t("Have a look at the context.");
   const msg = withContext(withFiles(text || fallback, texts), refs);
   try {
+    if (when === "collect") {
+      if (images.length) throw new Error(t("Images cannot be collected – send them right away."));
+      collectNote(tab, msg);
+      renderToolbar();
+      return true;
+    }
     if (when === "queue") {
       enqueueSend(tab, msg, images);
       autoGrow();
-      return;
+      return true;
     }
     if (when === "background" || tab.background) {
-      if (!(await tab.sendToBackground(msg, images))) restore();
+      const sent = await tab.sendToBackground(msg, images);
+      if (!sent) restore();
       autoGrow();
       renderSendButton();
-      return;
+      return sent;
     }
     await tab.send(msg, images, when);
+    return true;
   } catch (e) {
     toast(errMsg(e), "err");
     restore();
+    if (when === "collect") swapAttachments(files);
     autoGrow();
+    renderSendButton();
+    return false;
   }
 }
 
-/** Menu on the send button: one message to the queue or in the background, or all messages of this session */
-function backgroundMenu() {
+/** Menu on the send button: collect, one message to the queue or in the background, or all messages of this session */
+function backgroundMenu(anchor: HTMLElement = elSend) {
   const tab = state.active;
   if (!tab) return;
+  const typed = !!elInput.value.trim() || hasAttachments();
+  const on = collecting(tab);
   openMenu(
-    elSend,
+    anchor,
     [
+      { heading: t("Collect") },
+      {
+        label: t("Collect this message"),
+        desc: t("Put aside, sent later together with the others"),
+        disabled: !typed,
+        onSelect: () => void sendInput("collect"),
+      },
+      {
+        label: t("Always collect in this session"),
+        desc: t("Enter collects, ⌘Enter sends everything"),
+        selected: on,
+        onSelect: () => {
+          setCollecting(tab, !on);
+          renderToolbar();
+        },
+      },
       { heading: t("Queue") },
       {
         label: t("Send to the queue"),
         desc: t("Starts when the other sessions are done (⌥⇧↩)"),
+        disabled: !typed,
         onSelect: () => void sendInput("queue"),
       },
       { heading: t("In the background") },
@@ -737,6 +821,8 @@ export function setBackground(tab: SessionTab, on: boolean) {
 export function wireChatView() {
   wireAutoScroll();
   wireScreenButton(renderToolbar);
+  wireAppsButton(renderToolbar);
+  wireShotView();
   wireWorkLine();
   renderSendButton();
   wireCardToggle();
@@ -744,7 +830,7 @@ export function wireChatView() {
   onSendQueue(() => renderQueue(state.active));
   $("composer").addEventListener("submit", (e) => {
     e.preventDefault();
-    sendInput();
+    void sendDefault();
   });
   elInput.addEventListener("keydown", (e) => {
     if (slashKey(e)) return;
@@ -764,7 +850,10 @@ export function wireChatView() {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
       // while Pi works: Enter (and ⌘Enter) queue the message (after Pi is done), ⌥Enter puts it in between
-      sendInput(e.altKey ? "steer" : "followUp");
+      if (e.altKey) void sendInput("steer");
+      // in a session that collects Enter puts aside and ⌘Enter sends all (journal: only the button does, Enter is taken)
+      else if (collecting(state.active) && (e.metaKey || e.ctrlKey)) void sendAll();
+      else void sendDefault();
     }
   });
   elInput.addEventListener("input", autoGrow);
@@ -782,6 +871,9 @@ export function wireChatView() {
     backgroundMenu();
   });
   elInput.addEventListener("input", renderSendButton);
+  elSendMore.addEventListener("click", () => backgroundMenu(elSendMore));
+  // the times of the other sessions go on, and one may start or end without an event here
+  window.setInterval(drawOthers, 2000);
   elBg.addEventListener("click", () => {
     const tab = state.active;
     if (tab?.background) setBackground(tab, false);

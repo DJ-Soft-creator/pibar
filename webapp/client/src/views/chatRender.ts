@@ -12,7 +12,7 @@ import { isStaleInstallError } from "@shared/piErrors";
 import type { AssistantMessage, Content, PiEvent, PiMessage, ToolArgs } from "@shared/piProtocol";
 import { stripPlanMode } from "@shared/planMode";
 import { placeTool, refreshToolGroup, type ToolGroupSelectors } from "@shared/toolGroups";
-import { codeBlock, renderRawArgs, renderToolArgs, resultLang } from "@shared/toolArgsView";
+import { codeBlock, renderLiveText, renderToolArgs, resultLang } from "@shared/toolArgsView";
 import { isSubagentTool, subagentFromArgs, subagentFromDetails, type SubagentCall } from "@shared/subagents";
 import { canSpeak, isSpeaking, speakText, stopSpeaking } from "../voiceInput";
 
@@ -305,8 +305,10 @@ export class MessageList {
     const text = contentText(content);
     tool.result.hidden = !text;
     const shown = text.length > RESULT_MAX ? `${text.slice(0, RESULT_MAX)}\n…` : text;
+    // output of a running tool: keep the box, so it can be scrolled while it grows
+    if (partial) return renderLiveText(tool.result, shown);
     tool.result.replaceChildren(codeBlock(shown, isError ? "" : resultLang(tool.name, tool.argsObj)));
-    if (!partial) this.toolStatus(id, isError ? "err" : "ok", isError ? t("failed") : t("done"));
+    this.toolStatus(id, isError ? "err" : "ok", isError ? t("failed") : t("done"));
   }
 
   /** Runs of a "subagent" tool call as a card of their own under the tool (shared/subagents.ts) */
@@ -477,7 +479,7 @@ export class MessageList {
           const last = [...this.tools.values()].at(-1);
           if (last) {
             last.argText += a.delta;
-            renderRawArgs(last.args, last.argText);
+            renderLiveText(last.args, last.argText);
           }
         } else if (a.type === "toolcall_end" && a.toolCall) this.toolArgs(a.toolCall.id, a.toolCall.arguments);
         break;

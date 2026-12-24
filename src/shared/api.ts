@@ -6,6 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { PiResult } from "./piProtocol";
 import type { SessionOutline } from "./branches";
 import type { SessionGroupBy, SessionSort } from "./sessionOrder";
+import type { AppInfo, AppRequest, AppView } from "./appControl";
 import type { ScreenGrant } from "./screenGrant";
 import type { ScreenAction, ScreenMode, ScreenShot, ScreenStatus } from "./screenMode";
 
@@ -804,6 +805,8 @@ export const api = {
     force = false,
     /** Screen mode of the session (src/main/screenControl.ts): the extension pibar-screen offers its tools only then */
     screen: ScreenMode = "off",
+    /** Apps in the background (src/main/appControl.ts): the same for the extension pibar-apps */
+    apps = false,
   ) =>
     invoke<number>("pi_open", {
       hostId,
@@ -814,6 +817,7 @@ export const api = {
       systemPrompt: prompts.system ?? null,
       force,
       screen: screen === "off" ? null : screen,
+      apps,
     }),
   /**
    * The project's prompt file on the host (src-tauri/src/agents.rs spec_file): own system prompt `lead`, agent prompt
@@ -837,8 +841,21 @@ export const api = {
   screenGlow: (on: boolean) => invoke<void>("screen_glow", { on }),
   /** The run is over: PiBar comes back the way it stood before it hid itself for Pi */
   screenRestore: () => invoke<void>("screen_restore"),
-  /** Mark in the menu bar: "screen" = "● Screen" while a session may see the screen, "call" = "● Call" while a call runs */
-  indicator: (kind: "screen" | "call", active: boolean) => invoke<void>("indicator_set", { kind, active }),
+  /** Apps in the background (src-tauri/src/apps.rs): macOS permissions of PiBar; supported = false off macOS */
+  appsStatus: () => invoke<ScreenStatus>("apps_status"),
+  /** Ask macOS for Accessibility */
+  appsRequestAccess: () => invoke<void>("apps_request_access"),
+  /** Install the extension pibar-apps on a host (Pi loads it on the next start of a session) */
+  appsInstall: (hostId: string) => invoke<void>("apps_install", { hostId }),
+  /** Running apps of this Mac */
+  appsList: () => invoke<AppInfo[]>("apps_list"),
+  /** The app Pi named (name or bundle id), running or installed */
+  appsResolve: (name: string) => invoke<AppInfo>("apps_resolve", { name }),
+  /** Look at or operate an app the user allowed; it stays in the background */
+  appsAct: (action: AppRequest & { bundle: string }) => invoke<AppView>("apps_act", { action }),
+  /** Mark in the menu bar: "screen" = "● Screen" while a session may see the screen, "apps" = "● Apps" while one may
+   * operate apps, "call" = "● Call" while a call runs */
+  indicator: (kind: "screen" | "apps" | "call", active: boolean) => invoke<void>("indicator_set", { kind, active }),
   /** What a Pi process wrote to stderr (tail) */
   piStderr: (handle: number) => invoke<string>("pi_stderr", { handle }),
   /** Diagnosis report for a host (Pi, environment, model config, reachability), see src-tauri/src/diag.rs */

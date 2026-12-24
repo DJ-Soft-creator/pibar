@@ -1033,8 +1033,12 @@ code {
     order: 5;
   }
 
-  .composer .send-col {
+  .composer .send-more {
     order: 7;
+  }
+
+  .composer .send-col {
+    order: 8;
   }
 
   /* the background chip joins the button row instead of floating over the now full-width textarea */

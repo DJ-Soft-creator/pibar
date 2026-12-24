@@ -104,7 +104,7 @@ export function createSocketHub(server: Server, store: Store, pi?: PiManager): S
   function activity(handle: number, alive: boolean) {
     const info = pi?.info(handle);
     if (!info) return;
-    const msg = { type: "activity", handle, hostId: info.hostId, sessionPath: info.sessionPath, streaming: info.streaming, alive };
+    const msg = { type: "activity", handle, hostId: info.hostId, sessionPath: info.sessionPath, streaming: info.streaming, since: info.since, alive };
     wss.clients.forEach((ws) => {
       const user = userOf(ws);
       if (user && canUseHost(user, info.hostId)) send(ws, msg);

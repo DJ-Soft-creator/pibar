@@ -88,6 +88,10 @@
             <span data-i18n="Screen">Screen</span>
             <button type="button" class="dd-btn" id="sel-screen" aria-haspopup="menu" disabled></button>
           </div>
+          <div class="tb-field" id="fld-apps" hidden>
+            <span data-i18n="Apps">Apps</span>
+            <button type="button" class="dd-btn" id="sel-apps" aria-haspopup="menu" disabled></button>
+          </div>
           <button class="icon-btn panel-btn" id="tg-right" data-i18n-title="Show/hide folders and files (⌥⌘B)">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
               <rect x="1.5" y="2.5" width="13" height="11" rx="2" />
@@ -210,7 +214,10 @@
           </div>
         </div>
         <div id="activity" class="activity" hidden></div>
+        <!-- Other sessions PiBar knows to be working (otherSessions.ts), queued and collected messages (chatView.ts) -->
+        <div id="other-runs" class="other-runs" hidden></div>
         <div id="queue-bar" class="queue-bar" hidden></div>
+        <div id="collect-bar" class="queue-bar collect-bar" hidden></div>
         <div id="question-bar" class="undo-bar question-bar" hidden>
           <span data-i18n="Pi asks for a choice.">Pi asks for a choice.</span>
           <button type="button" class="primary small" id="btn-answer" data-i18n="Answer …">Answer …</button>
@@ -328,6 +335,14 @@
               <div class="usage-pop" id="usage-pop"></div>
             </div>
             <div class="composer-side">
+              <!-- What the send button can do (the same menu as its right click): queue, collect, in the background -->
+              <button
+                type="button"
+                id="btn-send-more"
+                class="ctx-pill"
+                aria-haspopup="menu"
+                data-i18n-title="Send options"
+              ></button>
               <!-- Context mode of the session (Pi extension mode-guard): also as a ring around the send button (chatView.ts) -->
               <button
                 type="button"
