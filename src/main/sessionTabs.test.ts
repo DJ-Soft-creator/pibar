@@ -2,7 +2,15 @@
 // what its tooltip says, the name priority (temporary tab name first), the bar order and the tabs restored from
 // SessionMeta.tabPin after a restart – computed from plain fields, without DOM or state.
 import { describe, expect, it } from "vitest";
-import { moveKey, orderTabKeys, restorableTabs, tabDescriptions, type TabLike, missingTabPlaces } from "./sessionTabs";
+import {
+  frontPinPlan,
+  moveKey,
+  orderTabKeys,
+  restorableTabs,
+  tabDescriptions,
+  type TabLike,
+  missingTabPlaces,
+} from "./sessionTabs";
 
 const hostName = (id: string) => (id === "local" ? "This computer" : `Host ${id}`);
 
@@ -191,6 +199,95 @@ describe("drag & drop order", () => {
     expect(moveKey(["a", "b", "c"], "b", 1)).toEqual(["a", "b", "c"]);
     expect(moveKey(["a", "b", "c"], "b", 2)).toEqual(["a", "b", "c"]);
     expect(moveKey(["a", "b"], "x", 0)).toEqual(["a", "b"]);
+  });
+});
+
+describe("frontPinPlan (journal tab to the front, only behind other pinned tabs)", () => {
+  it("returns null when no pinned tab other than the key exists", () => {
+    expect(frontPinPlan({}, "h|a")).toBeNull();
+    expect(frontPinPlan({ "h|a": { tabPin: true, tabPos: 1 } }, "h|a")).toBeNull();
+    expect(frontPinPlan({ "h|a": { tabPin: true }, "h|b": { name: "not pinned" } }, "h|a")).toBeNull();
+    expect(frontPinPlan({ "h|b": { name: "not pinned" } }, "h|a")).toBeNull();
+  });
+
+  it("gives an unpinned key position 1 and shifts the pinned tabs densely", () => {
+    const metas = {
+      "h|b": { tabPin: true, tabPos: 1 },
+      "h|c": { tabPin: true, tabPos: 2 },
+      "h|a": { name: "journal, not pinned yet" },
+    };
+    expect([...(frontPinPlan(metas, "h|a") ?? [])]).toEqual([
+      ["h|a", 1],
+      ["h|b", 2],
+      ["h|c", 3],
+    ]);
+    // a key without any meta entry yet is included the same way
+    expect([...(frontPinPlan({ "h|b": { tabPin: true, tabPos: 1 } }, "h|new") ?? [])]).toEqual([
+      ["h|new", 1],
+      ["h|b", 2],
+    ]);
+  });
+
+  it("keeps the existing order of the other pinned tabs, by tabPos then meta order", () => {
+    const metas = {
+      "h|c": { tabPin: true, tabPos: 5 },
+      "h|b": { tabPin: true, tabPos: 2 },
+      "h|d": { tabPin: true }, // no place: behind the placed ones, in meta order
+      "h|a": {},
+    };
+    expect([...(frontPinPlan(metas, "h|a") ?? [])]).toEqual([
+      ["h|a", 1],
+      ["h|b", 2],
+      ["h|c", 3],
+      ["h|d", 4],
+    ]);
+    // without any tabPos the meta entry order decides
+    const noPos = { "h|z": { tabPin: true }, "h|y": { tabPin: true } };
+    expect([...(frontPinPlan(noPos, "h|a") ?? [])]).toEqual([
+      ["h|a", 1],
+      ["h|z", 2],
+      ["h|y", 3],
+    ]);
+  });
+
+  it("moves an already pinned key to the front", () => {
+    const metas = {
+      "h|b": { tabPin: true, tabPos: 1 },
+      "h|a": { tabPin: true, tabPos: 2 },
+      "h|c": { tabPin: true, tabPos: 3 },
+    };
+    expect([...(frontPinPlan(metas, "h|a") ?? [])]).toEqual([
+      ["h|a", 1],
+      ["h|b", 2],
+      ["h|c", 3],
+    ]);
+  });
+
+  it("is a no-op (empty Map) when the key is already first with dense places", () => {
+    const metas = {
+      "h|a": { tabPin: true, tabPos: 1 },
+      "h|b": { tabPin: true, tabPos: 2 },
+      "h|c": { tabPin: true, tabPos: 3 },
+    };
+    const plan = frontPinPlan(metas, "h|a");
+    expect(plan).not.toBeNull();
+    expect(plan?.size).toBe(0);
+    // first, but sparse places are renumbered, not a no-op
+    expect([...(frontPinPlan({ "h|a": { tabPin: true, tabPos: 1 }, "h|b": { tabPin: true, tabPos: 3 } }, "h|a") ?? [])]).toEqual([
+      ["h|a", 1],
+      ["h|b", 2],
+    ]);
+  });
+
+  it("does not mutate its input", () => {
+    const metas = {
+      "h|b": { tabPin: true, tabPos: 1 },
+      "h|c": { tabPin: true, tabPos: 2 },
+      "h|a": {},
+    };
+    const before = JSON.stringify(metas);
+    frontPinPlan(metas, "h|a");
+    expect(JSON.stringify(metas)).toBe(before);
   });
 });
 

@@ -30,7 +30,7 @@ import { t } from "../shared/i18n";
 import { isPendingKey, pendingIdOf } from "../shared/pendingSessions";
 import { sessionProject } from "../shared/subprojects";
 import { isWorking } from "./activity";
-import { saveConfig, state } from "./state";
+import { saveConfig, saveConfigStrict, state } from "./state";
 
 /**
  * What a tab shows, decoupled from the DOM so the rule can be tested (sessionTabs.test.ts): the marks and the
@@ -150,6 +150,54 @@ export function placeTabs(): void {
   const places = missingTabPlaces(all);
   for (const [key, pos] of places) all[key]!.tabPos = pos;
   if (places.size) saveConfig();
+}
+
+/**
+ * The places (`tabPos`) that put `key` at the front of the pinned tabs, or null when the tab bar would not
+ * exist at all: no pinned tab other than `key` means nothing to put in front of, so the caller must not pin.
+ * Otherwise `key` comes first (pinned or not – the caller pins it), then every other pinned tab in its current
+ * order (tabPos first, then the meta entry order, via orderTabKeys), renumbered densely 1..n. When `key` is
+ * already pinned, already first and the places are already dense, an empty Map: nothing to change. Pure – the
+ * input is only read.
+ */
+export function frontPinPlan(
+  metas: Record<string, { tabPin?: boolean; tabPos?: number; name?: string; tabName?: string }>,
+  key: string,
+): Map<string, number> | null {
+  const pinned = Object.keys(metas).filter((k) => k !== key && metas[k]?.tabPin);
+  if (!pinned.length) return null;
+  const ordered = orderTabKeys(pinned, Object.keys(metas), (k) => metas[k]?.tabPos);
+  const all = [key, ...ordered];
+  if (metas[key]?.tabPin && all.every((k, i) => metas[k]?.tabPos === i + 1)) return new Map();
+  return new Map(all.map((k, i) => [k, i + 1]));
+}
+
+/**
+ * Pin `key` and move it to the front of the tab bar, but only when other pinned tabs exist (see frontPinPlan).
+ * The change goes into a deep clone of the config first and is swapped into `state.config` only for the save;
+ * on failure the previous config is restored and the error rethrown, so live state is never left half-changed.
+ * Returns false (and changes nothing) when there is no other pinned tab or `key` is already first.
+ */
+export async function applyFrontPin(key: string): Promise<boolean> {
+  const previous = state.config;
+  const plan = frontPinPlan(previous.sessionMeta ?? {}, key);
+  if (!plan || !plan.size) return false;
+  const candidate = JSON.parse(JSON.stringify(previous)) as typeof previous;
+  const metas = (candidate.sessionMeta ??= {});
+  for (const [k, pos] of plan) {
+    const m = (metas[k] ??= {});
+    m.tabPos = pos;
+    if (k === key) m.tabPin = true;
+  }
+  state.config = candidate;
+  try {
+    await saveConfigStrict();
+  } catch (e) {
+    state.config = previous;
+    throw e;
+  }
+  renderSessionTabs();
+  return true;
 }
 
 /** Move `key` so that it stands before the key at `to` of the original list (`to` = length: at the end). Pure. */
