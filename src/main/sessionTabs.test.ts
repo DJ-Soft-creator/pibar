@@ -273,7 +273,9 @@ describe("frontPinPlan (journal tab to the front, only behind other pinned tabs)
     expect(plan).not.toBeNull();
     expect(plan?.size).toBe(0);
     // first, but sparse places are renumbered, not a no-op
-    expect([...(frontPinPlan({ "h|a": { tabPin: true, tabPos: 1 }, "h|b": { tabPin: true, tabPos: 3 } }, "h|a") ?? [])]).toEqual([
+    expect([
+      ...(frontPinPlan({ "h|a": { tabPin: true, tabPos: 1 }, "h|b": { tabPin: true, tabPos: 3 } }, "h|a") ?? []),
+    ]).toEqual([
       ["h|a", 1],
       ["h|b", 2],
     ]);
