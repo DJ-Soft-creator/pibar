@@ -12,17 +12,22 @@
 // src/shared/journalDefault.ts) always comes first – also while a session of another project is active. Without a
 // default: the active session's project when it has day sessions, else the only day project, else a small
 // choice dialog (like the webapp's pickJournal). Every failure lands as a toast; nothing is overwritten.
+// A successfully opened journal session is pinned to the front of the tab bar (applyFrontPin in sessionTabs.ts,
+// only when other pinned tabs already exist) and one open runs at a time: a second click while the first is in
+// flight is ignored. The button's title shows the resolved journal day (journalButtonTitle), not "today" – the
+// night rule can mean yesterday.
 // The DOM-free pure part stays importable without a live window (toolbarJournal.test.ts): the session actions
 // (openSession, nameNewSession, activate in sessions.ts) are loaded on demand.
-import type { Project, SessionMeta } from "../shared/api";
+import type { DailyCfg, Project, SessionMeta } from "../shared/api";
 import { $, errMsg, h, openModal, toast } from "../shared/dom";
 import { cleanNightAnswer, nightStoreKey } from "../shared/barPick";
-import { cleanDaily, dailyDate, dailyName, nightKey } from "../shared/daily";
+import { cleanDaily, dailyDate, dailyName, dateKey, nightKey } from "../shared/daily";
 import { defaultJournalProject } from "../shared/journalDefault";
 import { t } from "../shared/i18n";
 import { isPendingKey } from "../shared/pendingSessions";
 import { mainOf } from "../shared/subprojects";
 import { ensureDailySession } from "./barTargets";
+import { applyFrontPin } from "./sessionTabs";
 import { state } from "./state";
 
 /**
@@ -40,27 +45,85 @@ export function journalDay(now: Date, cfg: Parameters<typeof dailyDate>[1], hasY
   return dailyDate(now, cfg, answer ?? undefined, hasYesterday).date;
 }
 
-/** Projects that have day sessions on (Project.daily); a session of any of them uses its own project */
-function journalProjects(): Project[] {
-  return (state.config.projects ?? []).filter((p) => !!p.daily);
+/** The 📓 button's title: the resolved journal day, not just "today" (the night rule can mean yesterday). Pure. */
+export function journalButtonTitle(date: Date): string {
+  return `${t("Journal")} · ${dateKey(date)}`;
 }
+
+/**
+ * Which project gives the button its dated title, without side effects (pure, tested): an explicitly opened
+ * project wins; without one the default journal project, else the only day project; otherwise null – then the
+ * static title of index.html stays untouched.
+ */
+export function journalTitleProject(projects: Project[], explicit?: Project | null): Project | null {
+  if (explicit) return explicit;
+  const daily = (projects ?? []).filter((p) => !!p.daily);
+  return defaultJournalProject(projects) ?? (daily.length === 1 ? daily[0] : null);
+}
+
+/** The daily settings that carry a project's day sessions (its own, else its main project's), or null when it has none */
+function dailyCfgOf(p: Project): DailyCfg | null {
+  const main = mainOf(state.config.projects ?? [], p) ?? p;
+  const cfg = p.daily ?? main.daily;
+  return cfg ? cleanDaily(cfg) : null;
+}
+
+/**
+ * Show the resolved journal day in the title of the 📓 button (id btn-today-journal). For a determinable project
+ * only – the default journal project, else the only day project (or the one just picked); otherwise the static
+ * title stays. Never throws: a button not in the DOM yet keeps its static title.
+ */
+export function refreshJournalButtonTitle(project?: Project | null): void {
+  const p = journalTitleProject(state.config.projects ?? [], project);
+  if (!p) return;
+  const cfg = dailyCfgOf(p);
+  if (!cfg) return;
+  try {
+    $("btn-today-journal").title = journalButtonTitle(journalDay(new Date(), cfg));
+  } catch {
+    /* the button is not in the DOM yet: the static data-i18n-title stays */
+  }
+}
+
+/** Whether a 📓 click may start: only one open runs at a time. Pure. */
+export function journalOpenAllowed(inFlight: boolean): boolean {
+  return !inFlight;
+}
+
+/** One 📓 open at a time (see journalOpenAllowed); the generation lets a re-check after an await tell its own run apart from a later one */
+let openInFlight = false;
+let openRun = 0;
 
 /** Wire the 📓 button of the toolbar (id btn-today-journal, index.html – btn-journal is the composer's journal-mode toggle, journalMode.ts); call once at startup */
 export function wireToolbarJournal(): void {
+  refreshJournalButtonTitle();
   $("btn-today-journal").addEventListener("click", () => openTodaySession());
 }
 
 /** The 📓 button click: find the project, work out the day, open the session (errors as toast) */
 export function openTodaySession(): void {
+  if (!journalOpenAllowed(openInFlight)) return;
+  openInFlight = true;
+  const run = ++openRun;
+  const stillCurrent = () => openInFlight && openRun === run;
   void (async () => {
     try {
       const project = await pickProject();
+      if (!stillCurrent()) return; // superseded while waiting: no side effects
       if (!project) return;
+      refreshJournalButtonTitle(project);
       await openDay(project);
     } catch (e) {
       toast(errMsg(e), "err");
+    } finally {
+      if (openRun === run) openInFlight = false;
     }
   })();
+}
+
+/** Projects that have day sessions on (Project.daily); a session of any of them uses its own project */
+function journalProjects(): Project[] {
+  return (state.config.projects ?? []).filter((p) => !!p.daily);
 }
 
 /**
@@ -144,7 +207,7 @@ async function openDay(p: Project): Promise<void> {
       },
     },
   );
-  openFound(found, hostId, dir);
+  await openFound(found, hostId, dir);
 }
 
 /** Pi's session list of a host, fetched fresh (the same call quickBridge.daySession makes) */
@@ -153,7 +216,25 @@ async function apiList(hostId: string) {
   return api.listSessions(hostId);
 }
 
-/** The found or created day session: an open tab is activated, otherwise it is opened like a placeholder row */
+/**
+ * Put the just-opened journal session at the front of the tab bar, but only when other pinned tabs exist
+ * (applyFrontPin / frontPinPlan decide; a null or empty plan changes nothing). A persistence failure is shown
+ * as a toast – the session stays open and nothing is undone – and is not rethrown, so the open still counts as
+ * successful. No-op when the session is no longer open.
+ */
+async function pinJournalFront(key: string): Promise<void> {
+  if (!state.tabs.has(key)) return;
+  try {
+    await applyFrontPin(key);
+  } catch (e) {
+    toast(errMsg(e), "err");
+  }
+}
+
+/**
+ * The found or created day session: an open tab is activated, otherwise it is opened like a placeholder row;
+ * either way the pin step runs afterwards, awaited, so openTodaySession only finishes once the pin has settled.
+ */
 async function openFound(
   found: { key: string; path: string; name: string; pending: boolean },
   hostId: string,
@@ -164,16 +245,17 @@ async function openFound(
   const open = state.tabs.get(found.key);
   if (open) {
     activate(open);
-    return;
+  } else {
+    const meta: SessionMeta = metaOf(found.key);
+    await openSession(
+      hostId,
+      found.pending || isPendingKey(found.key) ? null : found.path,
+      meta.cwd || dir,
+      found.name,
+      undefined,
+      meta.subproject,
+      found.pending ? found.key : undefined,
+    );
   }
-  const meta: SessionMeta = metaOf(found.key);
-  await openSession(
-    hostId,
-    found.pending || isPendingKey(found.key) ? null : found.path,
-    meta.cwd || dir,
-    found.name,
-    undefined,
-    meta.subproject,
-    found.pending ? found.key : undefined,
-  );
+  await pinJournalFront(found.key);
 }
