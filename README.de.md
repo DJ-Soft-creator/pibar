@@ -12,9 +12,11 @@ MIT-Lizenz
 
 ## Screenshots
 
-![Hauptfenster: Sessions in farbigen Gruppen, Chat, Dateibaum mit Editor](docs/screenshots/main-window.jpg)
+![Hauptfenster: Sessions in farbigen Gruppen, Chat und Dateibaum](docs/screenshots/main-window.jpg)
 
 ![Quick-Leiste: per Doppeltipp von überall](docs/screenshots/quick-bar.jpg)
+
+![Webapp: die Session-Liste auf dem Handy](docs/screenshots/webapp.jpg)
 
 ## Funktionen
 
