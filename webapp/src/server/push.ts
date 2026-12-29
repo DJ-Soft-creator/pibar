@@ -258,6 +258,7 @@ export class PushService {
   /** Send a message to every device of a user; subscriptions the push service no longer knows are removed */
   async notifyUser(userId: string, msg: (lang: string) => PushMessage): Promise<number> {
     let sent = 0;
+    if (this.opts.store.users.get(userId)?.role !== "admin") return 0;
     let gone = false;
     await Promise.all(
       this.subscriptionsOf(userId).map(async (s) => {
@@ -346,7 +347,7 @@ export class PushService {
     let changed = false;
     let sent = 0;
     const live = new Set<string>();
-    const users = [...this.opts.store.users.values()].filter((u) => this.subscriptionsOf(u.id).length > 0);
+    const users = [...this.opts.store.users.values()].filter((u) => u.role === "admin" && this.subscriptionsOf(u.id).length > 0);
     for (const user of users) {
       for (const [key, entry] of Object.entries(metas.of(user.id).state.sessions)) {
         const v = entry.value;

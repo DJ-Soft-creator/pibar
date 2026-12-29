@@ -31,7 +31,7 @@ function tmp(t: TestContext) {
 async function setup(t: TestContext, opts: { pi?: PiManager; now?: () => number } = {}) {
   const dir = tmp(t);
   const store = new Store(dir);
-  const anna = await createUser("anna", "pw-anna-123", "user", ["fake"]);
+  const anna = await createUser("anna", "pw-anna-123", "admin", ["fake"]);
   const ben = await createUser("ben", "pw-ben-1234", "user", []);
   store.saveUser(anna);
   store.saveUser(ben);
@@ -313,7 +313,7 @@ test("push commands: 404 without the service, subscribe / info / watch rights / 
   registerPushCommands(reg);
   const dir = tmp(t);
   const store = new Store(dir);
-  const anna: UserRecord = await createUser("anna", "pw-anna-123", "user", ["fake"]);
+  const anna: UserRecord = await createUser("anna", "pw-anna-123", "admin", ["fake"]);
   store.saveUser(anna);
   const run = (name: string, args: Record<string, unknown>) => Promise.resolve().then(() => reg.get(name)?.run({ user: anna } as never, args));
   stopWebPush();
@@ -326,7 +326,9 @@ test("push commands: 404 without the service, subscribe / info / watch rights / 
   await run("push_subscribe", { subscription: SUB(), lang: "de" });
   assert.equal(((await run("push_info", { endpoint: SUB().endpoint })) as { subscribed: boolean }).subscribed, true);
   await assert.rejects(run("push_subscribe", { subscription: { ...SUB(), endpoint: "https://192.0.2.1/x" } }), /push service/);
-  await assert.rejects(run("push_watch", { device: "dev-anna-1", hostId: "other", sessionPath: "/x" }), /No access/);
+  anna.role = "user";
+  await assert.rejects(run("push_watch", { device: "dev-anna-1", hostId: "fake", sessionPath: "/x" }), /No access/);
+  anna.role = "admin";
   await assert.rejects(run("push_watch", { device: "x", hostId: "" }), /device/);
   assert.equal(await run("push_watch", { device: "dev-anna-1", hostId: "fake", sessionPath: "/x", cwd: "/w", visible: true }), null);
   assert.equal(await run("push_watch", { device: "dev-anna-1", hostId: "" }), null);

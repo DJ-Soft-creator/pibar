@@ -85,9 +85,9 @@ test("users file: old single host migrates to hostIds, settings default to {}", 
   assert.ok(saved.every((u) => Array.isArray(u.hostIds) && !("host" in u)));
 });
 
-test("canUseHost: admins everywhere, users only on their hosts", () => {
+test("canUseHost: legacy host assignments are inert", () => {
   const user = { role: "user", hostIds: ["a", "b"] } as UserRecord;
-  assert.equal(canUseHost(user, "a"), true);
+  assert.equal(canUseHost(user, "a"), false);
   assert.equal(canUseHost(user, "c"), false);
   assert.equal(canUseHost({ ...user, role: "admin", hostIds: [] }, "c"), true);
 });

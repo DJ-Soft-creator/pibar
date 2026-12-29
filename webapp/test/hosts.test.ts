@@ -141,7 +141,7 @@ test("hosts CRUD: admin only, duplicate names, users see only their hosts, delet
   // users see nothing until the host is assigned
   assert.deepEqual((await c.call("GET", "/api/hosts", undefined, c.userToken)).json, []);
   await c.call("PATCH", `/api/users/${c.userId}`, { hostIds: [host.id] });
-  assert.deepEqual(((await c.call("GET", "/api/hosts", undefined, c.userToken)).json as HostRecord[]).map((h) => h.id), [host.id]);
+  assert.deepEqual(((await c.call("GET", "/api/hosts", undefined, c.userToken)).json as HostRecord[]).map((h) => h.id), []);
 
   assert.equal((await c.call("DELETE", `/api/hosts/${host.id}`)).status, 200);
   assert.deepEqual(c.store.users.get(c.userId)?.hostIds, []);
@@ -161,7 +161,8 @@ test("host commands: test_host and list_sessions reach the host; users only on t
   ]);
   assert.equal((await c.call("POST", "/api/cmd/list_sessions", { hostId: host.id }, c.userToken)).status, 403);
   await c.call("PATCH", `/api/users/${c.userId}`, { hostIds: [host.id] });
-  const list = await c.call("POST", "/api/cmd/list_sessions", { hostId: host.id }, c.userToken);
+  assert.equal((await c.call("POST", "/api/cmd/list_sessions", { hostId: host.id }, c.userToken)).status, 403);
+  const list = await c.call("POST", "/api/cmd/list_sessions", { hostId: host.id });
   assert.equal(list.status, 200);
   const sessions = (list.json as { result: { id: string; title: string }[] }).result;
   assert.deepEqual(sessions.map((s) => [s.id, s.title]), [["s1", "Hallo"]]);

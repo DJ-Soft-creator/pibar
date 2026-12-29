@@ -46,7 +46,7 @@ export function tokenRoutes(deps: TokenRouteDeps): express.Router {
     const match = /^Bearer (.+)$/.exec(req.headers.authorization ?? "");
     const token = match?.[1] ? apiTokens.verify(match[1].trim()) : null;
     const user = token ? store.users.get(token.userId) : undefined;
-    if (!token || !user) {
+    if (!token || user?.role !== "admin") {
       res.status(401).json({ error: "Not signed in or the sign-in was revoked – please sign in again" });
       return null;
     }
@@ -65,7 +65,9 @@ export function tokenRoutes(deps: TokenRouteDeps): express.Router {
       return;
     }
     const user = store.findUserByName(body.username.trim());
-    if (!user || !(await verifyPassword(body.password, user.salt, user.hash))) {
+    const hash = user?.hash;
+    if (!user || !(await verifyPassword(body.password, user.salt, user.hash)) || user.role !== "admin" ||
+        hash !== user.hash || store.users.get(user.id) !== user) {
       res.status(401).json({ error: "Invalid credentials" });
       return;
     }

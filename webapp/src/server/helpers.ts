@@ -98,7 +98,7 @@ export function createStoreUserHelpers(store: Store) {
   return { requireAuth, requireAdmin };
 }
 
-/** Whether a user may work on a host: admins on every host, users on the ones assigned to them */
-export function canUseHost(user: UserRecord, hostId: string): boolean {
-  return user.role === "admin" || user.hostIds.includes(hostId);
+/** Hosts run as the operator. Legacy hostIds are metadata, never a capability. */
+export function canUseHost(user: UserRecord, _hostId: string): boolean {
+  return user.role === "admin";
 }

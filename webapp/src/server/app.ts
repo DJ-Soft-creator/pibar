@@ -150,6 +150,8 @@ export function createApp(store: Store, opts: AppOptions): express.Express {
   });
 
   // ---------------------------------------------------------------- commands
+  // No exceptions for reads, new commands, handles, or commands without hostId.
+  app.use(["/api/cmd", "/api/files", "/api/me/settings", "/api/me/tokens"], requireAuth, requireAdmin);
   if (opts.commands) app.use("/api/cmd", commandRouter({ ...opts.commands, store, requireAuth }));
   if (opts.commands) app.use("/api/files", fileRoutes({ ...opts.commands, store, requireAuth }));
   if (opts.sync) app.use("/api", tokenRoutes({ ...opts.sync, store, requireAuth, requireAdmin }));
@@ -171,7 +173,8 @@ export function createApp(store: Store, opts: AppOptions): express.Express {
       return;
     }
     const user = store.findUserByName(body.username);
-    if (!user || !(await verifyPassword(body.password, user.salt, user.hash))) {
+    const hash = user?.hash;
+    if (!user || !(await verifyPassword(body.password, user.salt, user.hash)) || store.users.get(user.id) !== user || hash !== user.hash) {
       res.status(401).json({ error: "Invalid credentials" });
       return;
     }
@@ -198,7 +201,9 @@ export function createApp(store: Store, opts: AppOptions): express.Express {
   // ------------------------------------------------------------ own account
   app.get("/api/me", requireAuth, (req: Request, res: Response) => {
     const user = req.authUser as UserRecord;
-    res.json({ user: publicUser(user), settings: user.settings });
+    res.set("Cache-Control", "no-store").json(user.role === "admin"
+      ? { user: publicUser(user), settings: user.settings }
+      : { user: { ...publicUser(user), hostIds: [] }, settings: {} });
   });
 
   /** Own UI settings, replaced as a whole (the client merges) */
@@ -235,6 +240,10 @@ export function createApp(store: Store, opts: AppOptions): express.Express {
       return;
     }
     const { salt, hash } = await hashPassword(body.newPassword);
+    if (!req.authToken || store.userForToken(req.authToken) !== user) {
+      res.status(401).json({ error: "Unauthorized" });
+      return;
+    }
     user.salt = salt;
     user.hash = hash;
     store.saveUser(user);
@@ -272,6 +281,10 @@ export function createApp(store: Store, opts: AppOptions): express.Express {
       return;
     }
     const user = await createUser(username, body.password, isRole(body.role) ? body.role : "user", hostIds ?? []);
+    if (store.findUserByName(username) || !req.authToken || store.userForToken(req.authToken)?.role !== "admin") {
+      res.status(409).json({ error: "Account changed" });
+      return;
+    }
     store.saveUser(user);
     res.status(201).json(publicUser(user));
   }));
@@ -300,17 +313,20 @@ export function createApp(store: Store, opts: AppOptions): express.Express {
       res.status(400).json({ error: "password must be a non-empty string" });
       return;
     }
+    const reset = isString(body.password) ? await hashPassword(body.password) : null;
+    if (store.users.get(user.id) !== user || req.authUser?.role !== "admin") {
+      res.status(409).json({ error: "Account changed" });
+      return;
+    }
     if (body.role === "user" && user.role === "admin" && adminCount(store) === 1) {
       res.status(409).json({ error: "Cannot demote the last admin" });
       return;
     }
     if (hostIds !== undefined) user.hostIds = hostIds;
+    const roleChanged = isRole(body.role) && body.role !== user.role;
     if (isRole(body.role)) user.role = body.role;
-    if (isString(body.password) && body.password) {
-      const { salt, hash } = await hashPassword(body.password);
-      user.salt = salt;
-      user.hash = hash;
-      // A password reset revokes all existing sessions of that user, desktop sign-ins included.
+    if (reset) Object.assign(user, reset);
+    if (reset || roleChanged) {
       store.deleteUserTokens(user.id);
       revokeDesktops(user.id);
     }

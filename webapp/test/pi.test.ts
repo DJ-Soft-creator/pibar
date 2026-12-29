@@ -233,11 +233,9 @@ test("server: users without the host get neither the process nor its events", as
   const s = await serve(t);
   const { handle } = (await s.cmd("pi_attach", { hostId: s.host.id, cwd: "~" })).json.result as { handle: number };
   assert.equal((await s.cmd("pi_attach", { hostId: s.host.id, cwd: "~" }, s.annaToken)).status, 403);
-  assert.equal((await s.cmd("pi_send", { handle, cmd: { type: "get_state" } }, s.annaToken)).status, 404);
-  assert.equal((await s.cmd("pi_close", { handle }, s.annaToken)).status, 404);
-  const anna = await s.socket(s.annaToken);
-  anna.ws.send(JSON.stringify({ type: "subscribe", handle, since: 0 }));
-  await until(() => anna.msgs.some((m) => m.type === "pi/denied"));
+  assert.equal((await s.cmd("pi_send", { handle, cmd: { type: "get_state" } }, s.annaToken)).status, 403);
+  assert.equal((await s.cmd("pi_close", { handle }, s.annaToken)).status, 403);
+  await assert.rejects(s.socket(s.annaToken), /401/);
   assert.equal((await s.cmd("pi_send", { handle, cmd: { type: "nope" } })).status, 200);
   assert.equal((await s.cmd("pi_send", { handle, cmd: "x" })).status, 400);
   assert.equal((await s.cmd("pi_attach", { hostId: s.host.id, sessionPath: "/etc/passwd" })).status, 400);

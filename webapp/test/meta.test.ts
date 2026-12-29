@@ -132,13 +132,15 @@ test("meta commands: host rights on session keys and projects; every user has an
   const metas = new UserMetaStores(dir);
   const reg = new CommandRegistry();
   registerMetaCommands(reg, metas, new AppConfigStore(dir));
-  const user = { id: "u1", role: "user", hostIds: ["h1"] } as unknown as UserRecord;
+  const user = { id: "u1", role: "admin", hostIds: ["h1"] } as unknown as UserRecord;
   const other = { id: "u2", role: "user", hostIds: ["h1"] } as unknown as UserRecord;
   const ctx = { user } as never;
   const run = (name: string, args: Record<string, unknown>) => reg.get(name)?.run(ctx, args);
   await run("meta_set_session", { key: "h1|/s/a.jsonl", meta: { color: "red" } });
-  assert.throws(() => run("meta_set_session", { key: "h2|/s/b.jsonl", meta: {} }), /No access/);
+  user.role = "user";
+  assert.throws(() => run("meta_set_session", { key: "h1|/s/b.jsonl", meta: {} }), /No access/);
   assert.throws(() => run("meta_save_project", { project: { id: "p", name: "P", hostId: "h2", dir: "~" } }), /No access/);
+  user.role = "admin";
   await run("meta_save_group", { group: { id: "g", name: "G" } });
   const view = (await run("meta_get", {})) as { sessionMeta: object; groups: unknown[] };
   assert.deepEqual(Object.keys(view.sessionMeta), ["h1|/s/a.jsonl"]);
@@ -149,7 +151,9 @@ test("meta commands: host rights on session keys and projects; every user has an
   await run("meta_save_folder", { folder: { id: "h:Lab", color: "red" } });
   assert.throws(() => run("meta_save_folder", { folder: { id: "Lab" } }), /p:<name>/);
   await run("meta_save_places", { places: [{ id: "h1", folder: "Lab", order: 10 }] });
+  user.role = "user";
   assert.throws(() => run("meta_save_places", { places: [{ id: "h1" }, { id: "h2" }] }), /No access/);
+  user.role = "admin";
   const arranged = (await run("meta_get", {})) as { folders: unknown[]; places: unknown[] };
   assert.deepEqual(arranged.folders, [{ id: "h:Lab", color: "red" }]);
   assert.deepEqual(arranged.places, [{ id: "h1", folder: "Lab", order: 10 }]);

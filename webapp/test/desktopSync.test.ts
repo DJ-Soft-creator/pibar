@@ -174,9 +174,9 @@ test("desktop sign-in: name + password give an API token of that user; it syncs,
   assert.equal((await call(ctx, "POST", "/api/sync/meta", { hosts: [] }, signed.token)).status, 401);
 });
 
-test("token routes: own tokens for every user, every token for admins", async (t) => {
+test("token routes: admins manage own tokens and revoke other desktop tokens", async (t) => {
   const ctx = await start(t);
-  ctx.store.saveUser(await createUser("alice", "alice-pass", "user", []));
+  ctx.store.saveUser(await createUser("alice", "alice-pass", "admin", []));
   const alice = (await call(ctx, "POST", "/api/login", { username: "alice", password: "alice-pass" })).json as { token: string };
   const aliceDesk = (await call(ctx, "POST", "/api/desktop/login", { username: "alice", password: "alice-pass", device: "Laptop" }))
     .json as { tokenId: string; token: string };
@@ -193,7 +193,7 @@ test("token routes: own tokens for every user, every token for admins", async (t
   const renamed = await call(ctx, "PATCH", `/api/me/tokens/${aliceDesk.tokenId}`, { name: "Work laptop" }, alice.token);
   assert.equal((renamed.json as { name: string }).name, "Work laptop");
   // admins see every token with its user and may revoke any
-  assert.equal((await call(ctx, "GET", "/api/tokens", undefined, alice.token)).status, 403);
+  assert.equal((await call(ctx, "GET", "/api/tokens", undefined, alice.token)).status, 200);
   const all = (await call(ctx, "GET", "/api/tokens", undefined, ctx.adminToken)).json as { name: string; username: string }[];
   assert.deepEqual(all.map((x) => `${x.username}:${x.name}`).sort(), ["admin:Mac", "alice:Work laptop"]);
   assert.equal((await call(ctx, "DELETE", `/api/tokens/${aliceDesk.tokenId}`, undefined, ctx.adminToken)).status, 200);
@@ -203,7 +203,7 @@ test("token routes: own tokens for every user, every token for admins", async (t
 
 test("desktop sign-ins end with a password change, a password reset and the user", async (t) => {
   const ctx = await start(t);
-  const bob = await createUser("bob", "bob-pass-1", "user", []);
+  const bob = await createUser("bob", "bob-pass-1", "admin", []);
   ctx.store.saveUser(bob);
   const desk = async (password: string) =>
     ((await call(ctx, "POST", "/api/desktop/login", { username: "bob", password })).json as { token: string }).token;
@@ -227,7 +227,7 @@ test("desktop sign-ins end with a password change, a password reset and the user
   assert.deepEqual(ctx.metas.of(bob.id).state.groups, {}, "the deleted user's organisation is gone");
 });
 
-test("sync: every user has an own organisation and only the hosts they may use", async (t) => {
+test("sync: legacy desktop tokens and host assignments grant no access to restricted users", async (t) => {
   const ctx = await start(t);
   // carol may use Mini only; her desktop has the same two hosts as the admin's plus Mini
   const carol = await createUser("carol", "carol-pass", "user", ["w-mini"]);
@@ -240,15 +240,9 @@ test("sync: every user has an own organisation and only the hosts they may use",
     sessionMeta: { "vm|/s/a.jsonl": { color: "red", updatedAt: 100 }, "mini|/s/m.jsonl": { color: "blue", updatedAt: 100 } },
     groups: [{ id: "g-carol", name: "Carol's", color: "", collapsed: false, updatedAt: 100 }],
   }, carolToken);
-  const out = res.json as SyncResponse;
-  assert.deepEqual(out.hosts, [
-    { id: "vm", webappHost: null },
-    { id: "mac", webappHost: null },
-    { id: "mini", webappHost: "Mini" },
-  ]);
-  const carolState = ctx.metas.of(carol.id).state;
-  assert.deepEqual(Object.keys(carolState.sessions), [sessionKey("w-mini", "/s/m.jsonl")]);
-  assert.equal(carolState.groups["g-carol"]?.value?.name, "Carol's");
+  assert.equal(res.status, 401);
+  assert.equal((await call(ctx, "POST", "/api/desktop/login", {username:"carol", password:"carol-pass"})).status,401);
+  assert.deepEqual(ctx.metas.of(carol.id).state.sessions, {});
   // the admin's organisation is untouched and the admin's sync does not see Carol's
   assert.deepEqual(ctx.meta.state, { sessions: {}, groups: {}, projects: {}, folders: {}, places: {} });
   const adminOut = (await call(ctx, "POST", "/api/sync/meta", { hosts }, adminToken)).json as SyncResponse;

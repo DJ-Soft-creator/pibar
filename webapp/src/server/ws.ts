@@ -29,24 +29,25 @@ export interface SocketHub {
 }
 
 export function createSocketHub(server: Server, store: Store, pi?: PiManager): SocketHub {
-  const users = new WeakMap<WebSocket, UserRecord>();
+  const users = new WeakMap<WebSocket, string>();
   const subs = new Map<WebSocket, Set<number>>();
-  const pending = new WeakMap<IncomingMessage, UserRecord>();
+  const pending = new WeakMap<IncomingMessage, string>();
   const wss = new WebSocketServer({
     server,
     path: "/ws",
     verifyClient: (info: { req: IncomingMessage }) => {
       const auth = userForRequest(store, info.req, false);
-      if (!auth) return false;
-      pending.set(info.req, auth.user);
+      if (auth?.user.role !== "admin") return false;
+      pending.set(info.req, auth.token);
       return true;
     },
   });
 
   /** The user of a socket, as long as the account still exists */
   const userOf = (ws: WebSocket): UserRecord | null => {
-    const u = users.get(ws);
-    return u && store.users.has(u.id) ? (store.users.get(u.id) ?? null) : null;
+    const token = users.get(ws);
+    const user = token ? store.userForToken(token) : undefined;
+    return user?.role === "admin" ? user : null;
   };
 
   const send = (ws: WebSocket, msg: unknown) => {
@@ -139,7 +140,7 @@ export function createSocketHub(server: Server, store: Store, pi?: PiManager): S
 
   const heartbeat = setInterval(() => {
     wss.clients.forEach((ws) => {
-      if (alive.get(ws) === false) {
+      if (!userOf(ws) || alive.get(ws) === false) {
         ws.terminate();
         return;
       }
@@ -161,7 +162,7 @@ export function createSocketHub(server: Server, store: Store, pi?: PiManager): S
       });
     },
     isWatched(handle) {
-      for (const set of subs.values()) if (set.has(handle)) return true;
+      for (const [ws, set] of subs) if (set.has(handle) && userOf(ws)) return true;
       return false;
     },
     close() {

@@ -109,8 +109,8 @@ test("host commands: hostId required, access checked, unknown host 404", async (
   assert.equal((await c.call("host_echo", { hostId: "other", text: "x" }, c.userToken)).status, 403);
   assert.equal((await c.call("host_echo", { hostId: "missing", text: "x" })).status, 404);
   const r = await c.call("host_echo", { hostId: "fake", text: "it's ok" }, c.userToken);
-  assert.equal(r.status, 200);
-  assert.equal(r.body.result, "it's ok");
+  assert.equal(r.status, 403);
+  assert.equal((await c.call("ping", {}, c.userToken)).status, 403);
   // admins may use every host
   assert.equal((await c.call("host_echo", { hostId: "other", text: "y" })).body.result, "y");
 });
