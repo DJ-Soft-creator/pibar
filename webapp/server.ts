@@ -99,6 +99,7 @@ for (const sig of ["SIGTERM", "SIGINT"] as const) {
 
 if (devLocalHome) console.warn(`[pibar-webapp] DEV_LOCAL_HOME set: host commands run locally in ${devLocalHome} (no SSH)`);
 
-server.listen(port, () => {
-  console.log(`[pibar-webapp] Listening on http://localhost:${port} (data: ${dataDir})`);
+const bind = process.env.PIBAR_BIND?.trim() || undefined;
+server.listen(port, bind, () => {
+  console.log(`[pibar-webapp] Listening on http://${bind || "localhost"}:${port} (data: ${dataDir})`);
 });

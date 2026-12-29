@@ -5,6 +5,10 @@ The server reaches the Pi hosts itself over SSH (like the desktop's Rust core), 
 mobile-first TypeScript app (Vite) that reuses the desktop's logic from `src/shared/`.
 JSON-file persistence (no database). **Rebuild in progress** — see `../WEBAPP_TASKS.md`.
 
+**2.3 access change:** Hosts, SSH sessions, settings, push, WebSockets and desktop sync below are
+admin-only. A local user gets an isolated public chat shell and only explicit protected session grants.
+See [Mac test setup, local provisioning and limits](../docs/SECURITY-2.3.md). Run as a non-root account.
+
 ## Setup (local)
 
 ```sh
@@ -48,7 +52,7 @@ printed **once** to the server log — copy it from there.
 - `GET /api/health` — no auth, for the Docker healthcheck.
 - `POST /api/cmd/<name>` — the commands of the desktop's Rust core (`src-tauri/src/lib.rs`) with the same
   names and arguments; body = arguments as a JSON object, answer `{ "result": … }` or `{ "error": "…" }`.
-  Login required; commands that work on a host take `hostId`, the server checks the user may use it.
+  Admin required; commands that work on a host take `hostId`, the server checks the user may use it.
 - `GET /api/files/download?hostId=…&path=…[&inline=1]` — streams a file of a host to the browser (login, host
   rights and the same path guard as the file commands; `inline` only for PDFs and pictures). File and Git commands
   only reach the host user's home folder and the folders of the host's sessions, resolved on the host (symlinks
@@ -60,12 +64,13 @@ printed **once** to the server log — copy it from there.
   page can act with the cookie. CSP without inline scripts.
 - `GET /api/me`, `PUT /api/me/settings` (own UI settings, ≤ 64 KB), `POST /api/me/password`
   (needs the current password, ends all other sessions).
-- `/api/users*` — admin only (list/create/patch/delete); `hostIds` = hosts the user may work on (admins: all).
-- `GET /api/hosts` — any authenticated user; hosts sorted by name. `POST/PATCH/DELETE
+- `/api/users*` — admin only (list/create/patch/delete); legacy `hostIds` are inert.
+- `/api/rooms` — explicit members only, chat and optional transcription. `/api/rooms/access*` — admin grants.
+- `GET /api/hosts` — hosts sorted by name; empty for restricted accounts. `POST/PATCH/DELETE
   /api/hosts*` — admin only, manual hosts. Hosts synced from PiBar (`source: "pibar"`)
   are read-only here (409); they are managed in the desktop app. `user.host` is a plain
   string (normally a host id); unknown/legacy values keep working.
-- `POST /api/desktop/login {username, password, device?}` — sign-in of a PiBar desktop app as a webapp user
+- `POST /api/desktop/login {username, password, device?}` — sign-in of a PiBar desktop app as a webapp admin
   (10 attempts per minute per client). Answers 201 `{token, tokenId, username, role}`: an API token (`pbt_…`) of
   that user, returned **once**; only its SHA-256 hash is stored (`api-tokens.json`, mode 0600). An API token is no
   login: it only works for the desktop routes. `POST /api/desktop/logout` (Bearer API token) revokes it.
@@ -75,13 +80,13 @@ printed **once** to the server log — copy it from there.
 - `POST /api/sync/meta` — two-way sync of the user's session organisation with a desktop
   (`src/main/configExchange.ts`). **Only** `Authorization: Bearer <API token>` (no cookie, no login token); 60
   requests per minute per client. See "Desktop sync" below.
-- `GET /ws` — WebSocket, login required (cookie only from our own origin); sends `{"type":"meta/updated"}` to a
+- `GET /ws` — WebSocket, admin required (cookie only from our own origin); sends `{"type":"meta/updated"}` to a
   user after changes of their organisation (also from a desktop sync); Pi events follow as
   `{"type":"event","event":"pi-event","payload":…}`.
 
 ## Desktop sync
 
-Every user has an own organisation of the session list (names, colours, pins, groups, projects, folders …) in
+Every admin has an own organisation of the session list (names, colours, pins, groups, projects, folders …) in
 `DATA_DIR/meta/<user id>.json`. A user without that file starts with a copy of the older shared `DATA_DIR/meta.json`
 (if there is one), so nothing is lost when updating. The desktop signs in under Settings → Webapp (address, user
 name, password; the password is not kept) and then sends its state at start, debounced after every change, every
