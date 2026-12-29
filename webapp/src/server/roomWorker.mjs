@@ -22,7 +22,7 @@ async function lookup(url, query) {
   };
   await rpc(
     "initialize",
-    { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "pibar", version: "2.3.0" } },
+    { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "pibar", version: "2.4.0" } },
     1,
   );
   await rpc("notifications/initialized", {});
@@ -34,7 +34,7 @@ async function lookup(url, query) {
     .slice(0, 8000);
 }
 
-async function run({ sdk, baseUrl, modelId, roomId, history, prompt, tools, mcpUrl }) {
+async function run({ sdk, baseUrl, modelId, roomId, history, prompt, tools, mcpUrl, speaker }) {
   const pi = await import(pathToFileURL(sdk).href);
   const agentDir = process.env.PI_CODING_AGENT_DIR;
   const modelsPath = join(agentDir, "models.json");
@@ -66,7 +66,13 @@ async function run({ sdk, baseUrl, modelId, roomId, history, prompt, tools, mcpU
     noPromptTemplates: true,
     noContextFiles: true,
     noThemes: true,
-    systemPrompt: "You are Pi in a public shared chat. Only use the provided conversation.",
+    systemPrompt:
+      "You are Pi in a public shared chat. Only use the provided conversation. " +
+      (speaker === "coach"
+        ? "Act as a coach. Ask clarifying questions and suggest small next steps."
+        : speaker === "experte"
+          ? "Act as a subject expert. Explain tradeoffs, assumptions and uncertainties."
+          : ""),
   });
   await resourceLoader.reload();
   const sessionManager = pi.SessionManager.inMemory(process.cwd(), { id: roomId });

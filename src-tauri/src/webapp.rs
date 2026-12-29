@@ -10,6 +10,23 @@ use std::process::Stdio;
 /// The webapp endpoints the desktop may call (webapp/src/server/routes/tokens.ts)
 pub const PATHS: &[&str] = &["/api/desktop/login", "/api/desktop/logout", "/api/sync/meta"];
 
+// No arbitrary proxy: match the exact protected chat routes and derive the verb here.
+fn chat_method(path: &str, body: bool) -> Option<&'static str> {
+    let uuid = |s: &str| s.len() == 36 && s.bytes().all(|c| c.is_ascii_hexdigit() || c == b'-');
+    let parts: Vec<_> = path.split('/').collect();
+    match parts.as_slice() {
+        ["", "api", "login" | "logout"] => Some("POST"),
+        ["", "api", "rooms"] | ["", "api", "rooms", "access"] if !body => Some("GET"),
+        ["", "api", "rooms", id] if !body && uuid(id) => Some("GET"),
+        ["", "api", "rooms", "contacts"] if body => Some("POST"),
+        ["", "api", "rooms", "access", "rooms" | "contacts"] if body => Some("POST"),
+        ["", "api", "rooms", "access", "users", id] if body && uuid(id) => Some("PUT"),
+        ["", "api", "rooms", "access", "rooms", id] if !body && uuid(id) => Some("DELETE"),
+        ["", "api", "rooms", id, "send" | "voice" | "thread" | "todo" | "publish"] if body && uuid(id) => Some("POST"),
+        _ => None,
+    }
+}
+
 /// Status and body of the webapp's answer (the UI reads the JSON)
 #[derive(Serialize, Debug, PartialEq)]
 pub struct Answer {
@@ -27,7 +44,7 @@ fn quote(s: &str) -> String {
 
 /// "<base>/<path>" for an allowed path; the base must be an http(s) address without credentials
 pub fn url(base: &str, path: &str) -> Result<String, String> {
-    if !PATHS.contains(&path) {
+    if !PATHS.contains(&path) && chat_method(path, true).or_else(|| chat_method(path, false)).is_none() {
         return Err(tr(
             format!("Not a webapp sync address: {path}"),
             format!("Keine Abgleich-Adresse der Webapp: {path}"),
@@ -52,12 +69,9 @@ pub fn config(url: &str, token: &str, body: Option<&str>) -> String {
     if !token.trim().is_empty() {
         cfg.push_str(&format!("header = {}\n", quote(&format!("Authorization: Bearer {}", token.trim()))));
     }
-    match body {
-        Some(b) => {
-            cfg.push_str("header = \"Content-Type: application/json\"\n");
-            cfg.push_str(&format!("data-binary = {}\n", quote(b)));
-        }
-        None => cfg.push_str("request = \"POST\"\n"),
+    if let Some(b) = body {
+        cfg.push_str("header = \"Content-Type: application/json\"\n");
+        cfg.push_str(&format!("data-binary = {}\n", quote(b)));
     }
     cfg
 }
@@ -70,18 +84,36 @@ pub fn parse(out: &[u8]) -> Option<Answer> {
     Some(Answer { status, body: body.to_string() })
 }
 
-/// POST to the webapp (blocking; call it off the main thread). Network errors are errors, HTTP errors are answers.
+/// Request to the webapp (blocking; call it off the main thread). Network errors are errors, HTTP errors are answers.
 pub fn post(base: &str, path: &str, token: &str, body: Option<&str>) -> Result<Answer, String> {
     let url = url(base, path)?;
+    let method = if PATHS.contains(&path) {
+        "POST"
+    } else {
+        chat_method(path, body.is_some()).ok_or("Invalid webapp request")?
+    };
     // "@…" would make curl read a file; a JSON body never starts like that
     if body.is_some_and(|b| b.starts_with('@')) {
         return Err(tr("Invalid request body", "Ungültiger Inhalt der Anfrage"));
     }
     let mut cmd = crate::disclaim::command("curl");
-    cmd.args(["-sS", "--proto", "=http,https", "--connect-timeout", "10", "--max-time", "60", "--config", "-"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    cmd.args([
+        "-q",
+        "-sS",
+        "--request",
+        method,
+        "--proto",
+        "=http,https",
+        "--connect-timeout",
+        "10",
+        "--max-time",
+        "135",
+        "--config",
+        "-",
+    ])
+    .stdin(Stdio::piped())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped());
     let mut child = cmd.spawn().map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
             tr("Program 'curl' not found", "Programm 'curl' nicht gefunden")
@@ -130,8 +162,18 @@ mod tests {
         assert!(cfg.contains("write-out = \"\\n%{http_code}\"\n"));
         let empty = config("http://h/api/desktop/logout", "", None);
         assert!(!empty.contains("Authorization"));
-        assert!(empty.contains("request = \"POST\""));
+        assert!(!empty.contains("data-binary"));
         assert_eq!(quote("a\nb"), "\"a\\nb\"");
+    }
+
+    #[test]
+    fn limits_chat_methods() {
+        let room = "/api/rooms/00000000-0000-4000-8000-000000000001";
+        assert_eq!(chat_method(room, false), Some("GET"));
+        assert_eq!(chat_method(&format!("{room}/send"), true), Some("POST"));
+        assert_eq!(chat_method(&format!("{room}/send"), false), None);
+        assert_eq!(chat_method("/api/rooms/../users", false), None);
+        assert_eq!(chat_method("/api/rooms/access/rooms", false), None);
     }
 
     #[test]

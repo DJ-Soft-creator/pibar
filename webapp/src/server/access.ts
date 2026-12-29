@@ -4,49 +4,20 @@ import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "nod
 import { join } from "node:path";
 import { isRecord } from "./validation.js";
 
-export const modes = ["off", "mention", "always"] as const;
-export const roles = ["prod", "dev"] as const; // QS deliberately unbound
-export const tools = ["clock", "lookup"] as const;
-export interface Policy {
-  models: (typeof roles)[number][];
-  tools: (typeof tools)[number][];
-  mcp: boolean;
-  voice: boolean;
-  attachments: boolean;
-  ai: (typeof modes)[number];
-}
-export function defaults(): Policy {
-  return { models: ["prod"], tools: [], mcp: false, voice: false, attachments: false, ai: "always" };
-}
-export interface Identity {
-  userId: string;
-  policy: Policy;
-  // Optional external subject, never a login mechanism or the source of a grant.
-  local?: { login: string; uid: number };
-}
-export interface Room {
-  id: string;
-  name: string;
-  members: string[];
-  policy: Policy;
-}
-export interface Access {
-  identities: Identity[];
-  rooms: Room[];
-}
-export interface Line {
-  role: "user" | "assistant";
-  text: string;
-  author: string;
-}
-export interface VisibleRoom {
-  id: string;
-  name: string;
-  ai: Policy["ai"];
-  models: { role: Policy["models"][number]; id: string }[];
-  voice: boolean;
-  attachments: boolean;
-}
+import {
+  modes,
+  roles,
+  tools,
+  defaults,
+  type Access,
+  type Policy,
+  type Identity,
+  type Room,
+  type Line,
+  type Transcript,
+  type Contact,
+} from "./roomTypes.js";
+export * from "./roomTypes.js";
 
 function list<T extends string>(x: unknown, allowed: readonly T[]): x is T[] {
   return (
@@ -105,7 +76,16 @@ export function validIdentity(x: unknown): x is Identity {
 export function validRoom(x: unknown): x is Room {
   return (
     isRecord(x) &&
-    Object.keys(x).length === 4 &&
+    Object.keys(x).every((k) =>
+      ["id", "name", "members", "policy", "folder", "dm", "project", "experts"].includes(k),
+    ) &&
+    (x.folder === undefined || (typeof x.folder === "string" && x.folder.length <= 80)) &&
+    (x.project === undefined || (typeof x.project === "string" && x.project.length <= 8000)) &&
+    (x.experts === undefined ||
+      (Array.isArray(x.experts) &&
+        x.experts.length <= 2 &&
+        x.experts.every((e) => e === "coach" || e === "experte"))) &&
+    (x.dm === undefined || (x.dm === true && Array.isArray(x.members) && x.members.length === 2)) &&
     typeof x.id === "string" &&
     /^[a-f0-9-]{36}$/.test(x.id) &&
     typeof x.name === "string" &&
@@ -127,7 +107,7 @@ function write(path: string, value: unknown) {
 export class AccessStore {
   private readonly path: string;
   private readonly listeners = new Set<() => void>();
-  private current: Access = { identities: [], rooms: [] };
+  private current: Access = { identities: [], rooms: [], requests: [] };
   get state() {
     return this.current;
   }
@@ -137,6 +117,11 @@ export class AccessStore {
     const data: unknown = JSON.parse(readFileSync(this.path, "utf8"));
     if (
       !isRecord(data) ||
+      (data.requests !== undefined &&
+        (!Array.isArray(data.requests) ||
+          !data.requests.every(
+            (c) => isRecord(c) && typeof c.id === "string" && typeof c.from === "string" && typeof c.to === "string",
+          ))) ||
       !Array.isArray(data.identities) ||
       !data.identities.every(validIdentity) ||
       !Array.isArray(data.rooms) ||
@@ -145,7 +130,13 @@ export class AccessStore {
       new Set(data.rooms.map((r) => r.id)).size !== data.rooms.length
     )
       throw new Error("Invalid access.json");
-    this.current = { identities: data.identities, rooms: data.rooms };
+    this.current = { identities: data.identities, rooms: data.rooms, requests: data.requests ?? [] };
+  }
+  // Contact requests grant nothing; they must not cancel other people's running turns.
+  request(contact: Contact) {
+    const next = { ...this.current, requests: [...this.current.requests, contact] };
+    write(this.path, next);
+    this.current = next;
   }
   save(next: Access) {
     write(this.path, next);
@@ -163,15 +154,22 @@ export class AccessStore {
     const identities = this.current.identities.filter((i) => i.userId !== id);
     const rooms = this.current.rooms
       .map((r) => ({ ...r, members: r.members.filter((m) => m !== id) }))
-      .filter((r) => r.members.length);
-    this.save({ identities, rooms });
+      .filter((r) => (r.dm ? r.members.length === 2 : r.members.length));
+    const requests = this.current.requests.filter((c) => c.from !== id && c.to !== id);
+    this.save({ identities, rooms, requests });
   }
   history(room: Room): Line[] {
-    const file = join(this.dir, `room-${room.id}.json`);
-    return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : [];
+    return this.read(room).lines;
   }
-  append(room: Room, lines: Line[]) {
-    const next = [...this.history(room), ...lines];
+  read(room: Room): Transcript {
+    const file = join(this.dir, `room-${room.id}.json`);
+    const data: Transcript | Line[] = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : [];
+    // 2.3 stored an append-only array. Stable IDs even before the first write.
+    if (Array.isArray(data))
+      return { lines: data.map((line, i) => ({ ...line, id: "legacy-" + i })), threads: [], todos: [] };
+    return data;
+  }
+  store(room: Room, next: Transcript) {
     if (JSON.stringify(next).length > 2_000_000) throw new Error("Session full");
     write(join(this.dir, `room-${room.id}.json`), next);
   }

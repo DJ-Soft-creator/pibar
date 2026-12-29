@@ -158,7 +158,7 @@ export async function renderUsersAdmin(root: HTMLElement) {
     root.replaceChildren(header(t("Users"), [], back()), empty(errMsg(e)));
     return;
   }
-  const permissions = await accessPanel(list, rerender).catch((e) => empty(errMsg(e)));
+  const permissions = await accessPanel(rerender).catch((e) => empty(errMsg(e)));
   const cards = list.map((u) =>
     h(
       "section",

@@ -128,10 +128,10 @@ test("one public session only; no privilege via host, model, tools, room ID, voi
   assert.equal(calls[0]?.modelId, "code-vt");
   assert.deepEqual(calls[0]?.tools, []);
   assert.equal(calls[0]?.mcpUrl, undefined);
-  const view = (await (await call(path, undefined, true)).json()) as { lines: unknown[] };
+  const view = (await (await call(path, undefined, true)).json()) as { lines: { id: string }[] };
   assert.deepEqual(view.lines, [
-    { role: "user", text: "/mode private", mine: false },
-    { role: "assistant", text: "OK", mine: false },
+    { id: view.lines[0]!.id, role: "user", text: "/mode private", mine: false, name: guest.username },
+    { id: view.lines[1]!.id, role: "assistant", text: "OK", mine: false, speaker: "pi" },
   ]);
   await setPolicy(guest.id, { ...wide, ai: "mention" });
   await send({ text: "hi", model: "dev" });

@@ -1,0 +1,102 @@
+export const modes = ["off", "mention", "always"] as const;
+export const roles = ["prod", "dev"] as const; // QS deliberately unbound
+export const tools = ["clock", "lookup"] as const;
+export interface Policy {
+  models: (typeof roles)[number][];
+  tools: (typeof tools)[number][];
+  mcp: boolean;
+  voice: boolean;
+  attachments: boolean;
+  ai: (typeof modes)[number];
+}
+export function defaults(): Policy {
+  return { models: ["prod"], tools: [], mcp: false, voice: false, attachments: false, ai: "always" };
+}
+export interface Identity {
+  userId: string;
+  policy: Policy;
+  // Optional external subject, never a login mechanism or the source of a grant.
+  local?: { login: string; uid: number };
+}
+export interface Room {
+  dm?: boolean;
+  folder?: string;
+  project?: string;
+  experts?: Expert[];
+  id: string;
+  name: string;
+  members: string[];
+  policy: Policy;
+}
+export interface Access {
+  requests: Contact[];
+  identities: Identity[];
+  rooms: Room[];
+}
+export interface Contact {
+  id: string;
+  from: string;
+  to: string;
+}
+export type Expert = "coach" | "experte";
+export type Speaker = "pi" | Expert;
+export interface Line {
+  id?: string;
+  thread?: string;
+  owner?: string;
+  speaker?: Speaker;
+  published?: boolean;
+  role: "user" | "assistant";
+  text: string;
+  author: string;
+}
+export interface VisibleRoom {
+  dm?: boolean;
+  folder?: string;
+  project?: string;
+  experts?: Expert[];
+  id: string;
+  name: string;
+  ai: Policy["ai"];
+  models: { role: Policy["models"][number]; id: string }[];
+  voice: boolean;
+  attachments: boolean;
+}
+
+export interface Topic {
+  id: string;
+  title: string;
+  anchor: string;
+  mode: "isolated" | "history" | "project";
+  pinned: boolean;
+  archived: boolean;
+  project?: string;
+}
+export interface Todo {
+  id: string;
+  text: string;
+  thread?: string;
+  owner?: string;
+  status: "open" | "minimized" | "done" | "parked";
+  due?: number;
+}
+export interface Transcript {
+  lines: Line[];
+  threads: Topic[];
+  todos: Todo[];
+}
+export interface DisplayLine extends Omit<Line, "author" | "owner"> {
+  id: string;
+  name?: string;
+  mine: boolean;
+  private?: boolean;
+}
+export interface RoomView extends VisibleRoom {
+  lines: DisplayLine[];
+  threads: Topic[];
+  todos: (Omit<Todo, "owner"> & { private?: boolean })[];
+}
+export interface AdminView extends Access {
+  dev: string;
+  users: { id: string; username: string }[];
+}

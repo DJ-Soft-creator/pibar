@@ -139,7 +139,7 @@ async fn read_session_file(app: AppHandle, host_id: String, path: String) -> Res
     tauri::async_runtime::spawn_blocking(move || sessions::export(&host, &path)).await.map_err(|e| e.to_string())?
 }
 
-/// POST to the PiBar webapp (sign-in, sign-out, sync); only its desktop endpoints, see [`webapp::PATHS`]
+/// Allowlisted PiBar webapp requests (sign-in, sign-out, sync and protected chats).
 #[tauri::command]
 async fn webapp_request(
     base: String,

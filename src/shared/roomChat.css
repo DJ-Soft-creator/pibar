@@ -1,0 +1,161 @@
+.modal.room-window {
+  width: min(940px, calc(100vw - 32px));
+}
+.room-desktop {
+  height: calc(100vh - 200px);
+}
+.room-chat,
+.room-body,
+.room-login,
+.room-form,
+.room-admin .stack,
+.modal .room-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+.room-chat {
+  height: 100%;
+  overflow-wrap: anywhere;
+}
+.room-row,
+.room-todo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.room-row strong,
+.room-todo span {
+  flex: 1;
+  min-width: 90px;
+}
+.room-chat .room-row > * {
+  max-width: 100%;
+  white-space: normal;
+}
+.room-body,
+.room-log {
+  flex: 1;
+  min-height: 0;
+}
+.room-body > .room-row {
+  max-height: 24%;
+  overflow-y: auto;
+}
+.room-log {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.room-chat select,
+.room-chat textarea,
+.room-form textarea,
+.room-login label,
+.room-form label,
+.modal .room-editor .field {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+}
+.room-chat select,
+.room-chat textarea,
+.room-form textarea,
+.modal .room-editor textarea {
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface, var(--bg-elev));
+  color: inherit;
+  font: inherit;
+}
+.room-chat [hidden],
+.room-form [hidden] {
+  display: none;
+}
+.room-chat .room-row select {
+  width: auto;
+  flex: 1;
+  min-width: 100px;
+}
+.room-chat input,
+.room-form input {
+  max-width: 100%;
+}
+.modal .room-editor input[type="checkbox"],
+.modal .room-form input[type="checkbox"] {
+  width: auto;
+}
+.modal .room-editor textarea {
+  width: 100%;
+}
+.room-line,
+.room-topic,
+.room-todo,
+.room-log blockquote {
+  margin: 0 0 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface, var(--bg-elev));
+  white-space: pre-wrap;
+}
+.room-line strong,
+.room-log small {
+  display: block;
+  font-size: 0.88em;
+  color: var(--muted);
+  margin-bottom: 5px;
+}
+.room-line .room-row,
+.room-composer .room-row {
+  margin-top: 6px;
+}
+.room-line .room-row .btn {
+  font-size: 0.85em;
+  color: var(--accent);
+  background: transparent;
+}
+.room-topic {
+  margin-left: 18px;
+}
+.room-private {
+  border: 1px dashed var(--accent);
+}
+.room-todo[data-status="done"] span {
+  text-decoration: line-through;
+}
+.room-todo:not([data-status="open"]) {
+  color: var(--muted);
+  font-size: 0.9em;
+  padding-block: 2px;
+}
+.room-todo[data-status="minimized"] span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.room-composer textarea {
+  resize: vertical;
+  min-height: 3em;
+  max-height: 18vh;
+}
+.room-composer .primary {
+  margin-left: auto;
+}
+@media (pointer: coarse) {
+  .room-chat button,
+  .room-chat select,
+  .room-form input,
+  .room-form select {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .room-chat textarea,
+  .room-form input {
+    font-size: 16px;
+  }
+  .room-chat {
+    min-height: 380px;
+  }
+}

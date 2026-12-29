@@ -14,12 +14,16 @@ import {
   type Policy,
   type Room,
   type VisibleRoom,
+  type Speaker,
+  defaults,
 } from "./access.js";
+import { change, conversation, context, invocation } from "./conversation.js";
 import { createStoreUserHelpers } from "./helpers.js";
 import type { Store } from "./store.js";
 import { isRecord } from "./validation.js";
 
 interface Turn {
+  speaker?: Speaker;
   roomId: string;
   history: Line[];
   prompt: string;
@@ -107,7 +111,49 @@ export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRunti
     for (const job of running.values()) job.abort();
   });
   router.get("/access", requireAdmin, (_req, res) => {
-    res.json({ ...access.state, dev: runtime.dev });
+    res.json({
+      ...access.state,
+      dev: runtime.dev,
+      users: [...store.users.values()].map(({ id, username }) => ({ id, username })),
+    });
+  });
+  const pair = (room: Room, a: string, b: string) => room.dm && room.members.includes(a) && room.members.includes(b);
+  // Blind request: the response must not tell the sender whether a login exists.
+  router.post("/contacts", (req, res) => {
+    const body: unknown = req.body;
+    if (!isRecord(body) || typeof body.username !== "string" || !body.username.trim() || body.username.length > 128)
+      return res.sendStatus(400);
+    const from = req.authUser!.id,
+      to = store.findUserByName(body.username.trim())?.id;
+    const { requests, rooms } = access.state;
+    if (
+      to &&
+      from !== to &&
+      !rooms.some((r) => pair(r, from, to)) &&
+      requests.filter((c) => c.from === from).length < 20 &&
+      !requests.some((c) => c.from === from && c.to === to)
+    )
+      access.request({ from, to, id: randomUUID() });
+    res.status(202).json({ ok: true });
+  });
+  router.post("/access/contacts", requireAdmin, (req, res) => {
+    const body: unknown = req.body;
+    if (!isRecord(body) || typeof body.approve !== "boolean") return res.sendStatus(400);
+    const contact = access.state.requests.find((c) => c.id === body.id);
+    if (!contact) return res.sendStatus(404);
+    const { from, to } = contact,
+      members = [from, to];
+    const rooms = [...access.state.rooms];
+    if (body.approve) {
+      if (!members.every((id) => store.users.has(id))) return res.sendStatus(404);
+      if (!rooms.some((r) => pair(r, from, to)))
+        rooms.push({ name: "DM", members, id: randomUUID(), dm: true, policy: { ...defaults(), ai: "off" } });
+    }
+    const requests = access.state.requests.filter(
+      (c) => c.id !== contact.id && !(body.approve && c.from === to && c.to === from),
+    );
+    access.save({ ...access.state, rooms, requests });
+    res.json({ ok: true });
   });
   router.put("/access/users/:id", requireAdmin, (req, res) => {
     const item = req.body as unknown;
@@ -127,8 +173,18 @@ export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRunti
     if (!isRecord(body)) return res.sendStatus(400);
     const room = { ...body, id: body.id ?? randomUUID() };
     if (!validRoom(room) || !room.members.every((id) => store.users.has(id))) return res.sendStatus(400);
-    if (body.id !== undefined && !access.state.rooms.some((r) => r.id === body.id)) return res.sendStatus(404);
-    access.save({ ...access.state, rooms: [...access.state.rooms.filter((r) => r.id !== room.id), room] });
+    const previous = access.state.rooms.find((r) => r.id === room.id);
+    if (body.id !== undefined && !previous) return res.sendStatus(404);
+    // Never repurpose a DM or swap its participants, even through the generic editor.
+    if (
+      previous &&
+      (previous.dm !== room.dm || (room.dm && !previous.members.every((id) => room.members.includes(id))))
+    )
+      return res.sendStatus(409);
+    if (room.dm && access.state.rooms.some((r) => r.id !== room.id && pair(r, room.members[0]!, room.members[1]!)))
+      return res.sendStatus(409);
+    const requests = access.state.requests.filter((c) => !pair(room, c.from, c.to));
+    access.save({ ...access.state, requests, rooms: [...access.state.rooms.filter((r) => r.id !== room.id), room] });
     res.json(room);
   });
   router.delete("/access/rooms/:id", requireAdmin, (req, res) => {
@@ -136,11 +192,15 @@ export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRunti
     res.json({ ok: true });
   });
   const visible = (id: string) => access.state.rooms.filter((r) => r.members.includes(id));
-  function view(room: Room): VisibleRoom {
+  function view(room: Room, user: string): VisibleRoom {
     const p = effective(room, access.state.identities);
     return {
       id: room.id,
-      name: room.name,
+      name: room.dm ? (store.users.get(room.members.find((id) => id !== user)!)?.username ?? "DM") : room.name,
+      folder: room.folder,
+      dm: room.dm,
+      experts: room.experts,
+      project: room.project,
       ai: p.ai,
       voice: !!runtime.transcribe && p.voice,
       attachments: p.attachments,
@@ -148,15 +208,17 @@ export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRunti
     };
   }
   router.get("/", (req, res) => {
-    res.json(visible(req.authUser!.id).map(view));
+    res.json(visible(req.authUser!.id).map((room) => view(room, req.authUser!.id)));
   });
   router.get("/:id", (req, res) => {
     const room = visible(req.authUser!.id).find((r) => r.id === req.params.id);
     if (!room) return res.sendStatus(404);
-    const lines = access.history(room);
+    const user = req.authUser!.id;
     res.json({
-      ...view(room),
-      lines: lines.map((l) => ({ role: l.role, text: l.text, mine: l.author === req.authUser!.id })),
+      ...view(room, user),
+      ...conversation(access.read(room), user, (id) =>
+        room.members.includes(id) ? store.users.get(id)?.username : undefined,
+      ),
     });
   });
   router.post("/:id/:action", async (req, res) => {
@@ -180,34 +242,56 @@ export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRunti
         const text = await runtime.transcribe(body.audio, job.signal);
         return current() ? res.json({ text }) : res.sendStatus(403);
       }
-      if (req.params.action !== "send" || Object.keys(body).some((k) => !["text", "model", "attachment"].includes(k)))
+      const data = access.read(room);
+      if (req.params.action !== "send") {
+        const status = change(data, room, user.id, req.params.action!, body);
+        if (status !== 200) return res.sendStatus(status);
+        access.store(room, data);
+        return res.json({
+          ok: true,
+          id: req.params.action === "thread" && body.action === "create" ? data.threads.at(-1)?.id : undefined,
+        });
+      }
+      if (Object.keys(body).some((k) => !["text", "model", "attachment", "thread"].includes(k)))
         return res.sendStatus(400);
       if (typeof body.text !== "string" || !body.text.trim() || body.text.length > 16000) return res.sendStatus(400);
-      let text = body.text;
+      const topic = data.threads.find((t) => t.id === body.thread && !t.archived);
+      if (body.thread !== undefined && !topic) return res.sendStatus(404);
+      const intent = invocation(body.text, room.experts, p.ai !== "off");
+      if (!intent || (intent.privateTurn && p.ai === "off")) return res.sendStatus(403);
+      let text = intent.prompt;
       if (body.attachment !== undefined) {
         if (!p.attachments) return res.sendStatus(403);
         if (typeof body.attachment !== "string" || body.attachment.length > 32000) return res.sendStatus(400);
         text += `\n\n---\n${body.attachment}`;
       }
-      const ask = p.ai === "always" || (p.ai === "mention" && /(?:^|\s)@pi\b/i.test(body.text));
-      const model = view(room).models.find((m) => m.role === (body.model === undefined ? "prod" : body.model));
+      const ask = p.ai === "always" || (p.ai === "mention" && intent.requested);
+      const model = view(room, user.id).models.find(
+        (m) => m.role === (body.model === undefined ? p.models[0] : body.model),
+      );
       if ((ask || body.model !== undefined) && !model) return res.sendStatus(403);
-      const lines: Line[] = [{ role: "user", author: user.id, text }];
+      const scope = { thread: topic?.id, owner: intent.privateTurn ? user.id : undefined };
+      const lines: Line[] = [{ id: randomUUID(), ...scope, role: "user", author: user.id, text }];
       if (ask && model) {
         const mcpUrl = p.tools.includes("lookup") ? runtime.lookup?.[user.id] : undefined;
         const tools = p.tools.filter((t) => t !== "lookup" || mcpUrl);
-        const history = access
-          .history(room)
-          .slice(-40)
-          .map((l) => ({ ...l, author: "" }));
+        const history = context(data, topic);
         const answer = await runtime.answer(
-          { roomId: room.id, history, prompt: text, modelId: model.id, tools, mcpUrl },
+          { roomId: room.id, history, prompt: text, speaker: intent.speaker, modelId: model.id, tools, mcpUrl },
           job.signal,
         );
-        lines.push({ role: "assistant", author: "", text: answer });
+        lines.push({
+          id: randomUUID(),
+          ...scope,
+          speaker: intent.speaker,
+          role: "assistant",
+          author: "",
+          text: answer,
+        });
       }
       if (!current()) return res.sendStatus(403);
-      access.append(room, lines);
+      data.lines.push(...lines);
+      access.store(room, data);
       res.json({ ok: true });
     } catch {
       res.status(503).json({ error: "Protected session unavailable" });

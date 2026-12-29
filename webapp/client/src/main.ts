@@ -38,8 +38,8 @@ const TABS: { route: Route; label: () => string; icon: IconName }[] = [
 ];
 
 function showLogin() {
-  if (isAdmin()) {
-    // Dispose all operator-only listeners, modal state and cached session objects.
+  if (state.me) {
+    // Dispose all listeners, open dialogs (including private chat text) and cached session objects.
     history.replaceState(null,"",location.pathname);
     location.reload();
     return;

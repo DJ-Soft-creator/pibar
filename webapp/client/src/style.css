@@ -112,18 +112,6 @@ textarea {
   padding: calc(var(--safe-top) + 4px) calc(var(--safe-right) + 16px) 24px calc(var(--safe-left) + 16px);
 }
 
-.protected-chat, .protected-body {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  height: 100%;
-  min-height: 0;
-}
-.protected-body, .protected-log { flex: 1; }
-.protected-log { overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
-.protected-chat textarea { min-height: 3em; resize: vertical; }
-.protected-chat input { max-width: 100%; }
-
 .page > * {
   max-width: 720px;
   margin-left: auto;

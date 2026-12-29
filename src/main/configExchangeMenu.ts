@@ -1,6 +1,7 @@
 // Webapp sync entries for the session list's view menu (src/main/sessions.ts): sync now, toggle the automatic sync,
 // sign in to the webapp / sign out. Actions: src/main/configExchangeTool.ts, the sync itself: configExchange.ts.
 import { t } from "../shared/i18n";
+import { openChats } from "./sharedChats";
 import type { MenuItem } from "./menu";
 import { autoSyncEnabled, signedIn, webappUser } from "./configExchange";
 import { signInDialog, signOutWithFeedback, syncWithFeedback, toggleAutoSync } from "./configExchangeTool";
@@ -8,6 +9,7 @@ import { signInDialog, signOutWithFeedback, syncWithFeedback, toggleAutoSync } f
 /** Menu entries; the session list redraws itself when a sync brings changes (wireConfigAutoSync) */
 export function configExchangeItems(_refresh?: () => void): MenuItem[] {
   return [
+    { label: t("Shared chats"), onSelect: openChats },
     {
       label: t("Sync with webapp now"),
       desc: t("Names, colours, groups and projects in both directions"),
