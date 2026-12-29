@@ -234,8 +234,10 @@ export function wireConfigAutoSync(refresh: () => void = () => {}) {
   snap = null;
   if (stampConfig()) void saveConfig();
   snap ??= snapshot(state.config);
-  onBeforeConfigSave(() => {
-    stampConfig();
+  onBeforeConfigSave((staged) => {
+    // Never advance the sync baseline for a speculative write.
+    if (staged) stampChanges(staged.draft, snap, staged.at);
+    else stampConfig();
   });
   const enabled = () => shouldAutoSync(autoSyncEnabled(), webappUrl()) && webappToken() !== "";
   const quiet = (r: SyncResult) => {
@@ -244,8 +246,9 @@ export function wireConfigAutoSync(refresh: () => void = () => {}) {
   const debounced = trailingDebounce(() => {
     if (enabled()) void syncNow().then(quiet);
   }, AUTO_SYNC_DELAY);
-  onConfigSaved(() => {
-    if (applying) return;
+  onConfigSaved((staged) => {
+    if (staged) snap = stampChanges(state.config, snap, staged.at).snap;
+    else if (applying) return;
     if (enabled()) debounced.trigger();
     else debounced.cancel();
   });

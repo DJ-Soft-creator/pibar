@@ -1108,6 +1108,26 @@ mod tests {
         assert_eq!(serde_json::to_value(&again).unwrap(), written);
     }
 
+    /// The exact save_config arguments asserted by frontPin.test.ts, through the full-save owner filter and disk.
+    #[test]
+    fn journal_front_pin_survives_reload() {
+        let args: serde_json::Value = serde_json::from_str(include_str!("../../src/main/frontPin.save.json")).unwrap();
+        let mut cfg: AppConfig = serde_json::from_value(args["cfg"].clone()).unwrap();
+        let mut stored = AppConfig::default();
+        stored.ui.bar.pinned = true;
+        crate::barcfg::keep_owned(&stored, &mut cfg);
+        let path = temp_dir("front-pin").join("config.json");
+        write_atomic(&path, &serde_json::to_string_pretty(&cfg).unwrap()).unwrap();
+        let (loaded, err) = read_from(&path);
+        assert!(err.is_none());
+        assert!(loaded.ui.bar.pinned);
+        let meta = serde_json::to_value(loaded.session_meta).unwrap();
+        assert_eq!(meta["h|day"]["tabPin"], true);
+        assert_eq!(meta["h|day"]["tabPos"], 1);
+        assert_eq!(meta["h|other"]["tabPos"], 2);
+        assert_eq!(meta["h|other"]["tabName"], "Keep");
+    }
+
     #[test]
     fn partial_voice_config_loads() {
         let json = r#"{"hosts":[],"voice":{"stt":{"provider":"api","model":"gpt-4o-transcribe"}}}"#;

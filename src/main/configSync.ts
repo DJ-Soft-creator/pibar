@@ -1,9 +1,15 @@
 // Config-save hooks and the pure auto-sync helpers (decision + trailing-edge debounce with injectable timers).
 // state.ts calls prepareConfigSave() before and notifyConfigSaved() after every save; configExchange.ts registers
-// its updatedAt stamping and the debounced webapp sync here — this module imports nothing, so there is no circular
-// import between state.ts and configExchange.ts.
+// its updatedAt stamping and the debounced webapp sync here without a runtime import cycle.
+import type { AppConfig } from "../shared/api";
 
-type Listener = () => void;
+/** A staged write stamps the draft first and the committed state only after success, with the same clock. */
+interface StagedSave {
+  draft: AppConfig;
+  at: number;
+}
+
+type Listener = (staged?: StagedSave) => void;
 const listeners = new Set<Listener>();
 const preparers = new Set<Listener>();
 
@@ -14,8 +20,8 @@ export function onBeforeConfigSave(cb: Listener): () => void {
 }
 
 /** Called by saveConfig() in state.ts before the config goes to the Rust core */
-export function prepareConfigSave() {
-  for (const cb of preparers) cb();
+export function prepareConfigSave(staged?: StagedSave) {
+  for (const cb of preparers) cb(staged);
 }
 
 /** Register a listener for config saves; returns a function that removes it again */
@@ -25,8 +31,8 @@ export function onConfigSaved(cb: Listener): () => void {
 }
 
 /** Called by saveConfig() in state.ts after every successful config save */
-export function notifyConfigSaved() {
-  for (const cb of listeners) cb();
+export function notifyConfigSaved(staged?: StagedSave) {
+  for (const cb of listeners) cb(staged);
 }
 
 /** Whether a silent auto-sync may run at all: toggle on and a webapp URL set */

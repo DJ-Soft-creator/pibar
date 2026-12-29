@@ -36,15 +36,46 @@ export const state = {
   },
 };
 
-/**
- * Save the settings as they are in `state.config`: the webapp sync stamps changed session metadata, groups and
- * projects (updatedAt) first, and its listeners follow the save afterwards (the registry in configSync.ts keeps
- * state.ts free of a circular import back to configExchange.ts).
- */
-export async function saveConfigStrict() {
+// Queue operations, not snapshots: a save requested during a staged write must see its final outcome.
+let saves: Promise<void> = Promise.resolve();
+
+function enqueueSave<T>(write: () => Promise<T>): Promise<T> {
+  const result = saves.then(write);
+  // Only the queue recovers here. The caller still receives its own error.
+  saves = result.then(
+    () => {},
+    () => {},
+  );
+  return result;
+}
+
+async function writeLiveConfig() {
   prepareConfigSave();
   await api.saveConfig(state.config);
   notifyConfigSaved();
+}
+
+export function saveConfigStrict() {
+  return enqueueSave(writeLiveConfig);
+}
+
+/** Stage a private write at the head of the queue. A null commit skips the save entirely. */
+export function saveConfigChange(stage: (draft: AppConfig) => (() => boolean) | null): Promise<boolean> {
+  return enqueueSave(async () => {
+    const draft = structuredClone(state.config);
+    const commit = stage(draft);
+    if (!commit) return false;
+    const staged = { draft, at: Date.now() };
+    prepareConfigSave(staged);
+    await api.saveConfig(draft);
+    if (!commit()) {
+      // IPC cannot be cancelled. Restore current settings on disk before releasing the queue, never in memory.
+      await writeLiveConfig();
+      return false;
+    }
+    notifyConfigSaved(staged);
+    return true;
+  });
 }
 
 export async function saveConfig() {

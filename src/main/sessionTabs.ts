@@ -30,7 +30,7 @@ import { t } from "../shared/i18n";
 import { isPendingKey, pendingIdOf } from "../shared/pendingSessions";
 import { sessionProject } from "../shared/subprojects";
 import { isWorking } from "./activity";
-import { saveConfig, saveConfigStrict, state } from "./state";
+import { saveConfig, saveConfigChange, state } from "./state";
 
 /**
  * What a tab shows, decoupled from the DOM so the rule can be tested (sessionTabs.test.ts): the marks and the
@@ -174,30 +174,45 @@ export function frontPinPlan(
 
 /**
  * Pin `key` and move it to the front of the tab bar, but only when other pinned tabs exist (see frontPinPlan).
- * The change goes into a deep clone of the config first and is swapped into `state.config` only for the save;
- * on failure the previous config is restored and the error rethrown, so live state is never left half-changed.
- * Returns false (and changes nothing) when there is no other pinned tab or `key` is already first.
+ * The tab may close, change key or be replaced while queued or during IPC. A competing unpin, drag or deletion
+ * also cancels the whole ordering. Other changes (even a replacement meta with a new name) survive the merge.
  */
 export async function applyFrontPin(key: string): Promise<boolean> {
-  const previous = state.config;
-  const plan = frontPinPlan(previous.sessionMeta ?? {}, key);
-  if (!plan || !plan.size) return false;
-  const candidate = JSON.parse(JSON.stringify(previous)) as typeof previous;
-  const metas = (candidate.sessionMeta ??= {});
-  for (const [k, pos] of plan) {
-    const m = (metas[k] ??= {});
-    m.tabPos = pos;
-    if (k === key) m.tabPin = true;
-  }
-  state.config = candidate;
-  try {
-    await saveConfigStrict();
-  } catch (e) {
-    state.config = previous;
-    throw e;
-  }
-  renderSessionTabs();
-  return true;
+  const owner = state.tabs.get(key);
+  if (!owner) return false;
+  const config = state.config;
+  const current = () => state.config === config && state.tabs.get(key) === owner && owner.key === key;
+  const guard = (k: string) => {
+    const before = config.sessionMeta?.[k];
+    const { tabPin, tabPos } = before ?? {};
+    return () => {
+      const live = config.sessionMeta?.[k];
+      return !(before && !live) && live?.tabPin === tabPin && live?.tabPos === tabPos;
+    };
+  };
+  const targetUnchanged = guard(key);
+  const saved = await saveConfigChange((draft) => {
+    if (!current() || !targetUnchanged()) return null;
+    const plan = frontPinPlan(draft.sessionMeta ?? {}, key);
+    if (!plan?.size) return null;
+    const unchanged = [...plan.keys()].map(guard);
+    const apply = (metas: typeof config.sessionMeta) => {
+      for (const [k, pos] of plan) {
+        const m = (metas[k] ??= {});
+        m.tabPos = pos;
+        if (k === key) m.tabPin = true;
+      }
+    };
+    apply(draft.sessionMeta);
+    return () => {
+      if (!current() || !unchanged.every((check) => check())) return false;
+      if (Object.keys(config.sessionMeta).some((k) => !plan.has(k) && isTabPinned(k))) return false;
+      apply(config.sessionMeta);
+      return true;
+    };
+  });
+  if (saved) renderSessionTabs();
+  return saved;
 }
 
 /** Move `key` so that it stands before the key at `to` of the original list (`to` = length: at the end). Pure. */

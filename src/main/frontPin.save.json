@@ -1,0 +1,20 @@
+{
+  "cfg": {
+    "hosts": [],
+    "ui": { "showTools": true },
+    "projects": [
+      {
+        "id": "p",
+        "name": "Project",
+        "hostId": "h",
+        "dir": "~",
+        "collapsed": false,
+        "daily": { "pattern": "Day", "switchAt": "06:00", "night": "ask" }
+      }
+    ],
+    "sessionMeta": {
+      "h|day": { "name": "Day", "tabPin": true, "tabPos": 1 },
+      "h|other": { "tabPin": true, "tabPos": 2, "tabName": "Keep" }
+    }
+  }
+}
