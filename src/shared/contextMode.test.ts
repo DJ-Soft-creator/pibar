@@ -6,6 +6,7 @@ import {
   isContextMode,
   parseContextStatus,
   startContextMode,
+  subsessionContext,
   isContextNotice,
 } from "./contextMode";
 
@@ -27,6 +28,16 @@ describe("context mode", () => {
   it("keeps the section choice when the mode changes and accepts English wording", () => {
     expect(parseContextStatus("private · ohne docs")).toEqual({ mode: "private", stripped: ["docs"] });
     expect(parseContextStatus("public · without docs, rules").stripped).toEqual(["docs", "rules"]);
+  });
+
+  it("passes the exact public strip set, including an explicit empty one", () => {
+    expect(JSON.parse(subsessionContext("public", ["docs", "custom", "docs"]))).toEqual({
+      mode: "public",
+      stripped: ["docs", "custom"],
+    });
+    expect(JSON.parse(subsessionContext("public", []))).toEqual({ mode: "public", stripped: [] });
+    expect(subsessionContext("", [])).toBe("");
+    expect(() => subsessionContext("public", ["docs\n/mode private"])).toThrow();
   });
 
   it("builds the commands Pi's extension expects", () => {

@@ -486,6 +486,8 @@ pub struct SessionMeta {
     pub context_mode: String,
     /// Sections the extension leaves out in public mode; applied again when the session is opened
     pub context_stripped: Vec<String>,
+    /// Explicit empty strip set. A legacy empty Vec means use mode-guard's defaults.
+    pub context_keep_all: bool,
     /// Manual position in the list ("Own order"): higher = further down, 0 = not arranged yet
     pub order: f64,
     /// Unread: set in the session menu or by a run that settled unseen. The row and the ✓ counters of the list keep

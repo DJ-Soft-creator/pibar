@@ -261,6 +261,8 @@ export interface SessionMeta {
   contextMode?: "private" | "public";
   /** Sections the mode-guard extension leaves out in public mode, saved with the session */
   contextStripped?: string[];
+  /** Distinguish an intentional /keep of every section from an older config's default empty Vec. */
+  contextKeepAll?: boolean;
   pinned?: boolean;
   /** Colour name, see COLORS in src/shared/sessionColors.ts */
   color?: string;
@@ -875,6 +877,7 @@ export const api = {
     publicMode = false,
     temperature?: number | null,
     prompts: PromptFiles = {},
+    subsessionContext = "",
   ) =>
     invoke<number>("bg_start", {
       hostId,
@@ -886,6 +889,7 @@ export const api = {
       thinking: thinking ?? null,
       tools: tools ?? null,
       publicMode,
+      subsessionContext,
       temperature: temperature ?? null,
       appendPrompt: prompts.append ?? null,
       systemPrompt: prompts.system ?? null,

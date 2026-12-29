@@ -297,6 +297,7 @@ async fn bg_start(
     thinking: Option<String>,
     tools: Option<Vec<String>>,
     public_mode: Option<bool>,
+    subsession_context: Option<String>,
     temperature: Option<f64>,
     append_prompt: Option<String>,
     system_prompt: Option<String>,
@@ -306,6 +307,10 @@ async fn bg_start(
     // the flag of Pi's mode-guard extension: reduce the context already in the detached run
     if public_mode.unwrap_or(false) {
         args.push("--public-mode".into());
+    }
+    if let Some(value) = subsession_context.filter(|v| !v.is_empty()) {
+        args.push("--subsession-context".into());
+        args.push(value);
     }
     // the flag of PiBar's temperature extension: the sampling temperature of the detached run
     if let Some(v) = temperature.filter(|v| v.is_finite() && (0.0..=2.0).contains(v)) {

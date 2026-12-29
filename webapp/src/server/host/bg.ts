@@ -83,6 +83,7 @@ export interface BgStartOptions {
   thinking?: string | null;
   tools?: string[] | null;
   publicMode?: boolean;
+  subsessionContext?: string;
   temperature?: number | null;
   /** Prompt file added to Pi's own system prompt (agent prompt, project specification) */
   appendPrompt?: string | null;
@@ -94,6 +95,7 @@ export function bgArgs(o: BgStartOptions, toolArgs: (t: string[] | null) => stri
   const args = ["--session", o.session];
   // the flag of Pi's mode-guard extension: reduce the context already in the detached run
   if (o.publicMode) args.push("--public-mode");
+  if (o.subsessionContext) args.push("--subsession-context",o.subsessionContext);
   // the flag of PiBar's temperature extension: the sampling temperature of the detached run
   const temp = o.temperature;
   if (typeof temp === "number" && Number.isFinite(temp) && temp >= 0 && temp <= 2) args.push("--temperature", String(temp));

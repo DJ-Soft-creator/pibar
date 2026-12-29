@@ -20,6 +20,7 @@ import {
   CONTEXT_SECTIONS,
   contextModeCommand,
   contextSectionCommand,
+  subsessionContext,
   isContextMode,
   parseContextStatus,
   startContextMode,
@@ -266,6 +267,8 @@ export class ChatSession {
     this.cb.changed();
     const task = this.start.task;
     if (task && !joined) {
+      if (this.start.meta?.contextMode === "public" && (!this.contextAvailable() || this.contextMode !== "public"))
+        throw new Error(t("Public context not confirmed"));
       this.start.task = undefined;
       await this.send(task);
     }
@@ -344,6 +347,21 @@ export class ChatSession {
     const n = parseLimit(this.meta.parallel);
     if (n === undefined || !this.alive || this.detached || !this.handle || !this.subsessionAvailable()) return;
     await this.extensionCommand(`/subsession-parallel ${n}`).catch(() => false);
+  }
+
+  /** Hand over the live mode immediately before a task, after session_start and any /strip or /keep. */
+  private async childContext() {
+    if (!this.subsessionAvailable()) return "";
+    if (this.contextAvailable() && !this.contextMode) await this.quiet.during(() => this.extensionCommand("/mode"));
+    const mode = this.contextMode || this.meta?.contextMode || this.startContextMode();
+    if (!this.commands.some(c => c.name === "subsession-context")) {
+      if (mode === "public") throw new Error(t("Update the subsession extension before sending in public mode."));
+      return "";
+    }
+    if (this.contextAvailable() && !this.contextMode) throw new Error(t("Public context not confirmed"));
+    const value = subsessionContext(mode, this.contextStripped);
+    if (value && !(await this.extensionCommand(`/subsession-context ${value}`))) throw new Error(t("Public context not confirmed"));
+    return value;
   }
 
   /** Install the subsession extension on the host and start Pi again so it loads it */
@@ -564,6 +582,7 @@ export class ChatSession {
     await this.saveMeta({
       contextMode: isContextMode(this.contextMode) && this.contextMode !== this.startContextMode() ? this.contextMode : undefined,
       contextStripped: this.contextStripped.length ? [...this.contextStripped] : undefined,
+      contextKeepAll: this.contextMode === "public" && !this.contextStripped.length,
     });
   }
 
@@ -573,13 +592,13 @@ export class ChatSession {
   async applyContext() {
     const mode: ContextMode = this.meta.contextMode || this.startContextMode();
     const stripped = this.meta.contextStripped ?? [];
-    if ((!mode && !stripped.length) || !this.contextAvailable()) return;
+    if ((!mode && !stripped.length && !this.meta.contextKeepAll) || !this.contextAvailable()) return;
     try {
       if (mode && (await this.extensionCommand(contextModeCommand(mode)))) this.contextMode = mode;
       this.contextApplied = true;
-      if (stripped.length) {
+      if (stripped.length || this.meta.contextKeepAll) {
         const set = new Set(stripped);
-        for (const name of CONTEXT_SECTIONS) await this.extensionCommand(contextSectionCommand(name, !set.has(name)));
+        for (const name of new Set([...CONTEXT_SECTIONS,...this.contextStripped,...stripped])) await this.extensionCommand(contextSectionCommand(name, !set.has(name)));
         this.contextStripped = [...set];
       }
     } catch {
@@ -749,6 +768,7 @@ export class ChatSession {
     }
     if (!this.streaming) await this.rememberFiles();
     await this.settling.catch(() => {});
+    await this.childContext();
     const cmd: { type: "prompt"; [k: string]: unknown } = { type: "prompt", message: this.message(text) };
     if (images.length) cmd.images = images.map((i) => ({ type: "image", data: i.data, mimeType: i.mimeType }));
     if (this.streaming) cmd.streamingBehavior = when;
@@ -794,6 +814,7 @@ export class ChatSession {
     const modelId = saved.model?.id || this.model?.id;
     const thinking = saved.thinking || this.thinkingLevel;
     try {
+      const childContext = await this.childContext();
       const handle = await api.bgStart(
         this.target.hostId,
         this.target.cwd || "~",
@@ -807,6 +828,7 @@ export class ChatSession {
         this.tempAvailable() ? this.temperature : null,
         // project prompt and agent prompt also for the detached run
         await this.promptFiles(),
+        childContext,
       );
       this.startRun(handle);
       await this.saveMeta({ backgroundAt: Date.now() });

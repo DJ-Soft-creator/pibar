@@ -5,7 +5,7 @@
 import { api, type AgentInfo, type RewindChange, type SessionInfo } from "@shared/api";
 import { branchesAt, branchFamily } from "@shared/branches";
 import { copyText, errMsg, h, openModal, toast } from "@shared/dom";
-import { splitScreenText, stripAnswerStyle, thinkingLabel } from "@shared/format";
+import { roleModel, splitScreenText, stripAnswerStyle, thinkingLabel } from "@shared/format";
 import { t } from "@shared/i18n";
 import { stripPlanMode } from "@shared/planMode";
 import { resolveAgentModel, resolveAgentThinking } from "@shared/subagents";
@@ -278,8 +278,9 @@ export function subagentDialog(v: ChatView) {
             groups.set(m.provider, g);
             opts.push(g);
           }
-          g.append(h("option", { value: `${m.provider}/${m.id}` }, m.name || m.id));
+          g.append(h("option", { value: `${m.provider}/${m.id}` }, roleModel(m.id,m.name || m.id)));
         }
+        opts.push(h("option", { disabled:true },t("QS (unassigned)")));
         modelSel.replaceChildren(...opts);
         modelSel.value = a?.model ? "agent" : "session";
         fillThinking();
@@ -349,6 +350,9 @@ async function openAgentSession(v: ChatView, agent: AgentInfo, task: string, cho
     meta: {
       name: agent.name,
       parentKey: s.key ?? undefined,
+      contextMode: s.contextMode || s.startContextMode() || undefined,
+      contextStripped: s.contextMode ? [...s.contextStripped] : undefined,
+      contextKeepAll: s.contextMode === "public" && !s.contextStripped.length,
       agentName: agent.name,
       agentPrompt: prompt,
       tools: agent.tools ?? undefined,

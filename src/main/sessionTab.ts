@@ -8,6 +8,7 @@ import {
   CONTEXT_SECTIONS_COMMAND,
   contextModeCommand,
   contextSectionCommand,
+  subsessionContext,
   isContextMode,
   parseContextStatus,
   startContextMode,
@@ -526,10 +527,10 @@ export class SessionTab {
   }
 
   /** The session's history from its file, without Pi, and a banner to take the session over */
-  private async showReadOnly(lock: SessionLock) {
+  private async showReadOnly(lock: SessionLock, loaded?: string) {
     this.readOnly = lock;
     this.alive = false;
-    const text = await api.readSessionFile(this.hostId, this.sessionPath ?? "");
+    const text = loaded ?? (await api.readSessionFile(this.hostId, this.sessionPath ?? ""));
     if (lock.holder === "subsession") this.followSubsession(text);
     keepScroll(() => this.renderReadOnly(lock, text));
     this.cb.onStateChange(this);
@@ -631,6 +632,7 @@ export class SessionTab {
       this.followTimer = undefined;
       const lock = this.readOnly;
       if (!lock || lock.holder !== "subsession") return;
+      if (state.active !== this || document.hidden) return this.followSubsession(shown);
       const run = subsessionRunning(this.hostId, this.sessionPath ?? "");
       // without an open parent: try to open it every 10 s
       if (run === "done" || (run === "unknown" && ++this.followTicks % 5 === 0)) {
@@ -639,8 +641,9 @@ export class SessionTab {
         return;
       }
       const text = await api.readSessionFile(this.hostId, this.sessionPath ?? "").catch(() => shown);
-      if (text === shown) return this.followSubsession(shown);
-      await this.showReadOnly(lock);
+      if (this.readOnly !== lock) return;
+      if (text === shown || state.active !== this) return this.followSubsession(shown);
+      await this.showReadOnly(lock, text);
     }, 2000);
   }
 
@@ -832,6 +835,22 @@ export class SessionTab {
     }
   }
 
+  /** Hand over the live mode immediately before a task, after session_start and any /strip or /keep. */
+  private async childContext() {
+    if (!this.subsessionAvailable()) return "";
+    if (this.contextAvailable() && !this.contextMode) await this.quiet.during(() => this.extensionCommand("/mode"));
+    const mode = this.contextMode || state.config.sessionMeta?.[this.key]?.contextMode || this.startContextMode();
+    if (!this.commands.some((c) => c.name === "subsession-context")) {
+      if (mode === "public") throw new Error(t("Update the subsession extension before sending in public mode."));
+      return "";
+    }
+    if (this.contextAvailable() && !this.contextMode) throw new Error(t("Public context not confirmed"));
+    const value = subsessionContext(mode, this.contextStripped);
+    if (value && !(await this.extensionCommand(`/subsession-context ${value}`)))
+      throw new Error(t("Public context not confirmed"));
+    return value;
+  }
+
   /** Pi's statistics for the whole session (get_session_stats) */
   sessionStats(): Promise<PiSessionStats> {
     return api.pi(this.handle, { type: "get_session_stats" });
@@ -858,6 +877,7 @@ export class SessionTab {
     // the state before this message, so "go back" can restore the files Pi is about to change
     if (!this.streaming) await this.rememberFiles();
     await this.settling.catch(() => {});
+    await this.childContext();
     // Pi drops images silently for a model it has listed as text only: say so instead of letting the model guess
     const blind = images.length ? imageProblem(this.model) : "";
     if (blind) toast(blind, "err", 15000);
@@ -946,6 +966,7 @@ export class SessionTab {
     // before detaching: the live process knows model and thinking level of the session
     const choice = await this.runChoice();
     try {
+      const childContext = await this.childContext();
       await this.detach();
       const handle = await api.bgStart(
         this.hostId,
@@ -962,6 +983,7 @@ export class SessionTab {
         this.tempAvailable() ? this.temperature : null,
         // project prompt and agent prompt also for the detached run
         await this.promptFiles(),
+        childContext,
       );
       this.startRun(handle);
       this.cb.onBackground?.(this, true);
@@ -1267,8 +1289,10 @@ export class SessionTab {
     if (isContextMode(this.contextMode) && this.contextMode !== this.startContextMode())
       m.contextMode = this.contextMode;
     else delete m.contextMode;
-    if (this.contextStripped.length) m.contextStripped = [...this.contextStripped];
+    if (this.contextStripped.length || this.contextMode === "public") m.contextStripped = [...this.contextStripped];
     else delete m.contextStripped;
+    if (this.contextMode === "public" && !this.contextStripped.length) m.contextKeepAll = true;
+    else delete m.contextKeepAll;
     if (!Object.keys(m).length) delete all[key];
     saveConfig();
   }
@@ -1291,7 +1315,7 @@ export class SessionTab {
     const saved = state.config.sessionMeta?.[this.key];
     const mode: ContextMode = saved?.contextMode || this.startContextMode();
     const stripped = saved?.contextStripped ?? [];
-    if (!mode && !stripped.length) return;
+    if (!mode && !stripped.length && !saved?.contextKeepAll) return;
     if (!this.contextAvailable()) {
       this.contextPending = true;
       this.scheduleContextRetry();
@@ -1301,10 +1325,10 @@ export class SessionTab {
     try {
       if (mode && (await this.extensionCommand(contextModeCommand(mode)))) this.contextMode = mode;
       this.contextApplied = true;
-      if (stripped.length) {
+      if (stripped.length || saved?.contextKeepAll) {
         const stripped_ = new Set(stripped);
         // name every section: only that way a section the user brought back stays in
-        for (const name of CONTEXT_SECTIONS)
+        for (const name of new Set([...CONTEXT_SECTIONS, ...this.contextStripped, ...stripped]))
           await this.extensionCommand(contextSectionCommand(name, !stripped_.has(name)));
         this.contextStripped = [...stripped_];
       }

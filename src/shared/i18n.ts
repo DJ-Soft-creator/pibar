@@ -17,6 +17,9 @@ const de = {
   "Only admins can access hosts. Grant protected sessions separately.":
     "Nur Admins haben Hostzugriff. Geschützte Sessions separat freigeben.",
   Permissions: "Rechte",
+  "Public context not confirmed": "Öffentlicher Kontext nicht bestätigt",
+  "Update the subsession extension before sending in public mode.":
+    "Vor dem Senden im öffentlichen Modus bitte die Subsession-Erweiterung aktualisieren.",
   // general
   Cancel: "Abbrechen",
   Save: "Speichern",

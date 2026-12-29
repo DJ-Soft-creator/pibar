@@ -43,6 +43,7 @@ export function registerBgCommands(registry: CommandRegistry, pi: PiManager) {
           thinking: argOptString(args, "thinking") || null,
           tools: argOptStringArray(args, "tools"),
           publicMode: argOptBool(args, "publicMode", false),
+          subsessionContext: argOptString(args,"subsessionContext"),
           temperature: typeof temperature === "number" ? temperature : null,
           appendPrompt: argOptString(args, "appendPrompt") || null,
           systemPrompt: argOptString(args, "systemPrompt") || null,

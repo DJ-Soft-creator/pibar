@@ -18,6 +18,7 @@ export const COPIED_SETTINGS = [
   "group",
   "contextMode",
   "contextStripped",
+  "contextKeepAll",
   "tools",
   "background",
   "chatMode",

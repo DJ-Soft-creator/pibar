@@ -43,6 +43,13 @@ export function parseContextStatus(text: string | undefined | null): ContextStat
   return { mode, stripped: [...new Set(stripped)] };
 }
 
+/** Serialize only extension section names, never prompt contents or arbitrary slash commands. */
+export function subsessionContext(mode: ContextMode, stripped: string[]): string {
+  if (!mode) return "";
+  if (!stripped.every((name) => /^[a-z][a-z0-9_]*$/i.test(name))) throw new Error("Invalid context section");
+  return JSON.stringify({ mode, stripped: [...new Set(stripped)] });
+}
+
 /** RPC prompt text that switches the extension to private or public */
 export function contextModeCommand(mode: "private" | "public"): string {
   return `/mode ${mode}`;

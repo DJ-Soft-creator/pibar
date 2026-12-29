@@ -244,7 +244,85 @@ function cleanModel(v: unknown): string | undefined {
   return s && !/\s/.test(s) ? s : undefined;
 }
 
+interface InheritedContext {
+  mode: "public" | "private";
+  stripped: string[];
+}
+
+function contextValue(raw: string): InheritedContext {
+  const value = JSON.parse(raw);
+  if ((value?.mode !== "public" && value?.mode !== "private") || !Array.isArray(value.stripped) ||
+      !value.stripped.every((name: unknown) => typeof name === "string" && /^[a-z][a-z0-9_]*$/i.test(name)))
+    throw Error("Invalid subsession context");
+  return { mode: value.mode, stripped: [...new Set<string>(value.stripped)] };
+}
+
+/** RPC input is attached AFTER session_start. Never send the task until mode-guard actually reports the
+ * requested status. A missing command must not fall through to a model as an ordinary slash prompt. */
+export function contextHandshake(context: InheritedContext, task: string, send: (cmd: any) => void) {
+  let id = 0;
+  let status = "";
+  let phase: "commands" | "public" | "sections" | "private" | "context" | "task" | "running" = "commands";
+  const commands: string[] = [];
+  const prompt = (message: string) => send({ type: "prompt", id: String(++id), message });
+  const forward = () => {
+    phase = "context";
+    prompt("/subsession-context " + JSON.stringify(context));
+  };
+  const stripped = () => {
+    const names = status.match(/\bpublic\b.*?\b(?:ohne|without)\s+(.+)$/i)?.[1];
+    if (!names) throw Error("No public mode-guard confirmation");
+    return names === "—" ? [] : names.split(",").map(x => x.trim());
+  };
+  send({ type: "get_commands", id: "0" });
+  return (event: any) => {
+    if (event.method === "setStatus" && event.statusKey === "mode-guard") status = event.statusText ?? "";
+    if (event.type === "agent_settled" && phase === "running") return "done";
+    if (event.type !== "response" || event.id !== String(id)) return;
+    if (!event.success) throw Error("Subsession RPC failed");
+    if (phase === "commands") {
+      const available = new Set(event.data.commands.map((c: any) => c.name));
+      if (!["mode", "strip", "keep", "subsession-context"].every(c => available.has(c)))
+        throw Error("Missing mode-guard or outdated subsession extension");
+      phase = "public";
+      status = "";
+      prompt("/mode public");
+      return;
+    }
+    if (phase === "task") {
+      if (event.data?.disposition === "handled") throw Error("Task was handled as a command");
+      phase = "running";
+      return "started";
+    }
+    if (event.data?.disposition !== "handled") throw Error("Context command not handled");
+    if (phase === "context") {
+      phase = "task";
+      prompt(task.trimStart().startsWith("/") ? "Task: " + task : task);
+      return;
+    }
+    if (phase === "private") {
+      if (!/\bprivate\b/.test(status)) throw Error("No private mode-guard confirmation");
+      forward();
+      return;
+    }
+    if (phase === "public") {
+      const initial = stripped();
+      for (const s of context.stripped) if (!initial.includes(s)) commands.push("/strip " + s);
+      for (const s of initial) if (!context.stripped.includes(s)) commands.push("/keep " + s);
+      phase = "sections";
+    }
+    const command = commands.shift();
+    if (command) { prompt(command); return; }
+    const actual = stripped();
+    if (actual.length !== context.stripped.length || !context.stripped.every(s => actual.includes(s)))
+      throw Error("Subsession strip list did not match");
+    if (context.mode === "private") { phase = "private"; prompt("/mode private"); }
+    else forward();
+  };
+}
+
 interface Parent {
+  context?: InheritedContext;
   file: string | undefined;
   cwd: string;
   model: string | undefined;
@@ -291,6 +369,7 @@ function createSessionFile(parent: Parent, cwd: string, agent: string, task: str
     timestamp,
     cwd,
     pibarParent: parent.file ?? null,
+    pibarContext: parent.context,
     pibarAgent: agent || null,
     pibarTask: clip(task, 300),
   };
@@ -348,7 +427,8 @@ async function runOne(
   if (note) run.note = note;
   update(run);
 
-  const args = ["--mode", "json", "-p", "--session", file, "--subsession-parallel", String(parent.limit)];
+  const args = parent.context ? ["--mode", "rpc"] : ["--mode", "json", "-p"];
+  args.push("--session", file, "--subsession-parallel", String(parent.limit));
   if (model) args.push(...modelArgs(model));
   if (thinking) args.push("--thinking", thinking);
   if (agent?.tools?.length) args.push("--tools", agent.tools.join(","));
@@ -360,7 +440,8 @@ async function runOne(
     fs.writeFileSync(promptFile, agent.systemPrompt, { mode: 0o600 });
     args.push("--append-system-prompt", promptFile);
   }
-  args.push(agent ? `Task: ${input.task}` : input.task);
+  const task = agent ? `Task: ${input.task}` : input.task;
+  if (!parent.context) args.push(task);
 
   const messages: any[] = [];
   let stderr = "";
@@ -369,7 +450,15 @@ async function runOne(
   try {
     const code = await new Promise<number>((resolve) => {
       const inv = piInvocation(args);
-      const proc = spawn(inv.command, inv.args, { cwd, shell: false, stdio: ["ignore", "pipe", "pipe"] });
+      const proc = spawn(inv.command, inv.args, { cwd, shell: false, stdio: ["pipe", "pipe", "pipe"],
+        env: parent.context ? { ...process.env, PI_MODE: parent.context.mode } : process.env });
+      let complete = !parent.context;
+      const fail = (why: string) => { run.error = why; proc.kill("SIGKILL"); };
+      const startup = parent.context ? setTimeout(() => fail("Subsession context timed out"), 30000) : undefined;
+      proc.stdin.on("error", () => { if (!complete) fail("Subsession input closed"); });
+      const handshake = parent.context ? contextHandshake(parent.context, task,
+        cmd => proc.stdin.write(JSON.stringify(cmd) + "\n")) : undefined;
+      if (!handshake) proc.stdin.end();
       // PiBar's session lock: the run's pid, so PiBar opens the session read only while it works
       try {
         fs.mkdirSync(path.dirname(lock), { recursive: true });
@@ -384,6 +473,17 @@ async function runOne(
         try {
           ev = JSON.parse(l);
         } catch {
+          return;
+        }
+        if (handshake) {
+          try {
+            const result = handshake(ev);
+            if (result === "started") clearTimeout(startup);
+            if (result === "done") { complete = true; proc.stdin.end(); }
+          } catch (e) { fail(String(e)); return; }
+        }
+        if (handshake && ev.type === "extension_ui_request" && ["select","confirm","input","editor"].includes(ev.method)) {
+          fail("Subsession needs interactive confirmation");
           return;
         }
         if (ev.type !== "message_end" || !ev.message) return;
@@ -407,6 +507,7 @@ async function runOne(
         run.preview = clip(finalText(messages), 400);
         update(run);
       };
+      proc.stdout.setEncoding("utf8");
       proc.stdout.on("data", (d) => {
         buf += d.toString();
         const parts = buf.split("\n");
@@ -418,7 +519,8 @@ async function runOne(
       });
       proc.on("close", (c) => {
         if (buf.trim()) line(buf);
-        resolve(c ?? 0);
+        clearTimeout(startup);
+        resolve(complete ? (c ?? 1) : 1);
       });
       proc.on("error", (e) => {
         stderr += String(e);
@@ -520,7 +622,15 @@ const parameters = {
 
 export default function (pi: any) {
   let limit: number | undefined;
+  let context: InheritedContext | undefined;
+  pi.registerCommand("subsession-context", {
+    description: "PiBar: context mode and stripped sections for child sessions",
+    handler: async (args: string) => { context = contextValue(args); },
+  });
 
+  pi.registerFlag("subsession-context", {
+    description: "PiBar: context mode and stripped sections for detached runs", type: "string", default: "",
+  });
   pi.registerFlag("subsession-parallel", {
     description: "How many subsessions of one call work at once (1–16, default 4)",
     type: "string",
@@ -528,6 +638,8 @@ export default function (pi: any) {
   });
 
   pi.on("session_start", () => {
+    const raw = pi.getFlag?.("subsession-context");
+    context = raw ? contextValue(raw) : undefined;
     const v = parseLimit(pi.getFlag?.("subsession-parallel"));
     if (v !== undefined) limit = v;
   });
@@ -568,6 +680,7 @@ export default function (pi: any) {
     async execute(_id: string, params: any, signal: AbortSignal | undefined, onUpdate: any, ctx: any) {
       const agents = discoverAgents(ctx.cwd);
       const parent: Parent = {
+        context,
         file: ctx.sessionManager?.getSessionFile?.() ?? undefined,
         cwd: ctx.cwd,
         model: ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : undefined,

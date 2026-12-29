@@ -104,7 +104,9 @@ export class LlmGate {
       this.cancel(handle);
       return { type: "response", command: "abort", success: true };
     }
-    if (cmd.type !== "prompt") return this.pi.send(handle, cmd);
+    // PiBar's internal privacy handshake must finish before the real prompt may enter the queue.
+    if (cmd.type !== "prompt" || (typeof cmd.message === "string" && cmd.message.startsWith("/subsession-context ")))
+      return this.pi.send(handle, cmd);
     const held = this.held.get(handle);
     if (held?.cmd) {
       held.more.push(cmd);

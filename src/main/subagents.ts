@@ -2,7 +2,7 @@
 // (tool events, shared/subagents.ts), runs of PiBar's subsession extension (sessions of their own, linked by the
 // header `pibarParent`) and child sessions PiBar starts itself with an agent definition ("New subagent …" in the
 // session menu, agents read by src-tauri/src/agents.rs).
-import { thinkingLabel } from "../shared/format";
+import { roleModel, thinkingLabel } from "../shared/format";
 import { api, type AgentInfo } from "../shared/api";
 import { h, errMsg, openModal, toast } from "../shared/dom";
 import { t } from "../shared/i18n";
@@ -18,7 +18,7 @@ import {
 import { levelsFor } from "../shared/thinkingLevels";
 import { isWorking } from "./activity";
 import { metaOf, refKey, setMeta } from "./sessionGroups";
-import { activate, adoptSessionFile, loadSessions, openSession, tabCallbacks, type ListRow } from "./sessions";
+import { activate, adoptSessionFile, openSession, tabCallbacks, type ListRow } from "./sessions";
 import { SessionTab, type TabCallbacks } from "./sessionTab";
 import { state } from "./state";
 
@@ -102,9 +102,13 @@ export function sessionKids(
     const runs = c.runs.filter((r) => !r.sessionFile || !listed.has(r.sessionFile));
     if (runs.length) calls.push([id, { ...c, runs }]);
   }
-  // a new subsession file the list does not know yet: read the list again (not more often than every few seconds)
-  if (row.ref.tab && calls.some(([, c]) => c.runs.some((r) => r.sessionFile && going.has(r.sessionFile))))
-    refreshSoon(row.ref.tab);
+  // The live row already opens the child. The normal onSettled refresh discovers its file;
+  // never poll the host's entire session list from the render path.
+  const parent = row.ref.tab;
+  if (parent && !parent.sessionPath && going.size && !adopting.has(parent)) {
+    adopting.add(parent);
+    window.setTimeout(() => void adoptSessionFile(parent), 800);
+  }
   if (!kids.length && !calls.length) return null;
   const closed = !!metaOf(key).kidsCollapsed;
   const kidWorking = (k: ListRow) => !!k.running || isWorking(k.ref.tab ?? undefined) || going.has(k.ref.path);
@@ -166,20 +170,7 @@ export async function installSubsession(tab: SessionTab): Promise<void> {
   }
 }
 
-/**
- * Read a host's session list again soon – a subsession just got its file (at most every 3 s per host). A parent that
- * is a new session learns its own file first, so it does not show up twice (its tab and its file).
- */
-const refreshAt = new Map<string, number>();
-function refreshSoon(parent: SessionTab): void {
-  const now = Date.now();
-  if (now - (refreshAt.get(parent.hostId) ?? 0) < 3000) return;
-  refreshAt.set(parent.hostId, now);
-  window.setTimeout(async () => {
-    await adoptSessionFile(parent);
-    await loadSessions(parent.hostId);
-  }, 800);
-}
+const adopting = new WeakSet<SessionTab>();
 
 // ---------- Concurrency: one after another (default) or several at the same time ----------
 // Small hardware often cannot run several jobs at once, so by default a new subagent waits until the running one of
@@ -274,6 +265,9 @@ export async function openAgentSession(
     setMeta(tab.key, {
       name: agent.name,
       parentKey: parent.key,
+      contextMode: parent.contextMode || parent.startContextMode() || undefined,
+      contextKeepAll: parent.contextMode === "public" && !parent.contextStripped.length,
+      contextStripped: parent.contextMode ? [...parent.contextStripped] : undefined,
       agentName: agent.name,
       agentPrompt: prompt,
       tools: agent.tools ?? undefined,
@@ -292,6 +286,8 @@ export async function openAgentSession(
     const level = resolveAgentThinking(thinkingChoice, agent.thinking, parent.thinkingLevel);
     if (level && tab.thinkingLevel !== level)
       await tab.setThinking(level).catch((e) => toast(`${t("Thinking")}: ${errMsg(e)}`, "err"));
+    if (parent.contextMode === "public" && (!tab.contextAvailable() || tab.contextMode !== "public"))
+      throw new Error(t("Public context not confirmed"));
     await tab.send(task);
   } catch (e) {
     if (active.delete(tab)) pump();
@@ -330,8 +326,9 @@ export function subagentDialog(parent: SessionTab): void {
             groups.set(m.provider, g);
             opts.push(g);
           }
-          g.append(h("option", { value: `${m.provider}/${m.id}` }, m.name || m.id));
+          g.append(h("option", { value: `${m.provider}/${m.id}` }, roleModel(m.id, m.name || m.id)));
         }
+        opts.push(h("option", { disabled: true }, t("QS (unassigned)")));
         modelSel.replaceChildren(...opts);
         const keep = prev && [...modelSel.options].some((o) => o.value === prev);
         modelSel.value = keep ? prev : a?.model ? "agent" : "session";
