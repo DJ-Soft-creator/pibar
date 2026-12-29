@@ -1,3 +1,9 @@
+import { spawn } from "node:child_process";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { createInterface } from "node:readline";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { bgArgs } from "../src/server/host/bg.js";
@@ -71,3 +77,60 @@ test("detached parent passes the same context to the extension as one argument",
   const args = bgArgs({ session: "a", prompt: "text", publicMode: true, subsessionContext: value }, () => []);
   assert.deepEqual(args.slice(2), ["--public-mode", "--subsession-context", value, "text"]);
 });
+
+// No task is dispatched. Exercise real CLI command registration, ordering and status delivery with a stub guard.
+test(
+  "Pi RPC: session_start then live section confirmation",
+  { skip: !process.env.PIBAR_TEST_SDK, timeout: 18000 },
+  async (t) => {
+    const dir = mkdtempSync(join(tmpdir(), "pibar-handshake-"));
+    const stub = join(dir, "guard.ts");
+    writeFileSync(
+      stub,
+      `export default function(pi) {
+    const names=new Set(["docs","skills"]);
+    pi.on("session_start",(_,ctx)=>ctx.ui.setStatus("mode-guard","private"));
+    for (const command of ["mode","strip","keep"]) pi.registerCommand(command,{
+      description:command,handler:async(arg,ctx)=>{
+        if(command==="strip") names.add(arg);
+        if(command==="keep") names.delete(arg);
+        ctx.ui.setStatus("mode-guard","public · without "+[...names].join(", "));
+      }
+    });
+  }`,
+    );
+    const cli = join(dirname(process.env.PIBAR_TEST_SDK!), "cli.js");
+    const extension = fileURLToPath(new URL("../../src-tauri/extensions/pibar-subsession.ts", import.meta.url));
+    const child = spawn(
+      process.execPath,
+      [cli, "--mode", "rpc", "--no-session", "--no-tools", "--no-mcp", "--no-extensions", "-e", stub, "-e", extension],
+      {
+        cwd: dir,
+        env: { HOME: dir, PI_CODING_AGENT_DIR: dir, PATH: "/usr/bin:/bin" },
+        timeout: 15000,
+      },
+    );
+    t.after(() => {
+      child.kill("SIGKILL");
+      rmSync(dir, { recursive: true, force: true });
+    });
+    let confirmed = false;
+    const step = contextHandshake(context, "sentinel", (cmd: { message?: string }) => {
+      if (cmd.message === "sentinel") {
+        confirmed = true;
+        child.stdin.end();
+        return;
+      }
+      child.stdin.write(JSON.stringify(cmd) + "\n");
+    });
+    const statuses: string[] = [];
+    for await (const line of createInterface({ input: child.stdout })) {
+      const e = JSON.parse(line);
+      if (e.statusKey === "mode-guard") statuses.push(e.statusText);
+      step(e);
+    }
+    assert.ok(confirmed);
+    assert.equal(statuses[0], "private");
+    assert.ok(statuses.includes("public · without skills, custom"));
+  },
+);
