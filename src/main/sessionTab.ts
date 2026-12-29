@@ -1081,6 +1081,15 @@ export class SessionTab {
   /** Images of queued messages (Pi's queue only reports the text) */
   private queuedImages = new Map<string, Image[]>();
 
+  /** Images registered for a queued message: exact text first, then the stripped form (style/plan hints) */
+  queuedImagesFor(text: string): Image[] {
+    const exact = this.queuedImages.get(text);
+    if (exact) return [...exact];
+    const plain = stripAnswerStyle(stripPlanMode(text));
+    for (const [key, imgs] of this.queuedImages) if (stripAnswerStyle(stripPlanMode(key)) === plain) return [...imgs];
+    return [];
+  }
+
   /**
    * Change Pi's queue: Pi can only clear it as a whole, so take everything out, apply `change` and queue the rest
    * again in the new order. If Pi finished meanwhile, the first message starts a new run.
@@ -1091,14 +1100,20 @@ export class SessionTab {
       ...(r.steering ?? []).map((text) => ({ text, when: "steer" as const })),
       ...(r.followUp ?? []).map((text) => ({ text, when: "followUp" as const })),
     ];
-    for (const it of change(items)) {
-      const imgs = this.queuedImages.get(it.text) ?? [];
+    const kept = change(items);
+    const keptTexts = new Set(kept.map((it) => it.text));
+    for (const it of kept) {
+      const imgs = this.queuedImagesFor(it.text);
       const cmd: { type: "prompt"; [key: string]: unknown } = { type: "prompt", message: it.text };
       if (imgs.length) cmd.images = imgs.map((i) => ({ type: "image", data: i.data, mimeType: i.mimeType }));
       if (this.streaming) cmd.streamingBehavior = it.when;
       await api.pi(this.handle, cmd);
       this.streaming = true; // from the first message on Pi works again
+      // Re-registered: editQueue bypasses send(), so without this the next edit
+      // would re-queue the message without its images.
+      if (imgs.length) this.queuedImages.set(it.text, imgs);
     }
+    for (const k of [...this.queuedImages.keys()]) if (!keptTexts.has(k)) this.queuedImages.delete(k);
   }
 
   async abort() {
