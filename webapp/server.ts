@@ -19,6 +19,7 @@ import { Store } from "./src/server/store.js";
 import { createSocketHub, type SocketHub } from "./src/server/ws.js";
 
 dotenv.config();
+if (process.getuid?.() === 0) throw new Error("Run PiBar under an unprivileged service account, not root");
 
 const dataDir = resolve(process.env.DATA_DIR ?? "./data");
 const clientDir = resolve(process.env.CLIENT_DIR ?? "./dist/client");

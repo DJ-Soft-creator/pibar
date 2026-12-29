@@ -7,7 +7,7 @@ import { VIEWS } from "@shared/chatViews";
 import { CONTEXT_SECTIONS } from "@shared/contextMode";
 import { copyText, errMsg, h, openModal, toast } from "@shared/dom";
 import { icon } from "@shared/icons";
-import { footerParts, shortModel, thinkingLabel, type FooterStats } from "@shared/format";
+import { footerParts, roleModel, shortModel, thinkingLabel, type FooterStats } from "@shared/format";
 import { t, type Msg } from "@shared/i18n";
 import { matchPreset } from "@shared/presets";
 import { formatTemp, TEMP_MAX, TEMP_MIN, TEMP_NEUTRAL, TEMP_STEP, tempHint } from "@shared/temperature";
@@ -18,7 +18,7 @@ import { chatSettings, saveChatSettings, type AnswerMode } from "./chatStore";
 /** Label of the model chip in the header: preset name, else the short model id (and the thinking level) */
 export function modelLabel(s: ChatSession): string {
   const preset = s.presetId ? s.shared.presets.find((p) => p.id === s.presetId) : undefined;
-  if (preset) return preset.name;
+  if (preset) return s.model ? roleModel(s.model.id,preset.name) : preset.name;
   if (!s.model) return t("Model");
   const lvl = s.thinkingLevel && s.thinkingLevel !== "off" && s.model.reasoning ? ` · ${thinkingLabel(s.thinkingLevel)}` : "";
   return `${shortModel(s.model.id)}${lvl}`;
@@ -102,7 +102,7 @@ export function modelSheet(s: ChatSession) {
                 .then(render)
                 .catch((e: unknown) => toast(`${t("Model")}: ${errMsg(e)}`, "err")),
           },
-          h("span", { class: "model-name" }, m.name),
+          h("span", { class: "model-name" }, roleModel(m.id,m.name)),
           h("span", { class: "model-id" }, m.id !== m.name ? m.id : ""),
           m.reasoning ? h("span", { class: "model-tag", title: t("Thinking") }, icon("sparkle", 14)) : null,
           key === current ? h("span", { class: "model-check" }, "✓") : null,
@@ -116,7 +116,7 @@ export function modelSheet(s: ChatSession) {
     };
     filter.addEventListener("input", fill);
     fill();
-    parts.push(h("h4", {}, t("Models")), list.length > 8 ? filter : null, rows);
+    parts.push(h("h4", {}, t("Models")), h("small",{class:"muted"},t("QS (unassigned)")), list.length > 8 ? filter : null, rows);
     parts.push(h("p", { class: "muted small" }, t("The choice is kept for this session and applied again when it is opened.")));
     body.replaceChildren(...parts.filter((x): x is HTMLElement => !!x));
   };

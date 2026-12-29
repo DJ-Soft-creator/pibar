@@ -2,9 +2,10 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "noEmit": false,
+    "allowJs": true,
     "outDir": "dist",
     "rootDir": ".",
     "sourceMap": false
   },
-  "include": ["server.ts", "src/server/**/*.ts"]
+  "include": ["server.ts", "src/server/**/*.ts", "src/server/roomWorker.mjs"]
 }

@@ -28,6 +28,9 @@ describe("shortModel", () => {
     ["claude-sonnet-4-5", "claude-sonnet-4-5"],
     ["gpt-4.1", "gpt-4.1"],
     ["gemini-2.5-pro", "gemini-2.5-pro"],
+    ["code-vt", "Prod (code-vt)"],
+    ["code3-vt", "Dev (code3-vt)"],
+    ["code2-vt", "code2-vt"],
   ])("%s → %s", (id: string, short: string) => expect(shortModel(id)).toBe(short));
 });
 

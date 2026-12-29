@@ -115,6 +115,7 @@ export function renderMore(root: HTMLElement, onLogout: () => void, rerender: ()
             "div",
             { class: "stack" },
             button(t("Hosts"), () => go("admin/hosts")),
+            button(t("Protected sessions"), () => go("rooms")),
             button(t("Users"), () => go("admin/users")),
             button(t("Model presets"), () => go("admin/presets")),
             button(t("Quick actions"), () => go("admin/quick-actions")),

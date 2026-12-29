@@ -169,6 +169,9 @@ export function renderModels(plan: PickPlan) {
           : t("Model: default"),
     ),
   ];
+  const qs = option("", t("QS (unassigned)"));
+  qs.disabled = true;
+  opts.push(qs);
   if (entry === "loading") opts.push(option("", t("Loading models …")));
   if (Array.isArray(entry)) {
     const keys = new Set(entry.map((m) => `${m.provider}/${m.id}`));

@@ -5,7 +5,15 @@ import { api } from "../shared/api";
 import type { AnswerMode, ChatMode, Theme } from "../shared/api";
 import { VIEWS } from "../shared/chatViews";
 import { $, h, errMsg, toast, wireCardToggle, wireImageZoom } from "../shared/dom";
-import { cleanTitle, shortPath, stripAnswerStyle, thinkingLabel, withContext, withFiles } from "../shared/format";
+import {
+  cleanTitle,
+  roleModel,
+  shortPath,
+  stripAnswerStyle,
+  thinkingLabel,
+  withContext,
+  withFiles,
+} from "../shared/format";
 import {
   addImageAttachments,
   hasAttachments,
@@ -478,17 +486,25 @@ export function renderToolbar() {
     }
     return g;
   };
-  if (tab && !tab.models.length) opts.push(h("option", { value: cur }, tab.model?.name ?? t("no model configured")));
+  if (tab && !tab.models.length)
+    opts.push(
+      h("option", { value: cur }, tab.model ? roleModel(tab.model.id, tab.model.name) : t("no model configured")),
+    );
   for (const m of tab?.models ?? []) {
     const value = `${m.provider}/${m.id}`;
-    group(m.provider).append(h("option", { value, selected: value === cur }, m.name || m.id));
+    group(m.provider).append(h("option", { value, selected: value === cur }, roleModel(m.id, m.name || m.id)));
   }
   // Pi can run a model that the host does not list (e.g. taken from the session file). Show it too: a dropdown that
   // falls back to its first entry would name another model than the one Pi uses, and picking it again would do nothing.
   if (tab?.model && !(tab.models ?? []).some((m) => `${m.provider}/${m.id}` === cur))
     group(tab.model.provider).append(
-      h("option", { value: cur, selected: true }, `${tab.model.name || tab.model.id} – ${t("not in the list")}`),
+      h(
+        "option",
+        { value: cur, selected: true },
+        `${roleModel(tab.model.id, tab.model.name || tab.model.id)} – ${t("not in the list")}`,
+      ),
     );
+  opts.push(h("option", { disabled: true, value: "" }, t("QS (unassigned)")));
   elModel.replaceChildren(...opts);
   elModel.value = cur;
   if (elModel.selectedIndex < 0 && elModel.options.length) elModel.selectedIndex = 0;

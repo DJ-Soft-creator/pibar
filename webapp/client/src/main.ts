@@ -6,7 +6,8 @@ import { h, wireCardToggle, wireImageZoom } from "@shared/dom";
 import { t } from "@shared/i18n";
 import { icon, type IconName } from "@shared/icons";
 import { checkVersion, watchVersion } from "./freshVersion";
-import { account, hosts, onUnauthorized } from "./rest";
+import { setDevModel } from "@shared/format";
+import { account, hosts, onUnauthorized, rest } from "./rest";
 import { connectSocket, type SocketHandle } from "./socket";
 import { notifySocketMessage, notifySocketOpen, setSocket } from "./socketBus";
 import { applySettings, currentRoute, go, isAdmin, restoreChat, state, type Route } from "./state";
@@ -17,6 +18,8 @@ import { renderChat } from "./views/chat";
 import { renderFiles } from "./views/files";
 import { renderTokens } from "./views/tokens";
 import { renderLogin } from "./views/login";
+import { renderRooms } from "./views/rooms";
+import { button } from "./ui";
 import { renderMore } from "./views/more";
 import { renderSessions } from "./views/sessions";
 
@@ -35,9 +38,17 @@ const TABS: { route: Route; label: () => string; icon: IconName }[] = [
 ];
 
 function showLogin() {
+  if (isAdmin()) {
+    // Dispose all operator-only listeners, modal state and cached session objects.
+    history.replaceState(null,"",location.pathname);
+    location.reload();
+    return;
+  }
   socket?.close();
   socket = null;
   setSocket(null);
+  page = tabs = offline = null;
+  state.hosts = [];
   state.me = null;
   state.chat = null;
   state.sessions.clear();
@@ -65,7 +76,7 @@ function renderTabs() {
 }
 
 function renderPage() {
-  if (!page) return;
+  if (!page || !isAdmin()) return;
   page.scrollTop = 0;
   const route = currentRoute();
   renderTabs();
@@ -73,6 +84,9 @@ function renderPage() {
   page.classList.toggle("chat-page", route === "chat");
   document.body.classList.toggle("in-chat", route === "chat");
   switch (route) {
+    case "rooms":
+      void renderRooms(page, button(t("Back"), () => go("more")));
+      break;
     case "sessions":
       renderSessions(page);
       break;
@@ -125,8 +139,15 @@ async function boot() {
     return;
   }
   applySettings();
+  if (!isAdmin()) {
+    const guest = h("div", { class: "page" });
+    app.replaceChildren(h("div", { class: "shell" }, guest));
+    void renderRooms(guest, button(t("Log out"), () => void account.logout().finally(showLogin)));
+    return;
+  }
   try {
     state.hosts = await hosts.list();
+    setDevModel((await rest<{dev:string}>("GET","/api/rooms/access")).dev);
   } catch {
     state.hosts = [];
   }

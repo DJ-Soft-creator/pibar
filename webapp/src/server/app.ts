@@ -11,6 +11,7 @@ import { commandRouter, type CommandDeps } from "./commands.js";
 import { canUseHost, createStoreUserHelpers, isSameOrigin, SESSION_COOKIE } from "./helpers.js";
 import { createToken, createUser, hashPassword, verifyPassword } from "./auth.js";
 import { createLoginRateLimiter } from "./rateLimit.js";
+import { roomRoutes, roomRuntime, type RoomRuntime } from "./rooms.js";
 import { fileRoutes, uploadJson } from "./routes/files.js";
 import { TOKEN_TTL_MS, type Store, type UserRecord } from "./store.js";
 import { validateHostInput, type HostRecord } from "./hosts.js";
@@ -28,6 +29,7 @@ declare module "express-serve-static-core" {
 export interface AppOptions {
   /** Absolute path of the static client directory (the Vite build, webapp/dist/client). */
   clientDir: string;
+  rooms?: RoomRuntime;
   /** Secure flag of the session cookie: auto = when the request came over HTTPS (also behind the proxy) */
   cookieSecure?: "auto" | "always" | "never";
   /** Shared settings (presets, quick actions, colour profiles, voice); without it /api/app-config answers 404 */
@@ -150,6 +152,7 @@ export function createApp(store: Store, opts: AppOptions): express.Express {
   });
 
   // ---------------------------------------------------------------- commands
+  app.use("/api/rooms", roomRoutes(store, store.access, opts.rooms ?? roomRuntime(process.env)));
   // No exceptions for reads, new commands, handles, or commands without hostId.
   app.use(["/api/cmd", "/api/files", "/api/me/settings", "/api/me/tokens"], requireAuth, requireAdmin);
   if (opts.commands) app.use("/api/cmd", commandRouter({ ...opts.commands, store, requireAuth }));

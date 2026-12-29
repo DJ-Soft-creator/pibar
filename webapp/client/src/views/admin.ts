@@ -6,6 +6,7 @@ import { t } from "@shared/i18n";
 import { hosts as hostApi, users as userApi, type HostRecord, type PublicUser, type Role } from "../rest";
 import { go, state } from "../state";
 import { button, confirmDialog, empty, field, header } from "../ui";
+import { accessPanel } from "./rooms";
 import { colorProfileSelect } from "./adminColors";
 
 const back = () => h("button", { class: "icon-btn", "aria-label": t("Back"), onclick: () => go("more") }, "‹");
@@ -119,19 +120,14 @@ function userDialog(user: PublicUser | null, done: () => void) {
     {},
     ...(["user", "admin"] as Role[]).map((r) => h("option", { value: r, selected: (user?.role ?? "user") === r }, r === "admin" ? t("Admin") : t("User"))),
   );
-  const checks = state.hosts.map((host) =>
-    h("label", { class: "check" }, h("input", { type: "checkbox", value: host.id, checked: user?.hostIds.includes(host.id) ?? false }), ` ${host.name}`),
-  );
   const body = h(
     "div",
     { class: "form" },
     user ? null : field(t("Username"), name),
     field(user ? t("New password (empty = keep)") : t("Password"), pass),
     field(t("Role"), role),
-    h("fieldset", { class: "field" }, h("legend", { class: "field-label" }, t("Hosts this user may use")), ...(checks.length ? checks : [h("p", { class: "muted" }, t("No hosts yet."))])),
+    h("small", {}, t("Only admins can access hosts. Grant protected sessions separately.")),
   );
-  const hostIds = () =>
-    checks.map((c) => c.querySelector("input") as HTMLInputElement).filter((i) => i.checked).map((i) => i.value);
   const close = openModal(user ? `${t("Edit user")}: ${user.username}` : t("Add user"), body, [
     button(t("Cancel"), () => close()),
     button(
@@ -139,8 +135,8 @@ function userDialog(user: PublicUser | null, done: () => void) {
       () => {
         const r = role.value as Role;
         const call = user
-          ? userApi.update(user.id, { role: r, hostIds: hostIds(), ...(pass.value ? { password: pass.value } : {}) })
-          : userApi.create({ username: name.value.trim(), password: pass.value, role: r, hostIds: hostIds() });
+          ? userApi.update(user.id, { role: r, hostIds: [], ...(pass.value ? { password: pass.value } : {}) })
+          : userApi.create({ username: name.value.trim(), password: pass.value, role: r, hostIds: [] });
         call
           .then(() => {
             close();
@@ -162,7 +158,7 @@ export async function renderUsersAdmin(root: HTMLElement) {
     root.replaceChildren(header(t("Users"), [], back()), empty(errMsg(e)));
     return;
   }
-  const hostName = (id: string) => state.hosts.find((x) => x.id === id)?.name ?? id;
+  const permissions = await accessPanel(list, rerender).catch((e) => empty(errMsg(e)));
   const cards = list.map((u) =>
     h(
       "section",
@@ -171,7 +167,7 @@ export async function renderUsersAdmin(root: HTMLElement) {
       h(
         "p",
         { class: "muted" },
-        u.role === "admin" ? `${t("Admin")} · ${t("all hosts")}` : `${t("User")} · ${u.hostIds.map(hostName).join(", ") || t("no host")}`,
+        u.role === "admin" ? `${t("Admin")} · ${t("all hosts")}` : t("User"),
       ),
       h(
         "div",
@@ -195,5 +191,6 @@ export async function renderUsersAdmin(root: HTMLElement) {
     header(t("Users"), [], back()),
     ...cards,
     h("div", { class: "page-actions" }, button(t("Add user"), () => userDialog(null, rerender), "primary")),
+    permissions,
   );
 }

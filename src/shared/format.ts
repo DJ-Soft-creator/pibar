@@ -119,8 +119,20 @@ export function splitScreenText(text: string): { text: string; ocr: string | nul
   return { text: text.replace(m[0], "").trim(), ocr: m[2].trim() };
 }
 
+// Labels only: never replace provider/id in a command or silently bind the vacant QS slot.
+let devModel = (import.meta as { env?: { VITE_PIBAR_DEV_MODEL?: string } }).env?.VITE_PIBAR_DEV_MODEL || "code3-vt";
+export function setDevModel(id: string) {
+  devModel = id;
+}
+export function roleModel(id: string, fallback = id): string {
+  if (id === "code-vt") return `Prod (${id})`;
+  if (id === devModel) return `Dev (${id})`;
+  return fallback;
+}
+
 /** Short display name of a model id, e.g. "anthropic.claude-sonnet-4-5-20250929-v1:0" → "claude-sonnet-4-5" */
 export function shortModel(id: string): string {
+  if (id === devModel || id === "code-vt") return roleModel(id);
   return id
     .replace(/^(us|eu|apac|global)\./, "")
     .replace(/^[a-z0-9-]+\.(?=[a-z])/, "")

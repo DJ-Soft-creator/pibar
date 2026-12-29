@@ -4,6 +4,19 @@
 // Static HTML is translated with data-i18n / data-i18n-title / data-i18n-placeholder (see translateDom).
 
 const de = {
+  "Protected sessions": "Geschützte Sessions",
+  "AI off": "KI aus",
+  "Only @pi": "Nur bei @pi",
+  "AI replies": "KI-Antworten",
+  "Text attachments": "Textanhänge",
+  "QS (unassigned)": "QS (nicht belegt)",
+  "Local account (optional)": "Lokales Konto (optional)",
+  "Members see the full chat history": "Mitglieder sehen den gesamten Chatverlauf",
+  "Select members explicitly. The strictest permissions apply to everyone, including admins.":
+    "Mitglieder explizit auswählen. Die strengsten Rechte gelten für alle, auch für Admins.",
+  "Only admins can access hosts. Grant protected sessions separately.":
+    "Nur Admins haben Hostzugriff. Geschützte Sessions separat freigeben.",
+  Permissions: "Rechte",
   // general
   Cancel: "Abbrechen",
   Save: "Speichern",

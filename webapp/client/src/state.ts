@@ -6,6 +6,7 @@ import { applyTheme } from "@shared/theme";
 import { account, type HostRecord, type Me, type Settings } from "./rest";
 
 export type Route =
+  | "rooms"
   | "sessions"
   | "chat"
   | "files"
@@ -29,6 +30,7 @@ export interface ChatTarget {
 }
 
 const ROUTES: Route[] = [
+  "rooms",
   "sessions",
   "chat",
   "files",
