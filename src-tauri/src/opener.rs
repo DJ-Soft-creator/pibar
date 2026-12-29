@@ -3,7 +3,9 @@
 //! apps (`open_list_apps`) and hands the target back to `open_external`, which uses the
 //! macOS `open` tool – no shell involved.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(any(test, target_os = "macos"))]
+use std::path::PathBuf;
 
 use crate::i18n::tr;
 
@@ -15,6 +17,7 @@ pub struct OpenApp {
 }
 
 /// Known browser bundle names (file names inside an Applications folder).
+#[cfg(target_os = "macos")]
 const BROWSERS: &[&str] = &[
     "Safari.app",
     "Google Chrome.app",
@@ -32,6 +35,7 @@ const BROWSERS: &[&str] = &[
 ];
 
 /// Dedicated PDF viewers; browsers can open PDFs too, so both lists are combined for "pdf".
+#[cfg(target_os = "macos")]
 const PDF_VIEWERS: &[&str] = &[
     "Preview.app",
     "Skim.app",
@@ -43,6 +47,7 @@ const PDF_VIEWERS: &[&str] = &[
 
 /// Collect the apps from `names` that exist as directories under any of `dirs`.
 /// Duplicates (same bundle name in several folders) are removed, result sorted by name.
+#[cfg(any(test, target_os = "macos"))]
 pub fn scan_apps(dirs: &[PathBuf], names: &[&str]) -> Vec<OpenApp> {
     let mut apps = Vec::new();
     for bundle in names {

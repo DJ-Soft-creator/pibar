@@ -6,7 +6,9 @@
 
 mod bindings;
 
-pub use bindings::{keys, set_key, set_pair, Binding};
+#[cfg(target_os = "macos")]
+pub use bindings::keys;
+pub use bindings::{set_key, set_pair, Binding};
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};

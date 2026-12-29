@@ -80,6 +80,7 @@ fn fit(w: &WebviewWindow) {
 
 /// Show the red pointer at a point of the main display (macOS points from its top left) before Pi clicks (`click`) or
 /// scrolls there; callable from any thread
+#[cfg(target_os = "macos")]
 pub fn point(app: &AppHandle, x: f64, y: f64, click: bool) {
     if let Some(w) = app.get_webview_window(GLOW) {
         let _ = w.eval(format!("window.pibarPointer?.({x:.1}, {y:.1}, {click})"));
