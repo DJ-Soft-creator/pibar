@@ -34,7 +34,8 @@ pub fn owner() -> &'static str {
 
 /// Is the process of "$p" older than the lock's time "$t"? (`etime` is [[dd-]hh:]mm:ss on Linux and macOS; a process
 /// that got the pid later started later; 5 s for rounding)
-const OLDER_THAN_LOCK: &str = r#"ps -o etime= -p "$p" 2>/dev/null | awk -v t="${t%% *}" -v now="$(date +%s)" '{ n = split($1, a, /[-:]/); s = a[n] + a[n-1] * 60; if (n > 2) s += a[n-2] * 3600; if (n > 3) s += a[n-3] * 86400 } END { exit !(NR && t > 0 && now - s <= t + 5) }'"#;
+/// A wrapped etime in Linux time namespaces needs the absolute start (ps lstart) instead.
+const OLDER_THAN_LOCK: &str = r#"ps -o etime= -p "$p" 2>/dev/null | awk -v t="${t%% *}" -v now="$(date +%s)" '{ n = split($1, a, /[-:]/); s = a[n] + a[n-1] * 60; if (n > 2) s += a[n-2] * 3600; if (n > 3) s += a[n-3] * 86400 } END { if (s > now) exit 2; exit !(NR && t > 0 && now - s <= t + 5) }' || { [ "$?" = 2 ] && start=$(LC_ALL=C date -d "$(LC_ALL=C ps -p "$p" -o lstart=)" +%s 2>/dev/null) && awk -v start="$start" -v t="$t" 'BEGIN { exit !(t > 0 && start <= t + 5) }'; }"#;
 
 /// Shell condition: process "$p" lives and is the one the lock was written for – its command line names the session
 /// file, or it runs since before the lock's time

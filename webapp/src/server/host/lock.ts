@@ -38,13 +38,15 @@ export function newLockOwner(kind: "webapp" | "desktop"): string {
  * Shell condition: process "$p" lives and is the one the lock of time "$t" was written for: its command line names the
  * session file, or it runs since before "$t" (a process that got the pid later started later; 5 s for rounding).
  */
+// Some Linux PID/time namespaces report wrapped etime (hundreds of millions of days).
+// Only in that case compare the absolute process start instead.
 export function aliveCheck(session: string): string {
   return (
     `[ -n "$p" ] && kill -0 "$p" 2>/dev/null && ` +
     `{ { ps -ww -p "$p" -o args= 2>/dev/null || ps -p "$p" -o args= 2>/dev/null; } | grep -qF -e ${sq(session)} || ` +
     `ps -o etime= -p "$p" 2>/dev/null | awk -v t="\${t%% *}" -v now="$(date +%s)" ` +
     `'{ n = split($1, a, /[-:]/); s = a[n] + a[n-1] * 60; if (n > 2) s += a[n-2] * 3600; if (n > 3) s += a[n-3] * 86400 } ` +
-    `END { exit !(NR && t > 0 && now - s <= t + 5) }'; }`
+    `END { if (s > now) exit 2; exit !(NR && t > 0 && now - s <= t + 5) }' || { [ "$?" = 2 ] && start=$(LC_ALL=C date -d "$(LC_ALL=C ps -p "$p" -o lstart=)" +%s 2>/dev/null) && awk -v start="$start" -v t="$t" 'BEGIN { exit !(t > 0 && start <= t + 5) }'; }; }`
   );
 }
 
