@@ -167,6 +167,7 @@ describe("ensureDailySession (async: concurrency, rollback, error propagation)",
       },
       metas: () => ({ ...(opts.metas ?? {}) }),
       tabs: () => opts.tabs ?? [],
+      open: async (found) => found,
       create: async (req: DailyRequest) => {
         made.push(req);
         if (failCreate) throw failCreate;

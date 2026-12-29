@@ -18,15 +18,14 @@
 // night rule can mean yesterday.
 // The DOM-free pure part stays importable without a live window (toolbarJournal.test.ts): the session actions
 // (openSession, nameNewSession, activate in sessions.ts) are loaded on demand.
-import type { DailyCfg, Project, SessionMeta } from "../shared/api";
+import type { DailyCfg, Project } from "../shared/api";
 import { $, errMsg, h, openModal, toast } from "../shared/dom";
 import { cleanNightAnswer, nightStoreKey } from "../shared/barPick";
 import { cleanDaily, dailyDate, dailyName, dateKey, nightKey } from "../shared/daily";
 import { defaultJournalProject } from "../shared/journalDefault";
 import { t } from "../shared/i18n";
-import { isPendingKey } from "../shared/pendingSessions";
 import { mainOf } from "../shared/subprojects";
-import { ensureDailySession } from "./barTargets";
+import { openDayTab, requireDayTab } from "./dayTab";
 import { applyFrontPin } from "./sessionTabs";
 import { state } from "./state";
 
@@ -78,8 +77,12 @@ export function refreshJournalButtonTitle(project?: Project | null): void {
   if (!p) return;
   const cfg = dailyCfgOf(p);
   if (!cfg) return;
+  showDay(journalDay(new Date(), cfg));
+}
+
+function showDay(day: Date): void {
   try {
-    $("btn-today-journal").title = journalButtonTitle(journalDay(new Date(), cfg));
+    $("btn-today-journal").title = journalButtonTitle(day);
   } catch {
     /* the button is not in the DOM yet: the static data-i18n-title stays */
   }
@@ -90,9 +93,8 @@ export function journalOpenAllowed(inFlight: boolean): boolean {
   return !inFlight;
 }
 
-/** One 📓 open at a time (see journalOpenAllowed); the generation lets a re-check after an await tell its own run apart from a later one */
+/** A second click is ignored until the picker, open and any pin save have settled. */
 let openInFlight = false;
-let openRun = 0;
 
 /** Wire the 📓 button of the toolbar (id btn-today-journal, index.html – btn-journal is the composer's journal-mode toggle, journalMode.ts); call once at startup */
 export function wireToolbarJournal(): void {
@@ -104,19 +106,15 @@ export function wireToolbarJournal(): void {
 export function openTodaySession(): void {
   if (!journalOpenAllowed(openInFlight)) return;
   openInFlight = true;
-  const run = ++openRun;
-  const stillCurrent = () => openInFlight && openRun === run;
+  const clicked = new Date();
   void (async () => {
     try {
       const project = await pickProject();
-      if (!stillCurrent()) return; // superseded while waiting: no side effects
-      if (!project) return;
-      refreshJournalButtonTitle(project);
-      await openDay(project);
+      if (project) await openDay(project, clicked);
     } catch (e) {
       toast(errMsg(e), "err");
     } finally {
-      if (openRun === run) openInFlight = false;
+      openInFlight = false;
     }
   })();
 }
@@ -173,9 +171,7 @@ async function pickProject(): Promise<Project | null> {
 }
 
 /** Find the day session of the project (shared find-or-create) and open it as a tab */
-async function openDay(p: Project): Promise<void> {
-  const { openSession, nameNewSession } = await import("./sessions");
-  const { metaOf } = await import("./sessionGroups");
+async function openDay(p: Project, clicked: Date): Promise<void> {
   const projects = state.config.projects ?? [];
   const main = mainOf(projects, p) ?? p;
   const hostId = main.hostId ?? state.config.hosts[0]?.id;
@@ -183,79 +179,12 @@ async function openDay(p: Project): Promise<void> {
   const dir = (main.dir ?? "").trim();
   if (!dir) throw new Error(t("The project has no folder. Set one in the project dialog."));
   const cfg = cleanDaily(p.daily ?? main.daily); // a subproject's day sessions live in its main project
-  const name = dailyName(cfg.pattern, journalDay(new Date(), cfg));
+  const day = journalDay(clicked, cfg);
+  showDay(day);
+  const name = dailyName(cfg.pattern, day);
   if (!name.trim()) throw new Error(t("The day session has no name. Check the pattern in the project dialog."));
-  const found = await ensureDailySession(
-    { hostId, cwd: dir, name, subproject: p.id === main.id ? undefined : p.id },
-    {
-      // freshly queried, no catch on purpose: a list that cannot be read must not look like "no day session yet"
-      list: (hid) => apiList(hid),
-      metas: () => state.config.sessionMeta ?? {},
-      project: p,
-      projects,
-      tabs: (hid) => {
-        const prefix = `${hid}|`;
-        return [...state.tabs.values()]
-          .filter((tab) => tab.key.startsWith(prefix))
-          .map((tab) => ({ key: tab.key, meta: metaOf(tab.key) }));
-      },
-      create: async (req) => {
-        const tab = await openSession(req.hostId, null, req.cwd, req.name, undefined, req.subproject);
-        if (!tab.alive) throw new Error(t("Pi could not be started in {dir}", { dir: req.cwd || "~" }));
-        await nameNewSession(tab, req.name);
-        return { key: tab.key, path: tab.sessionPath ?? "", name: req.name, pending: !tab.sessionPath };
-      },
-    },
-  );
-  await openFound(found, hostId, dir);
-}
-
-/** Pi's session list of a host, fetched fresh (the same call quickBridge.daySession makes) */
-async function apiList(hostId: string) {
-  const { api } = await import("../shared/api");
-  return api.listSessions(hostId);
-}
-
-/**
- * Put the just-opened journal session at the front of the tab bar, but only when other pinned tabs exist
- * (applyFrontPin / frontPinPlan decide; a null or empty plan changes nothing). A persistence failure is shown
- * as a toast – the session stays open and nothing is undone – and is not rethrown, so the open still counts as
- * successful. No-op when the session is no longer open.
- */
-async function pinJournalFront(key: string): Promise<void> {
-  if (!state.tabs.has(key)) return;
-  try {
-    await applyFrontPin(key);
-  } catch (e) {
-    toast(errMsg(e), "err");
-  }
-}
-
-/**
- * The found or created day session: an open tab is activated, otherwise it is opened like a placeholder row;
- * either way the pin step runs afterwards, awaited, so openTodaySession only finishes once the pin has settled.
- */
-async function openFound(
-  found: { key: string; path: string; name: string; pending: boolean },
-  hostId: string,
-  dir: string,
-) {
-  const { openSession, activate } = await import("./sessions");
-  const { metaOf } = await import("./sessionGroups");
-  const open = state.tabs.get(found.key);
-  if (open) {
-    activate(open);
-  } else {
-    const meta: SessionMeta = metaOf(found.key);
-    await openSession(
-      hostId,
-      found.pending || isPendingKey(found.key) ? null : found.path,
-      meta.cwd || dir,
-      found.name,
-      undefined,
-      meta.subproject,
-      found.pending ? found.key : undefined,
-    );
-  }
-  await pinJournalFront(found.key);
+  const { key, tab } = await openDayTab({ hostId, cwd: dir, name, subproject: p.id === main.id ? undefined : p.id }, p);
+  // A no-op plan is fine. If ownership was lost while queued or saving, report it like a failed open.
+  requireDayTab(key, tab);
+  if (!(await applyFrontPin(key, tab))) requireDayTab(key, tab);
 }

@@ -9,22 +9,15 @@ import { cleanBar, defaultBar } from "../shared/barTarget";
 import { errMsg, toast } from "../shared/dom";
 import { withFiles, withScreenText } from "../shared/format";
 import { t } from "../shared/i18n";
+import { pendingIdOf } from "../shared/pendingSessions";
 import { resolveChoice } from "../shared/presets";
 import { grantScreen } from "./screenControl";
 import { metaOf } from "./sessionGroups";
 import type { SessionTab } from "./sessionTab";
-import { activate, nameNewSession, openSession } from "./sessions";
+import { openDayTab, requireDayTab } from "./dayTab";
+import { activate, openSession } from "./sessions";
 import { state } from "./state";
-import {
-  ensureDailySession,
-  planBar,
-  planErrorText,
-  splitKey,
-  type BarPlan,
-  type BarRequest,
-  type BarSlot,
-  type DailySession,
-} from "./barTargets";
+import { planBar, planErrorText, splitKey, type BarPlan, type BarRequest, type BarSlot } from "./barTargets";
 
 /** Tell the quick bar which session is active (for the target "Current session") */
 export function broadcastActive() {
@@ -69,38 +62,9 @@ function barRequest(q: QuickSubmit): BarRequest {
   };
 }
 
-/** Open tabs of a host with their meta: a tab holds the day session before the session list does */
-function openTabs(hostId: string): { key: string; meta: ReturnType<typeof metaOf> }[] {
-  const prefix = `${hostId}|`;
-  return [...state.tabs.values()]
-    .filter((tab) => tab.key.startsWith(prefix))
-    .map((tab) => ({ key: tab.key, meta: metaOf(tab.key) }));
-}
-
 /** The session that failed to start: an error, not an empty send (rule 2b) */
 function notAlive(tab: SessionTab): Error {
   return new Error(t("Pi could not be started in {dir}", { dir: tab.cwd || "~" }));
-}
-
-/** The day session of a "day" target: open tabs and placeholders first, then the session list, then a new session */
-async function daySession(plan: Extract<BarPlan, { action: "day" }>): Promise<DailySession> {
-  return await ensureDailySession(
-    { hostId: plan.hostId, cwd: plan.cwd, name: plan.name, subproject: plan.subproject, preset: plan.preset },
-    {
-      // no catch on purpose: a list that cannot be read must not look like "no day session yet"
-      list: (hostId: string) => api.listSessions(hostId),
-      metas: () => state.config.sessionMeta ?? {},
-      project: plan.project,
-      projects: state.config.projects ?? [],
-      tabs: openTabs,
-      create: async (req) => {
-        const tab = await openSession(req.hostId, null, req.cwd, req.name, req.preset, req.subproject);
-        if (!tab.alive) throw notAlive(tab);
-        await nameNewSession(tab, req.name);
-        return { key: tab.key, path: tab.sessionPath ?? "", name: req.name, pending: !tab.sessionPath };
-      },
-    },
-  );
 }
 
 /** Open the tab of a session key, or start it: a placeholder row keeps its key, folder and name */
@@ -122,7 +86,7 @@ async function tabSession(key: string): Promise<SessionTab> {
     meta.name || "",
     undefined,
     meta.subproject,
-    pending ? key : undefined,
+    pendingIdOf(key),
   );
 }
 
@@ -134,27 +98,6 @@ async function chosenSession(plan: Extract<BarPlan, { action: "session" }>): Pro
     return open;
   }
   return await openSession(plan.hostId, plan.path, plan.cwd, plan.title);
-}
-
-/** The day session that was found or created, as a tab (a session without a file keeps its placeholder key) */
-async function dayTab(found: DailySession): Promise<SessionTab> {
-  const open = state.tabs.get(found.key);
-  if (open) {
-    activate(open);
-    return open;
-  }
-  const { hostId, pending } = splitKey(found.key);
-  const meta = metaOf(found.key);
-  const cwd = meta.cwd || state.config.hosts.find((x) => x.id === hostId)?.defaultDir || "~";
-  return await openSession(
-    hostId,
-    pending ? null : found.path,
-    cwd,
-    found.name,
-    undefined,
-    meta.subproject,
-    pending ? found.key : undefined,
-  );
 }
 
 /** Message from the quick bar: resolve the target, open the session, set model/thinking, send, tell the bar */
@@ -282,8 +225,8 @@ export async function openBarTarget(q: QuickSubmit): Promise<BarTargetOpen> {
   let tab: SessionTab;
   let sent: QuickSent;
   if (plan.action === "day") {
-    const found = await daySession(plan);
-    tab = await dayTab(found);
+    const found = await openDayTab(plan, plan.project);
+    tab = requireDayTab(found.key, found.tab);
     sent = {
       slot,
       mode,

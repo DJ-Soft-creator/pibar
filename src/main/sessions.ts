@@ -1457,6 +1457,9 @@ export const tabCallbacks: TabCallbacks = {
   },
 };
 
+// A day tab is visible before startup finishes. Closing it during that gap cancels its pending registration.
+const openingDays = new WeakSet<SessionTab>();
+
 /** Start Pi for a session (path = null: new session in cwd) and show it */
 export async function openSession(
   hostId: string,
@@ -1469,6 +1472,7 @@ export async function openSession(
   subproject?: string,
   /** Existing stable id of a session without a file (placeholder row): the tab takes over its key and meta */
   pendingId?: string,
+  source?: "day",
 ): Promise<SessionTab> {
   const tab = new SessionTab(hostId, cwd, path, title, tabCallbacks, pendingId);
   if (!path) {
@@ -1489,6 +1493,7 @@ export async function openSession(
   }
   // B/C: every message of this session (or of all sessions) can run in the background
   tab.background = meta?.background === "on" || (meta?.background !== "off" && !!state.config.ui.background);
+  if (source === "day") openingDays.add(tab);
   activate(tab);
   try {
     // a run in the background may still be going (started before PiBar was closed): follow it instead of starting
@@ -1505,11 +1510,26 @@ export async function openSession(
   } catch (e) {
     // If Pi exits right away, onExit shows the exact message (stderr)
     if (tab.alive) await new Promise((r) => setTimeout(r, 300));
+    if (source === "day") {
+      // Even reading the locked session's history can fail after readOnly has been set.
+      tab.readOnly = null;
+      tab.alive = false;
+    }
     if (!tab.el.querySelector(".error")) {
       tab.alive = false;
       tab.el.append(
         h("div", { class: "msg" }, h("div", { class: "error" }, `${t("Pi could not be started:")}\n${errMsg(e)}`)),
       );
+    }
+  }
+  if (source === "day") {
+    const other = state.tabs.get(tab.key);
+    if (!openingDays.delete(tab) || (other && other !== tab)) {
+      // A late start must not resurrect a closed tab or overwrite a replacement.
+      tab.close();
+      state.tabsByHandle.delete(tab.handle);
+      if (other && state.active === tab) activate(other);
+      throw new Error(t("This session is gone."));
     }
   }
   state.tabs.set(tab.key, tab);
@@ -1556,7 +1576,8 @@ export function closeSession(tab: SessionTab) {
   tab.close();
   // its queued messages go with it; the provider may be free for another session's message
   sendQueueSettled(tab);
-  state.tabs.delete(key);
+  openingDays.delete(tab);
+  if (state.tabs.get(key) === tab) state.tabs.delete(key);
   state.tabsByHandle.delete(tab.handle);
   // a session without a file keeps its meta: its placeholder row stays in the list (only "Delete …" removes it)
   tab.el.remove();

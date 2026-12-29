@@ -30,6 +30,7 @@ import { t } from "../shared/i18n";
 import { isPendingKey, pendingIdOf } from "../shared/pendingSessions";
 import { sessionProject } from "../shared/subprojects";
 import { isWorking } from "./activity";
+import { currentDayTab } from "./dayTab";
 import { saveConfig, saveConfigChange, state } from "./state";
 
 /**
@@ -177,11 +178,10 @@ export function frontPinPlan(
  * The tab may close, change key or be replaced while queued or during IPC. A competing unpin, drag or deletion
  * also cancels the whole ordering. Other changes (even a replacement meta with a new name) survive the merge.
  */
-export async function applyFrontPin(key: string): Promise<boolean> {
-  const owner = state.tabs.get(key);
+export async function applyFrontPin(key: string, owner = state.tabs.get(key)): Promise<boolean> {
   if (!owner) return false;
   const config = state.config;
-  const current = () => state.config === config && state.tabs.get(key) === owner && owner.key === key;
+  const current = () => state.config === config && currentDayTab(key, owner);
   const guard = (k: string) => {
     const before = config.sessionMeta?.[k];
     const { tabPin, tabPos } = before ?? {};

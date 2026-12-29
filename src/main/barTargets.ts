@@ -209,7 +209,7 @@ export interface DailyRequest {
 }
 
 /** The main window's side of the find-or-create flow (quickBridge.ts passes the real one) */
-export interface DailyDeps {
+export interface DailyDeps<T = DailySession> {
   /** Pi's session list of a host; a failure must throw, never answer with an empty list */
   list(hostId: string): Promise<SessionInfo[]>;
   /** Session meta of the whole app (own names, folders of the placeholders) */
@@ -219,8 +219,10 @@ export interface DailyDeps {
   projects: Project[];
   /** Open sessions of a host: their key and meta (a tab counts before anything else) */
   tabs(hostId: string): { key: string; meta: SessionMeta }[];
+  /** Keep the day reserved through opening an existing match, not only through finding it. */
+  open(found: DailySession): Promise<T>;
   /** Create the day session in the project's folder and name it */
-  create(req: DailyRequest): Promise<DailySession>;
+  create(req: DailyRequest): Promise<T>;
 }
 
 /** Runs still going, by key: a second caller of the same find-or-create waits for this one instead of creating */
@@ -262,7 +264,7 @@ export function runningExclusive(): number {
 }
 
 /** An open tab that already holds the day session: the name it was given decides */
-function openTab(req: DailyRequest, deps: DailyDeps): DailySession | null {
+function openTab<T>(req: DailyRequest, deps: DailyDeps<T>): DailySession | null {
   for (const { key, meta } of deps.tabs(req.hostId)) {
     const name = (meta?.name ?? "").trim();
     if (!name || name !== req.name) continue;
@@ -275,18 +277,18 @@ function openTab(req: DailyRequest, deps: DailyDeps): DailySession | null {
 }
 
 /** Find the day session (tabs, placeholders, session files) or create it */
-async function findOrCreate(req: DailyRequest, deps: DailyDeps, name: string): Promise<DailySession> {
+async function findOrCreate<T>(req: DailyRequest, deps: DailyDeps<T>, name: string): Promise<T> {
   const open = openTab(req, deps);
-  if (open) return open;
+  if (open) return deps.open(open);
   const listed = await deps.list(req.hostId); // no catch: a failing list must not look like "not found"
   const found = findDailySession(listed, deps.metas(), deps.project, deps.projects, name);
   if (found)
-    return {
+    return deps.open({
       key: found.session.key,
       path: found.session.path,
       name: found.session.name || name,
       pending: found.session.pending,
-    };
+    });
   return await deps.create(req);
 }
 
@@ -296,7 +298,7 @@ async function findOrCreate(req: DailyRequest, deps: DailyDeps, name: string): P
  * session in the project's folder. The whole flow runs behind one key, so two parallel sends use one session;
  * every step that fails throws to its caller instead of looking like "not found".
  */
-export function ensureDailySession(req: DailyRequest, deps: DailyDeps): Promise<DailySession> {
+export function ensureDailySession<T>(req: DailyRequest, deps: DailyDeps<T>): Promise<T> {
   const name = (req.name ?? "").trim();
   if (!name) throw new Error("ensureDailySession: no name for the day session");
   if (!req.cwd?.trim()) throw new Error(`ensureDailySession: project "${deps.project?.id ?? ""}" has no folder`);

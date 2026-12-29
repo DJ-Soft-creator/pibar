@@ -1,14 +1,19 @@
 // Journal pin persistence, from the toolbar through the real save queue and API. The Rust config test consumes
 // the same IPC payload (frontPin.save.json) and reloads it from disk.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { api, type AppConfig } from "../shared/api";
-import { $, toast } from "../shared/dom";
+import { api, type AppConfig, type QuickSubmit } from "../shared/api";
+import { defaultBar } from "../shared/barTarget";
+import { $, openModal, toast } from "../shared/dom";
+import { openBarTarget } from "./quickBridge";
+import { activate, nameNewSession, openSession } from "./sessions";
 import { onBeforeConfigSave, onConfigSaved } from "./configSync";
 import expected from "./frontPin.save.json";
 import type { SessionTab } from "./sessionTab";
 import { applyFrontPin } from "./sessionTabs";
 import { saveConfig, saveConfigStrict, state } from "./state";
-import { openTodaySession } from "./toolbarJournal";
+import { wireToolbarJournal } from "./toolbarJournal";
+
+vi.mock("./screenControl", () => ({ grantScreen: vi.fn() }));
 
 vi.mock("./sessions", () => ({ activate: vi.fn(), openSession: vi.fn(), nameNewSession: vi.fn() }));
 vi.mock("./sessionGroups", () => ({ metaOf: (key: string) => state.config.sessionMeta[key] }));
@@ -16,6 +21,7 @@ vi.mock("../shared/dom", async (original) => ({
   ...(await original<typeof import("../shared/dom")>()),
   $: vi.fn(() => ({ addEventListener() {}, children: [], insertBefore() {} })),
   h: () => ({ setAttribute() {}, firstElementChild: {}, remove() {} }),
+  openModal: vi.fn(),
   toast: vi.fn(),
 }));
 
@@ -54,6 +60,7 @@ afterEach(() => {
   for (const unsubscribe of off.splice(0)) unsubscribe();
   state.tabs.clear();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   vi.clearAllMocks();
 });
 
@@ -74,7 +81,7 @@ function holdWrite() {
   return { started, release, fail };
 }
 
-it("opens an existing day through the toolbar and sends the exact full-save payload roundtripped by Rust", async () => {
+function wireClick(picker = false) {
   state.config.projects = [
     {
       id: "p",
@@ -85,14 +92,143 @@ it("opens an existing day through the toolbar and sends the exact full-save payl
       daily: { pattern: "Day", switchAt: "06:00", night: "ask" },
     },
   ];
-  openTodaySession();
+  if (picker) state.config.projects.push({ ...state.config.projects[0], id: "second" });
+  const button = new EventTarget() as HTMLElement;
+  if (!picker) vi.mocked($).mockReturnValueOnce(button); // title
+  vi.mocked($).mockReturnValueOnce(button); // listener
+  wireToolbarJournal();
+  return () => button.dispatchEvent(new Event("click"));
+}
+
+it("opens an existing day through the toolbar and sends the exact full-save payload roundtripped by Rust", async () => {
+  const click = wireClick();
+  const gate = holdWrite();
+  click();
+  click();
+  await gate.started;
+  click();
+  gate.release();
   await vi.dynamicImportSettled();
+  expect(activate).toHaveBeenCalledTimes(1);
   expect(toast).not.toHaveBeenCalled();
   expect(writes).toHaveBeenCalledExactlyOnceWith(expected);
   expect(saved).toHaveBeenCalledExactlyOnceWith(true);
   expect($).toHaveBeenCalledWith("session-tabs");
   expect(await api.getConfig()).toEqual(expected.cfg);
 });
+
+it("ignores duplicate clicks during selection and unlocks after picker cancellation", async () => {
+  const click = wireClick(true);
+  click();
+  click();
+  expect(openModal).toHaveBeenCalledTimes(1);
+  vi.mocked(openModal).mock.calls[0][3]?.();
+  await vi.dynamicImportSettled();
+  expect(activate).not.toHaveBeenCalled();
+  expect(writes).not.toHaveBeenCalled();
+  expect(toast).not.toHaveBeenCalled();
+  state.config.projects?.pop();
+  click();
+  await vi.dynamicImportSettled();
+  expect(writes).toHaveBeenCalledTimes(1);
+});
+
+const quick = { target: { kind: "bar" } } as QuickSubmit;
+
+it.each(["dead", "read-only"])("handles a listed file opening as %s without creating a duplicate", async (mode) => {
+  const click = wireClick();
+  state.config.ui.bar = { ...defaultBar(), standard: { mode: "day", projectId: "p" } };
+  state.tabs.clear();
+  vi.spyOn(api, "listSessions").mockResolvedValue([
+    { path: "day", cwd: "~", name: "Day", title: "", id: "d", timestamp: "" },
+  ]);
+  const owner = tab();
+  owner.alive = false;
+  if (mode === "read-only") owner.readOnly = { holder: "webapp", since: 0 };
+  vi.mocked(openSession).mockImplementationOnce(async () => {
+    state.tabs.set(day, owner);
+    return owner;
+  });
+  click();
+  await vi.dynamicImportSettled();
+  expect(openSession).toHaveBeenCalledExactlyOnceWith("h", "day", "~", "Day", undefined, undefined, undefined, "day");
+  expect(writes).toHaveBeenCalledTimes(mode === "dead" ? 0 : 1);
+  expect(toast).toHaveBeenCalledTimes(mode === "dead" ? 1 : 0);
+  await expect(openBarTarget(quick)).rejects.toThrow();
+  expect(nameNewSession).not.toHaveBeenCalled();
+});
+
+it("shares a pending day startup with Quick Bar and passes only the stable id", async () => {
+  const click = wireClick();
+  state.config.ui.bar = { ...defaultBar(), standard: { mode: "day", projectId: "p" } };
+  state.tabs.clear();
+  const key = "h|new-stable";
+  state.config.sessionMeta[key] = { name: "Day", cwd: "~" };
+  const list = vi.spyOn(api, "listSessions").mockResolvedValue([]);
+  const owner = Object.assign(tab(), { key });
+  let finish!: () => void;
+  const started = new Promise<void>((resolve) => {
+    vi.mocked(openSession).mockImplementationOnce(
+      () =>
+        new Promise((ready) => {
+          finish = () => {
+            state.tabs.set(key, owner);
+            ready(owner);
+          };
+          resolve();
+        }),
+    );
+  });
+  click();
+  await started;
+  const bar = openBarTarget(quick);
+  await vi.dynamicImportSettled();
+  finish();
+  expect((await bar).tab).toBe(owner);
+  await vi.dynamicImportSettled();
+  expect(list).toHaveBeenCalledTimes(1);
+  expect(openSession).toHaveBeenCalledExactlyOnceWith("h", null, "~", "Day", undefined, undefined, "new-stable", "day");
+  expect(nameNewSession).not.toHaveBeenCalled();
+  expect(state.config.sessionMeta[key].tabPin).toBe(true);
+  expect(writes).toHaveBeenCalledTimes(1);
+});
+
+it.each(["list", "start", "dead", "close", "replace", "name", "save"])(
+  "reports %s failure once and allows retry",
+  async (failure) => {
+    const click = wireClick();
+    state.tabs.clear();
+    const list = vi.spyOn(api, "listSessions").mockResolvedValue([]);
+    if (failure === "list") list.mockRejectedValueOnce(new Error("list"));
+    else
+      vi.mocked(openSession).mockImplementationOnce(async () => {
+        if (failure === "start") throw new Error("start");
+        const owner = tab();
+        owner.alive = failure !== "dead";
+        state.tabs.set(day, owner);
+        if (owner.alive)
+          vi.mocked(nameNewSession).mockImplementationOnce(async () => {
+            if (failure === "close") state.tabs.delete(day);
+            if (failure === "replace") state.tabs.set(day, tab());
+            if (failure === "name") throw new Error("name");
+          });
+        return owner;
+      });
+    if (failure === "save") writes.mockRejectedValueOnce(new Error("save"));
+    click();
+    await vi.dynamicImportSettled();
+    expect(toast).toHaveBeenCalledExactlyOnceWith(expect.any(String), "err");
+    expect(writes).toHaveBeenCalledTimes(failure === "save" ? 1 : 0);
+    expect(state.config.sessionMeta[day].tabPin).toBeUndefined();
+    expect(state.config.sessionMeta[other].tabPos).toBe(1);
+    if (failure === "list") expect(openSession).not.toHaveBeenCalled();
+    if (failure === "dead") expect(nameNewSession).not.toHaveBeenCalled();
+    state.tabs.set(day, tab());
+    click();
+    await vi.dynamicImportSettled();
+    expect(state.config.sessionMeta[day].tabPin).toBe(true);
+  },
+);
 
 it("never exposes a failed pin, and queued saves persist later edits without the pin", async () => {
   const live = state.config;
@@ -157,7 +293,7 @@ it("rechecks ownership after a preceding save; a replacement tab with the same k
   expect(writes).toHaveBeenCalledTimes(1);
 });
 
-it.each(["close", "delete target", "delete peer", "unpin", "drag", "replace config"])(
+it.each(["close", "exit", "replace", "delete target", "delete peer", "unpin", "drag", "replace config"])(
   "cancels during IPC on %s and repairs disk from current state, not a rollback snapshot",
   async (change) => {
     const gate = holdWrite();
@@ -165,6 +301,8 @@ it.each(["close", "delete target", "delete peer", "unpin", "drag", "replace conf
     await gate.started;
     const metas = state.config.sessionMeta;
     if (change === "close") state.tabs.delete(day);
+    if (change === "exit") state.tabs.get(day)!.alive = false;
+    if (change === "replace") state.tabs.set(day, tab());
     if (change === "delete target") delete metas[day];
     if (change === "delete peer") delete metas[other];
     if (change === "unpin") delete metas[other].tabPin;
