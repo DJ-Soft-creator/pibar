@@ -103,10 +103,9 @@ export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRunti
     res.set("Cache-Control", "no-store");
     next();
   });
-  function update(next: typeof access.state) {
-    access.save(next);
+  access.onChange(() => {
     for (const job of running.values()) job.abort();
-  }
+  });
   router.get("/access", requireAdmin, (_req, res) => {
     res.json({ ...access.state, dev: runtime.dev });
   });
@@ -120,7 +119,7 @@ export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRunti
       identities.some((i) => i.local && (i.local.uid === item.local?.uid || i.local.login === item.local?.login))
     )
       return res.sendStatus(409);
-    update({ ...access.state, identities: [...identities, item] });
+    access.save({ ...access.state, identities: [...identities, item] });
     res.json({ ok: true });
   });
   router.post("/access/rooms", requireAdmin, (req, res) => {
@@ -129,11 +128,11 @@ export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRunti
     const room = { ...body, id: body.id ?? randomUUID() };
     if (!validRoom(room) || !room.members.every((id) => store.users.has(id))) return res.sendStatus(400);
     if (body.id !== undefined && !access.state.rooms.some((r) => r.id === body.id)) return res.sendStatus(404);
-    update({ ...access.state, rooms: [...access.state.rooms.filter((r) => r.id !== room.id), room] });
+    access.save({ ...access.state, rooms: [...access.state.rooms.filter((r) => r.id !== room.id), room] });
     res.json(room);
   });
   router.delete("/access/rooms/:id", requireAdmin, (req, res) => {
-    update({ ...access.state, rooms: access.state.rooms.filter((r) => r.id !== req.params.id) });
+    access.save({ ...access.state, rooms: access.state.rooms.filter((r) => r.id !== req.params.id) });
     res.json({ ok: true });
   });
   const visible = (id: string) => access.state.rooms.filter((r) => r.members.includes(id));

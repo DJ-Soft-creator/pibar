@@ -317,7 +317,7 @@ export function createApp(store: Store, opts: AppOptions): express.Express {
       return;
     }
     const reset = isString(body.password) ? await hashPassword(body.password) : null;
-    if (store.users.get(user.id) !== user || req.authUser?.role !== "admin") {
+    if (store.users.get(user.id) !== user || !req.authToken || store.userForToken(req.authToken)?.role !== "admin") {
       res.status(409).json({ error: "Account changed" });
       return;
     }

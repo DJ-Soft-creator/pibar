@@ -16,7 +16,7 @@ export interface UserRecord {
   /** hex-encoded scrypt hash */
   hash: string;
   role: Role;
-  /** Hosts the user may work on (admins: every host, the list is ignored) */
+  /** Legacy metadata, never a grant to an operator host. */
   hostIds: string[];
   /** Own UI settings (theme, language, chat mode, text size …), the same on every device */
   settings: Record<string, unknown>;
@@ -195,6 +195,7 @@ export class Store {
   }
 
   deleteUser(id: string): void {
+    this.access.removeUser(id);
     this.users.delete(id);
     this.persistUsers();
     this.deleteUserTokens(id);

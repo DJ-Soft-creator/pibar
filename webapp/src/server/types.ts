@@ -53,6 +53,6 @@ export interface PublicUser {
   id: string;
   username: string;
   role: Role;
-  /** Hosts the user may work on (ignored for admins) */
+  /** Legacy record field; does not authorize access. */
   hostIds: string[];
 }

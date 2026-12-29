@@ -91,6 +91,13 @@ test("one public session only; no privilege via host, model, tools, room ID, voi
   assert.equal((await call(`/rooms/${hidden.id}`)).status, 404);
   assert.equal((await call(`/rooms/${hidden.id}/send`, { text: "hi" })).status, 404);
   assert.equal((await setPolicy(admin.id, wide)).status, 200);
+  const local = { login: "pibar_sample", uid: 43210 };
+  const bind = (userId: string, uid: number) =>
+    call(`/rooms/access/users/${userId}`, { userId, local: { ...local, uid }, policy: defaults() }, true, "PUT");
+  assert.equal((await bind(guest.id, 0)).status, 400);
+  assert.equal((await bind(guest.id, local.uid)).status, 200);
+  assert.equal((await bind(admin.id, local.uid)).status, 409);
+  assert.ok(!JSON.stringify(await (await call("/me")).json()).includes(local.login));
   const path = `/rooms/${room.id}`;
   const send = (body: unknown, admin = false) => call(path + "/send", body, admin);
   assert.deepEqual(await (await call("/rooms")).json(), [
@@ -137,9 +144,28 @@ test("one public session only; no privilege via host, model, tools, room ID, voi
   await send({ text: "@pi hi" });
   assert.equal(calls.length, 2);
   assert.equal(new Store(dir).access.history(room).length, 6);
+  await put(room);
+  let notify!: () => void;
+  const started = new Promise<void>((resolve) => {
+    notify = resolve;
+  });
+  runtime.answer = async (_turn, signal) =>
+    new Promise((resolve) => {
+      signal.addEventListener("abort", () => resolve("must not persist"));
+      notify();
+    });
+  const pending = send({ text: "@pi pending" });
+  await started;
+  assert.equal((await send({ text: "another" })).status, 409);
   await put({ ...room, members: [admin.id] });
+  assert.equal((await pending).status, 403);
+  assert.equal(store.access.history(room).length, 6);
   assert.equal((await send({ text: "after revoke" })).status, 404);
   assert.deepEqual(await (await call("/rooms")).json(), []);
+  await call(`/users/${guest.id}`, undefined, true, "DELETE");
+  assert.ok(!new Store(dir).access.state.identities.some((i) => i.userId === guest.id));
+  await call(`/rooms/access/rooms/${room.id}`, undefined, true, "DELETE");
+  assert.deepEqual(store.access.history(room), []);
 });
 
 test(
