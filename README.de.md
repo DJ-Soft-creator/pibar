@@ -4,7 +4,7 @@ Desktop-Oberfläche für den [Pi Coding Agent](https://pi.dev): Sessions links, 
 rechts, dazu eine Quick-Leiste, die man von überall per Doppeltipp öffnet.
 Gebaut mit Tauri 2 (Rust-Kern + Web-Oberfläche), läuft auf macOS, Linux und Windows.
 
-**Version 2.1.0** · [English](README.md) · [Mitarbeiten (englisch)](CONTRIBUTING.md) · [Codemap](docs/CODEMAP.md) ·
+**Version 2.2.0** · [English](README.md) · [Mitarbeiten (englisch)](CONTRIBUTING.md) · [Codemap](docs/CODEMAP.md) ·
 MIT-Lizenz
 
 > Stand: Prototyp. Hauptziel ist macOS; Linux und Windows bauen, Doppeltipp, Bereichs-Screenshot und OCR gibt es bisher
@@ -301,6 +301,9 @@ Noch nicht drin: Kurzantwort direkt in der Leiste, J-Tracker, herdr.
 Macht die Quick-Leiste zum eigenständigen Journal: Text, Diktat oder ein Anruf tagsüber landen in einer Tages-Session
 je Projekt – am Desktop und in der Webapp.
 
+- **Journal-Button am Desktop**: Der Tooltip zeigt das Datum des Journal-Tags an, sobald das Projekt feststeht.
+  Ein Klick öffnet die Tages-Session. PiBar heftet ihren Tab nur dann ganz vorne an, wenn bereits andere Tabs
+  angeheftet sind.
 - **Tages-Session als Ziel der Leiste**: eine Session je Projekt und Journal-Tag (z. B. `2026-12-11_Journal`), die
   erst mit der ersten Nachricht des Tages entsteht, nie leer. Die Leiste hat ein Standard-Ziel und optional ein
   Alternativ-Ziel (`⇄`, zur Wechselzeit zurück auf Standard); der Ziel-Modus ist Tages-Session, letzte Session, neue

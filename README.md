@@ -4,7 +4,7 @@ Desktop GUI for the [Pi coding agent](https://pi.dev): sessions on the left, cha
 right, plus a quick bar you open from anywhere with a double tap.
 Built with Tauri 2 (Rust core + web UI); runs on macOS, Linux and Windows.
 
-**Version 2.1.0** · [Deutsch](README.de.md) · [Contributing](CONTRIBUTING.md) · [Codemap](docs/CODEMAP.md) · MIT
+**Version 2.2.0** · [Deutsch](README.de.md) · [Contributing](CONTRIBUTING.md) · [Codemap](docs/CODEMAP.md) · MIT
 License
 
 > Status: prototype. macOS is the main target; Linux and Windows build, but double tap, area screenshots and OCR are
@@ -279,6 +279,8 @@ Not yet: short answers directly in the bar, J-Tracker, herdr.
 Turns the quick bar into a journal of its own: text, dictation or a call during the day land in one day session per
 project – on the desktop and in the webapp.
 
+- **Desktop Journal button**: Once the project is known, the tooltip shows the journal date. Click to open the day
+  session. PiBar pins its tab in first position only if other tabs are already pinned.
 - **Day session as the bar's target**: one session per project and per journal day (e.g. `2026-12-11_Journal`),
   created with the first message of the day, never an empty one. The bar has a standard target and optionally an
   alternative one (`⇄`, back to standard at the switch time); the target mode is day session, last session, new
