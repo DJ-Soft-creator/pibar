@@ -22,7 +22,7 @@ async function lookup(url, query) {
   };
   await rpc(
     "initialize",
-    { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "pibar", version: "2.5.0" } },
+    { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "pibar", version: "2.6.0" } },
     1,
   );
   await rpc("notifications/initialized", {});

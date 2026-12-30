@@ -1,3 +1,5 @@
+import type { GrantView } from "./delegationTypes.js";
+
 // Data transferred between the workspace API and both unprivileged clients.
 export type WorkspaceRole = "read" | "write" | "edit" | "manage" | "owner";
 export type GrantRole = Exclude<WorkspaceRole, "owner">;
@@ -7,6 +9,8 @@ export interface WorkspaceItem {
   kind: WorkspaceKind;
   name: string;
   parent?: string;
+  // Host binding is visible only to the owner.
+  readonly grantId?: string;
   role: WorkspaceRole;
   shared: boolean;
   ownerName: string;
@@ -22,10 +26,12 @@ export interface WorkspaceItem {
 export interface WorkspaceView {
   username: string;
   items: WorkspaceItem[];
+  grants: GrantView[];
 }
 export type WorkspaceAction =
-  | { action: "create"; kind: WorkspaceKind; name: string; parent?: string; confirmShare?: boolean }
-  | { action: "journal"; day: string }
+  | { action: "create"; grantId: string; kind: WorkspaceKind; name: string; parent?: string; confirmShare?: boolean }
+  | { action: "journal"; grantId: string; day: string }
+  | { action: "migrate"; replace?: string; id: string; grantId: string; confirm: true }
   | { action: "rename"; id: string; name: string }
   | { action: "move"; id: string; parent?: string; confirmShare?: boolean }
   | { action: "mark"; id: string; pinned?: boolean; archived?: boolean; color?: string; reminder?: number }

@@ -13,10 +13,10 @@ export function conversation(
   name: (id: string) => string | undefined,
 ): Pick<RoomView, "lines" | "threads" | "todos"> {
   return {
-    threads: data.threads,
+    threads: data.threads.map(({ hostScope, ...topic }) => topic),
     lines: data.lines
       .filter((l) => visible(l.owner, user))
-      .map(({ author, owner, ...l }) => ({
+      .map(({ hostScope, author, owner, ...l }) => ({
         ...l,
         id: l.id!,
         mine: author === user,
@@ -35,22 +35,21 @@ export function conversation(
 
 // Construct a new SDK history from text only. Private prompts/answers are never replayed,
 // not even on the next public turn by the same person.
-export function context(data: Transcript, topic?: Topic): Line[] {
+export function context(data: Transcript, topic?: Topic, hostScope?: string): Line[] {
+  // Never replay shared/legacy text on a private destination, or private context in a shared turn.
+  const allowed = (l: Line) => !l.noAI && l.hostScope === hostScope;
   const main = data.lines.filter((l) => !l.thread && !l.owner);
   const clean = (l: Line): Line => ({ role: l.role, text: l.text, author: "" });
-  if (!topic)
-    return main
-      .filter((l) => !l.noAI)
-      .slice(-40)
-      .map(clean);
+  if (!topic) return main.filter(allowed).slice(-40).map(clean);
   const index = main.findIndex((l) => l.id === topic.anchor);
   if (index < 0) throw Error("Unknown anchor");
   const seed = main
     .slice(topic.mode === "history" ? Math.max(0, index - 19) : index, index + 1)
-    .filter((l) => !l.noAI)
+    .filter(allowed)
     .map(clean);
-  if (topic.mode === "project" && topic.project) seed.unshift({ role: "user", author: "", text: topic.project });
-  const replies = data.lines.filter((l) => l.thread === topic.id && !l.owner && !l.noAI);
+  if (topic.mode === "project" && topic.project && topic.hostScope === hostScope)
+    seed.unshift({ role: "user", author: "", text: topic.project });
+  const replies = data.lines.filter((l) => l.thread === topic.id && !l.owner && allowed(l));
   return [...seed, ...replies.slice(seed.length - 40).map(clean)];
 }
 

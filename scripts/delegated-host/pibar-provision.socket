@@ -1,0 +1,14 @@
+[Unit]
+Description=Local PiBar account provisioning gateway
+
+[Socket]
+ListenStream=/run/pibar-provision/control.sock
+DirectoryMode=0755
+SocketUser=pibar_provision
+SocketMode=0600
+Accept=yes
+MaxConnections=1
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

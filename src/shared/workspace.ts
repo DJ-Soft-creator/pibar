@@ -9,6 +9,7 @@ import { h, openModal, toast } from "./dom";
 import { button, confirmDialog, field } from "./forms";
 import { t } from "./i18n";
 import { check, failure, type ChatRequest } from "./roomAccess";
+import { hostFiles } from "./hostFiles";
 import "./workspace.css";
 
 const endpoint = "/api/rooms/workspace";
@@ -65,6 +66,12 @@ export function createWorkspace(rest: ChatRequest, open: (sessionId: string) => 
     h("option", { value: "pinned" }, t("Pinned")),
     h("option", { value: "archive" }, t("Archive")),
   );
+  let grants: WorkspaceView["grants"] = [];
+  const selected = () => grants.find((g) => g.id === picker.value);
+  const picker = h("select", { "aria-label": t("Host"), onchange: render });
+  const hostRow = h("div", { class: "ws-row ws-search" }, h("strong", {}, t("Host")), picker);
+  const hint = note("");
+  const controls = h("div", { class: "ws-row ws-controls" });
   const node = h(
     "div",
     { class: "ws" },
@@ -75,12 +82,9 @@ export function createWorkspace(rest: ChatRequest, open: (sessionId: string) => 
       h(
         "section",
         { class: "ws-personal" },
-        row(
-          button(`+ ${t("Session")}`, () => create("session"), "primary"),
-          button(`+ ${t("Folder")}`, () => create("folder")),
-          button(`+ ${t("Project")}`, () => create("project")),
-          button(t("Journal"), journal),
-        ),
+        hostRow,
+        hint,
+        controls,
         h("div", { class: "ws-row ws-search" }, search, filter),
         tree,
       ),
@@ -91,6 +95,14 @@ export function createWorkspace(rest: ChatRequest, open: (sessionId: string) => 
   function refresh(view: WorkspaceView) {
     account.textContent = `${t("My workspace")} · ${view.username}`;
     items = new Map(view.items.map((item) => [item.id, item]));
+    const previous = grants.length ? picker.value : undefined;
+    grants = view.grants;
+    picker.replaceChildren(
+      ...grants.map((g) => h("option", { value: g.id }, g.name)),
+      h("option", { value: "" }, t("Legacy and unavailable")),
+    );
+    if (previous !== undefined) picker.value = grants.some((g) => g.id === previous) ? previous : "";
+
     render();
   }
   async function mutate(action: WorkspaceAction, close: () => void) {
@@ -118,9 +130,11 @@ export function createWorkspace(rest: ChatRequest, open: (sessionId: string) => 
   }
 
   function journal() {
+    const host = selected();
+    if (!host) return;
     const date = h("input", { type: "date", required: true, value: localTime(new Date()).slice(0, 10) });
-    const close = dialog(t("Journal"), [field(t("Date"), date)], t("Open"), () => {
-      if (date.reportValidity()) void mutate({ action: "journal", day: date.value }, close);
+    const close = dialog(`${t("Journal")} · ${host.name}`, [field(t("Date"), date)], t("Open"), () => {
+      if (date.reportValidity()) void mutate({ action: "journal", grantId: host.id, day: date.value }, close);
     });
   }
   function path(item: WorkspaceItem) {
@@ -134,10 +148,10 @@ export function createWorkspace(rest: ChatRequest, open: (sessionId: string) => 
     }
     return chain;
   }
-  function destination(current?: WorkspaceItem, moving?: WorkspaceItem) {
+  function destination(grantId: string, current?: WorkspaceItem, moving?: WorkspaceItem) {
     const select = h("select", {}, h("option", { value: "" }, t("Top level")));
     for (const entry of items.values()) {
-      if (entry.role !== "owner" || entry.kind === "session") continue;
+      if (entry.grantId !== grantId || entry.role !== "owner" || entry.kind === "session") continue;
       const ancestors = path(entry);
       if (moving && ancestors.includes(moving)) continue;
       select.append(
@@ -156,7 +170,7 @@ export function createWorkspace(rest: ChatRequest, open: (sessionId: string) => 
     update();
     async function confirm() {
       const target = items.get(select.value);
-      if (select.value && !target) {
+      if (!grants.some((g) => g.id === grantId) || (select.value && target?.grantId !== grantId)) {
         toast(t("Destination no longer available."), "err");
         return;
       }
@@ -177,20 +191,24 @@ export function createWorkspace(rest: ChatRequest, open: (sessionId: string) => 
   }
   function create(kind: WorkspaceKind, parent?: WorkspaceItem) {
     const name = h("input", { required: true, maxlength: 80, pattern: ".*\\S.*" });
-    const dest = destination(parent);
+    const host = selected();
+    if (!host || (parent && parent.grantId !== host.id)) return;
+    const dest = destination(host.id, parent);
     const close = dialog(
-      t(createLabels[kind]),
+      `${t(createLabels[kind])} · ${host.name}`,
       [field(t("Name"), name), dest.field, dest.warning],
       t("Create"),
       async () => {
         if (!name.reportValidity()) return;
         const result = await dest.confirm();
-        if (result) void mutate({ action: "create", kind, name: name.value.trim(), ...result }, close);
+        if (result)
+          void mutate({ action: "create", grantId: host.id, kind, name: name.value.trim(), ...result }, close);
       },
     );
   }
   function move(item: WorkspaceItem) {
-    const dest = destination(items.get(item.parent ?? ""), item);
+    if (!item.grantId) return;
+    const dest = destination(item.grantId, items.get(item.parent ?? ""), item);
     const close = dialog(
       `${t("Move")} · ${item.name}`,
       [dest.field, dest.warning, note(t("Moving changes inherited access. Direct shares remain."))],
@@ -207,7 +225,7 @@ export function createWorkspace(rest: ChatRequest, open: (sessionId: string) => 
       if (name.reportValidity()) void mutate({ action: "rename", id: item.id, name: name.value.trim() }, close);
     });
   }
-  function share(item: WorkspaceItem) {
+  function share(item: WorkspaceItem, revokeOnly = false) {
     const contacts = item.contacts ?? [];
     const content = [
       note(disclosure()),
@@ -224,6 +242,10 @@ export function createWorkspace(rest: ChatRequest, open: (sessionId: string) => 
           ),
         ),
       );
+    }
+    if (revokeOnly) {
+      dialog(t("Revoke"), content.slice(1));
+      return;
     }
     const contact = h("select", {}, ...contacts.map((c) => h("option", { value: c.id }, c.username)));
     const role = h("select", {}, ...Object.entries(roles).map(([value, label]) => h("option", { value }, t(label))));
@@ -249,6 +271,34 @@ export function createWorkspace(rest: ChatRequest, open: (sessionId: string) => 
       },
     );
   }
+  function migration(item: WorkspaceItem, closeOptions: () => void) {
+    const parent = item.parent ? items.get(item.parent) : undefined;
+    const targets = grants.filter((g) => !item.parent || g.id === parent?.grantId);
+    if (!targets.length) return note(t("Migrate the parent first. Its host must be available."));
+    const target = h("select", {}, ...targets.map((g) => h("option", { value: g.id }, g.name)));
+    return row(
+      field(t("Host"), target),
+      button(t("Migrate item"), async () => {
+        const grant = targets.find((g) => g.id === target.value);
+        if (
+          grant &&
+          (await confirmDialog(
+            item.name + " → " + grant.name,
+            item.grantId
+              ? t(
+                  "Reconnect this item and its assigned descendants? Earlier conversations stay readable but will not be sent to the new host. Files are not copied.",
+                )
+              : t("Assign this item? Prior messages remain visible but the host starts with fresh AI context."),
+            t("Migrate item"),
+          ))
+        )
+          void mutate(
+            { action: "migrate", id: item.id, grantId: grant.id, replace: item.grantId, confirm: true },
+            closeOptions,
+          );
+      }),
+    );
+  }
   function options(item: WorkspaceItem) {
     const owner = item.role === "owner";
     const actions = row();
@@ -260,12 +310,14 @@ export function createWorkspace(rest: ChatRequest, open: (sessionId: string) => 
         }),
       );
     }
-    if (owner && item.kind !== "session")
+    const available = !owner || grants.some((g) => g.id === item.grantId);
+    if (available && owner && item.kind !== "session")
       for (const kind of ["session", "folder", "project"] as const)
         action(`+ ${t(kinds[kind])}`, () => create(kind, item));
-    if (item.role !== "write" && item.role !== "read") action(t("Rename"), () => rename(item));
-    if (owner && !item.day) action(t("Move"), () => move(item));
-    if ((owner || item.role === "manage") && !item.day) action(t("Share"), () => share(item));
+    if (available && item.role !== "write" && item.role !== "read") action(t("Rename"), () => rename(item));
+    if (available && owner && !item.day) action(t("Move"), () => move(item));
+    if (!available && owner && item.grants?.length) action(t("Revoke"), () => share(item, true));
+    if (available && (owner || item.role === "manage") && !item.day) action(t("Share"), () => share(item));
     const pinned = check(t("Pin"), !!item.pinned),
       archived = check(t("Archive"), !!item.archived);
     const reminder = h("input", {
@@ -286,6 +338,8 @@ export function createWorkspace(rest: ChatRequest, open: (sessionId: string) => 
       field(t("Reminder"), reminder),
     ];
     if (owner) {
+      if (!available && (!item.grantId || !item.parent) && grants.length)
+        content.unshift(migration(item, () => close()));
       if ([...items.values()].some((child) => child.parent === item.id))
         content.push(note(t("Move or delete the contents before deleting this container.")));
       else
@@ -323,6 +377,34 @@ export function createWorkspace(rest: ChatRequest, open: (sessionId: string) => 
   }
 
   function render() {
+    const host = selected();
+    hint.textContent = !grants.length
+      ? t("No assigned host. Open Host requests → Propose host to request one.")
+      : host
+        ? ""
+        : t("Read only. Use ••• to migrate one legacy item at a time.");
+    controls.replaceChildren();
+    if (host) {
+      controls.append(
+        button(`+ ${t("Session")}`, () => create("session"), "primary"),
+        button(`+ ${t("Folder")}`, () => create("folder")),
+        button(`+ ${t("Project")}`, () => create("project")),
+        button(t("Journal"), journal),
+      );
+      if (host.files !== "none")
+        controls.append(
+          button(t("Host files"), () =>
+            hostFiles(
+              rest,
+              host,
+              () => node.isConnected && selected()?.id === host.id && selected()?.files === host.files,
+            ),
+          ),
+        );
+    }
+    function visible(item: WorkspaceItem) {
+      return item.role !== "owner" || (host ? item.grantId === host.id : !grants.some((g) => g.id === item.grantId));
+    }
     const query = search.value.trim().toLocaleLowerCase();
     const flat = !!query || filter.value === "pinned";
     const archive = filter.value === "archive";
@@ -334,11 +416,14 @@ export function createWorkspace(rest: ChatRequest, open: (sessionId: string) => 
         a.name.localeCompare(b.name),
     );
     for (const item of sorted) {
+      if (!visible(item)) continue;
       if (query && !`${item.name} ${item.day ?? ""}`.toLocaleLowerCase().includes(query)) continue;
       if (filter.value === "pinned" && !item.pinned) continue;
       if (archive && !item.archived) continue;
       if (!flat && !archive && item.archived) continue;
-      const parent = flat || !!items.get(item.parent ?? "")?.archived !== archive ? undefined : item.parent;
+      const ancestor = items.get(item.parent ?? "");
+      const parent =
+        flat || !ancestor || !visible(ancestor) || !!ancestor.archived !== archive ? undefined : item.parent;
       const group = children.get(parent) ?? [];
       group.push(item);
       children.set(parent, group);
@@ -350,6 +435,7 @@ export function createWorkspace(rest: ChatRequest, open: (sessionId: string) => 
       const title = item.name;
       const details = [
         item.day ?? t(kinds[item.kind]),
+        item.role === "owner" ? (host?.name ?? (item.grantId ? t("Host unavailable") : t("Legacy"))) : "",
         item.role !== "owner" ? `${item.ownerName} · ${t(roles[item.role])}` : item.shared ? t("Shared") : "",
         item.archived ? t("Archive") : "",
         item.reminder ? `◷ ${new Date(item.reminder).toLocaleString()}` : "",
@@ -404,7 +490,7 @@ export function createWorkspace(rest: ChatRequest, open: (sessionId: string) => 
     }
     if (!roots.length)
       fragment.append(
-        note(flat || archive ? t("No matching items.") : t("Start a session or open your daily journal.")),
+        note(!host || flat || archive ? t("No matching items.") : t("Start a session or open your daily journal.")),
       );
     tree.replaceChildren(fragment);
   }

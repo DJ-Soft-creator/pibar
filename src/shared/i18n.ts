@@ -3,11 +3,13 @@
 // Add a language: create a dictionary of type `Record<Msg, string>`, add it to DICTS and LANGUAGES.
 // Static HTML is translated with data-i18n / data-i18n-title / data-i18n-placeholder (see translateDom).
 
+import { hostGrantsMessages } from "./hostGrantsMessages";
 import { vaultMessages } from "./vaultMessages";
 import { workspaceMessages } from "./workspaceMessages";
 import { workspaceProfileMessages } from "./workspaceProfileMessages";
 
 const de = {
+  ...hostGrantsMessages,
   ...vaultMessages,
   ...workspaceMessages,
   ...workspaceProfileMessages,
@@ -17,7 +19,7 @@ const de = {
   "Private session": "Private Session",
   "Separate workspace login. Desktop host access stays unchanged.":
     "Separater Arbeitsbereich-Login. Desktop-Hostzugriffe bleiben unverändert.",
-  "Update the webapp server to 2.5.0 or later.": "Aktualisiere den Webapp-Server auf 2.5.0 oder neuer.",
+  "Update the webapp server to 2.6.0 or later.": "Aktualisiere den Webapp-Server auf 2.6.0 oder neuer.",
   "Update the webapp server to 2.4.0 or later.": "Den Webapp-Server auf mindestens 2.4.0 aktualisieren.",
   "Only on mention": "Nur auf Erwähnung",
   "Select two contacts": "Zwei Kontakte auswählen",
@@ -106,8 +108,8 @@ const de = {
   "Members see the full chat history": "Mitglieder sehen den gesamten Chatverlauf",
   "Select members explicitly. The strictest permissions apply to everyone, including admins.":
     "Mitglieder explizit auswählen. Die strengsten Rechte gelten für alle, auch für Admins.",
-  "Review proposed hosts under Host requests. Operator credentials are not shared.":
-    "Vorgeschlagene Hosts unter Host-Anfragen prüfen. Betreiberzugänge werden nicht geteilt.",
+  "Assign verified logins under Personal host access. Operator credentials are never shared.":
+    "Geprüfte Zugänge unter „Persönlicher Host-Zugriff“ zuweisen. Betreiberzugänge werden nie geteilt.",
   "Host requests": "Host-Anfragen",
   "Approval allows setup only. It does not grant SSH access. Do not enter credentials.":
     "Die Zustimmung erlaubt nur die Einrichtung, nicht den SSH-Zugriff. Keine Zugangsdaten eingeben.",

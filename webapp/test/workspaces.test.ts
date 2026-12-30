@@ -14,15 +14,27 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { AccessStore, validRoom } from "../src/server/access.js";
+import type { GrantView } from "../src/server/delegationTypes.js";
 import { defaults, type Access } from "../src/server/roomTypes.js";
 import type { GrantRole, WorkspaceAction, WorkspaceKind } from "../src/server/workspaceTypes.js";
 import { Workspaces } from "../src/server/workspaces.js";
 
+const grantId = randomUUID(),
+  otherGrant = randomUUID(),
+  bobGrant = randomUUID();
+function grants(user: string): GrantView[] {
+  return (user === "alice" ? [grantId, otherGrant] : user === "bob" ? [bobGrant] : []).map((id) => ({
+    id,
+    name: "Host",
+    files: "none",
+  }));
+}
 function fixture(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), "pibar-workspaces-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const path = join(dir, "workspaces.json");
-  const ws = new Workspaces(dir);
+  let ws = new Workspaces(dir);
+  const reload = () => (ws = new Workspaces(dir));
   const users = new Map(
     ["alice", "bob", "carol", "dan", "eve", "admin"].map((id) => [
       id,
@@ -35,9 +47,9 @@ function fixture(t: TestContext) {
     access.rooms.push({ id, dm: true, name: "DM", members: [a, b], policy: defaults() });
     return id;
   }
-  const view = (user: string) => ws.view(user, access, users);
+  const view = (user: string) => ws.view(user, access, users, grants(user));
   const item = (user: string, id: string) => view(user).items.find((x) => x.id === id);
-  const mutate = (user: string, body: unknown) => ws.mutate(user, body, access, users);
+  const mutate = (user: string, body: unknown) => ws.mutate(user, body, access, users, grants(user));
   function ok(user: string, body: WorkspaceAction) {
     const result = mutate(user, body);
     assert.equal(result.status, 200, JSON.stringify(body));
@@ -46,15 +58,15 @@ function fixture(t: TestContext) {
     return result.id;
   }
   const create = (kind: WorkspaceKind, parent?: string, user = "alice") =>
-    ok(user, { action: "create", name: ` ${kind} `, kind, parent, confirmShare: true });
+    ok(user, { action: "create", name: ` ${kind} `, grantId: grants(user)[0]!.id, kind, parent, confirmShare: true });
   const share = (id: string, userId: string, role: GrantRole | null, user = "alice") =>
     ok(user, { action: "share", id, userId, role });
-  return { dir, path, ws, users, access, dm, view, item, mutate, ok, create, share };
+  return { dir, path, ws, reload, users, access, dm, view, item, mutate, ok, create, share };
 }
 
 test("account IDs isolate empty trees; synthetic sessions have a fresh fixed ceiling, durable ID and separate mode", (t) => {
   const { dir, path, ws, users, access, view, create, mutate } = fixture(t);
-  assert.deepEqual(view("alice"), { username: "ALICE", items: [] });
+  assert.deepEqual(view("alice"), { username: "ALICE", items: [], grants: grants("alice") });
   const folder = create("project");
   const id = create("session", folder);
   assert.deepEqual(view("admin").items, []);
@@ -65,7 +77,10 @@ test("account IDs isolate empty trees; synthetic sessions have a fresh fixed cei
   users.get("alice")!.username = "RENAMED";
   users.get("bob")!.username = "ALICE";
   assert.deepEqual(view("bob").items, []);
-  const { room, role } = ws.resolve("alice", id, access)!;
+  const resolved = ws.resolve("alice", id, access)!;
+  assert.equal(resolved.grantId, grantId);
+  assert.equal(resolved.owner, "alice");
+  const { room, role } = resolved;
   assert.equal(role, "owner");
   assert.ok(validRoom(room));
   assert.deepEqual(room, {
@@ -94,7 +109,7 @@ test("account IDs isolate empty trees; synthetic sessions have a fresh fixed cei
   const saved = reload.resolve("alice", id, access)!.room;
   assert.equal(saved.aiMode, "off");
   assert.equal(saved.policy.ai, "always");
-  assert.equal(reload.view("alice", access, users).items[1]?.ownerName, "RENAMED");
+  assert.equal(reload.view("alice", access, users, grants("alice")).items[1]?.ownerName, "RENAMED");
   assert.deepEqual(access.rooms, []);
   assert.deepEqual(readdirSync(dir), ["workspaces.json"]);
   assert.equal(statSync(path).mode & 0o777, 0o600);
@@ -103,7 +118,7 @@ test("account IDs isolate empty trees; synthetic sessions have a fresh fixed cei
 test("reject malformed actions, untrusted ownership, unsupported capabilities and invalid marks without writes", (t) => {
   const { path, create, mutate } = fixture(t);
   const id = create("session");
-  const base = { action: "create", kind: "session", name: "one" };
+  const base = { action: "create", grantId, kind: "session", name: "one" };
   const before = readFileSync(path, "utf8");
   for (const body of [
     null,
@@ -184,7 +199,7 @@ test("effective role is the highest direct or inherited grant, including future 
   assert.deepEqual(new Set(ws.resolve("bob", id, access)?.room.members), new Set(["alice", "bob", "carol"]));
   share(hidden, "bob", "manage");
   assert.equal(
-    mutate("alice", { action: "create", kind: "session", name: "not confirmed", parent: project }).status,
+    mutate("alice", { action: "create", kind: "session", name: "not confirmed", grantId, parent: project }).status,
     409,
   );
   const future = create("session", project);
@@ -224,7 +239,7 @@ test("delegation and contact metadata require mutual DMs, not requests, ordinary
   for (const body of [
     { action: "delete", id },
     { action: "move", id, confirmShare: true },
-    { action: "create", kind: "session", name: "inside", parent: folder },
+    { action: "create", kind: "session", name: "inside", grantId: bobGrant, parent: folder },
   ])
     assert.ok(mutate("bob", body).status >= 400);
   assert.equal(mutate("alice", { action: "share", id, userId: "alice", role: "read" }).status, 403);
@@ -248,7 +263,7 @@ test("personal marks are isolated, partially editable by a reader, durable, clea
   assert.equal(item("alice", id)?.color, "#aaBBcc");
   assert.equal(item("alice", id)?.reminder, undefined);
   assert.equal(item("alice", id)?.pinned, undefined);
-  const saved = new Workspaces(dir).view("bob", access, users).items.find((e) => e.id === id)!;
+  const saved = new Workspaces(dir).view("bob", access, users, grants("bob")).items.find((e) => e.id === id)!;
   assert.deepEqual(saved, {
     id,
     parent: folder,
@@ -302,22 +317,23 @@ test("only confirmed moves can broaden access; prevent cycles, invalid destinati
   assert.equal(item("alice", folder), undefined);
 });
 
-test("daily journals are real calendar days, unique per owner and always private at root", (t) => {
+test("daily journals are real calendar days, unique per owner and grant and always private at root", (t) => {
   const { dir, access, users, ok, dm, create, item, mutate } = fixture(t);
   dm("alice", "bob");
   const parent = create("folder");
-  const journal = { action: "journal", day: "2028-02-29" } as const;
+  const journal = { action: "journal", grantId, day: "2028-02-29" } as const;
   const id = ok("alice", journal);
   assert.equal(ok("alice", journal), id);
-  assert.notEqual(ok("bob", journal), id);
-  assert.equal(new Workspaces(dir).mutate("alice", journal, access, users).id, id);
+  assert.notEqual(ok("bob", { ...journal, grantId: bobGrant }), id);
+  assert.notEqual(ok("alice", { ...journal, grantId: otherGrant }), id);
+  assert.equal(new Workspaces(dir).mutate("alice", journal, access, users, grants("alice")).id, id);
   assert.equal(item("alice", id)?.day, journal.day);
   assert.equal(item("alice", id)?.kind, "session");
   assert.equal(item("alice", id)?.parent, undefined);
   assert.equal(item("alice", id)?.shared, false);
   assert.equal(item("bob", id), undefined);
   for (const day of ["0000-01-01", "2027-02-29", "2028-04-31", "2028-00-01", "2028-1-01", "today", 1, null])
-    assert.equal(mutate("alice", { action: "journal", day }).status, 400);
+    assert.equal(mutate("alice", { ...journal, day }).status, 400);
   assert.equal(mutate("alice", { ...journal, parent }).status, 400);
   assert.equal(mutate("alice", { action: "move", id, parent, confirmShare: true }).status, 403);
   assert.equal(mutate("alice", { action: "share", id, userId: "bob", role: "read" }).status, 403);
@@ -342,7 +358,7 @@ test("DM removal is effective even before prune, a new DM cannot resurrect grant
   assert.equal(new Workspaces(dir).resolve("bob", id, access), undefined);
   ws.prune(access);
   const reload = new Workspaces(dir);
-  assert.deepEqual(reload.view("bob", original, users).items, []);
+  assert.deepEqual(reload.view("bob", original, users, grants("bob")).items, []);
   assert.deepEqual(reload.resolve("carol", id, access)?.room.members, ["alice", "carol"]);
 });
 
@@ -370,9 +386,9 @@ test("item and account deletion remove just the owned transcripts, grants and ma
   assert.ok(exists(other));
   assert.doesNotMatch(readFileSync(join(dir, "workspaces.json"), "utf8"), /alice|#123456/);
   const reload = new Workspaces(dir);
-  assert.deepEqual(reload.view("alice", access, users).items, []);
+  assert.deepEqual(reload.view("alice", access, users, []).items, []);
   assert.deepEqual(
-    reload.view("bob", access, users).items.map((x) => x.id),
+    reload.view("bob", access, users, grants("bob")).items.map((x) => x.id),
     [other],
   );
   const { room } = reload.resolve("bob", other, access)!;
@@ -398,6 +414,82 @@ test("depth and room participant limits are checked across the entire affected s
   assert.equal(item("user99", folder), undefined);
 });
 
+test("missing, foreign, stale and cross-host grants cannot create or change bindings", (t) => {
+  const { ws, access, users, create, mutate, share, dm, view, item, ok } = fixture(t);
+  const folder = create("folder");
+  const id = create("session", folder);
+  dm("alice", "bob");
+  share(folder, "bob", "manage");
+  assert.equal(item("alice", id)?.grantId, grantId);
+  assert.ok(!JSON.stringify(view("bob")).includes(grantId));
+  const resolved = ws.resolve("bob", id, access)!;
+  assert.equal(resolved.owner, "alice");
+  assert.equal(resolved.grantId, grantId);
+  const add = { action: "create", name: "next", kind: "project" } as const;
+  const journal = { action: "journal", day: "2028-01-01" } as const;
+  const other = ok("alice", { ...add, grantId: otherGrant });
+  for (const body of [add, journal]) {
+    assert.equal(mutate("alice", body).status, 400);
+    for (const invalid of [bobGrant, randomUUID()])
+      assert.equal(mutate("alice", { ...body, grantId: invalid }).status, 403);
+  }
+  assert.equal(mutate("alice", { ...add, grantId: otherGrant, parent: folder, confirmShare: true }).status, 400);
+  assert.equal(mutate("alice", { action: "move", id, parent: other, confirmShare: true }).status, 400);
+  ok("alice", { ...journal, grantId });
+  const stale = (body: unknown) => ws.mutate("alice", body, access, users, []).status;
+  for (const body of [
+    { ...journal, grantId },
+    { action: "rename", id, name: "new" },
+    { action: "move", id },
+    { action: "share", id, userId: "bob", role: "read" },
+  ])
+    assert.equal(stale(body), 403);
+  assert.equal(stale({ action: "share", id: folder, userId: "bob", role: null }), 200);
+  assert.equal(stale({ action: "delete", id }), 200);
+});
+
+test("legacy migration requires owner confirmation, top-down same-grant binding and no journal collision", (t) => {
+  const { path, reload, access, create, dm, share, mutate, item, ok } = fixture(t);
+  dm("alice", "bob");
+  dm("alice", "carol");
+  const folder = create("folder");
+  const id = create("session", folder);
+  share(folder, "bob", "manage");
+  const journal = { action: "journal", grantId, day: "2028-01-01" } as const;
+  const legacy = ok("alice", journal);
+  writeFileSync(
+    path,
+    JSON.stringify(JSON.parse(readFileSync(path, "utf8")), (key, value) => (key === "grantId" ? undefined : value)),
+  );
+  const ws = reload();
+  assert.equal(ws.resolve("bob", id, access)?.role, "manage");
+  assert.throws(() => ws.setMode(id, "off"));
+  ok("bob", { action: "mark", id, pinned: true });
+  const migrate = { action: "migrate", grantId, confirm: true, id } as const;
+  for (const body of [
+    migrate,
+    { ...migrate, id: folder, confirm: false },
+    { ...migrate, id: folder, grantId: bobGrant },
+    { action: "rename", id, name: "new" },
+    { action: "share", id, userId: "carol", role: "read" },
+  ])
+    assert.ok(mutate("alice", body).status >= 400);
+  assert.equal(mutate("bob", { ...migrate, id: folder, grantId: bobGrant }).status, 403);
+  share(folder, "bob", null);
+  ok("alice", { ...migrate, id: folder });
+  reload();
+  assert.equal(item("alice", id)?.grantId, undefined);
+  assert.ok(mutate("alice", { action: "share", id: folder, userId: "carol", role: "read" }).status >= 400);
+  assert.equal(mutate("alice", { ...migrate, grantId: otherGrant }).status, 409);
+  ok("alice", migrate);
+  assert.equal(mutate("alice", { ...migrate, id: folder, grantId: otherGrant }).status, 409);
+  assert.equal(reload().resolve("alice", id, access)?.grantId, grantId);
+  assert.notEqual(ok("alice", journal), legacy);
+  assert.equal(mutate("alice", { ...migrate, id: legacy }).status, 409);
+  ok("alice", { ...migrate, id: legacy, grantId: otherGrant });
+  assert.equal(ok("alice", { ...journal, grantId: otherGrant }), legacy);
+});
+
 test("malformed persisted entries and invalid graphs fail closed", (t) => {
   const { dir, path, create } = fixture(t);
   const folder = create("folder");
@@ -410,6 +502,9 @@ test("malformed persisted entries and invalid graphs fail closed", (t) => {
     [b],
     [{ ...a, parent: folder }],
     [a, { ...b, owner: "bob" }],
+    [a, { ...b, grantId: otherGrant }],
+    [{ ...a, grantId: undefined }, b],
+    [{ ...a, grantId: null }],
     [{ ...a, kind: "session" }, b],
     [{ ...a, id: "../bad" }],
     [{ ...a, host: "local" }],
@@ -425,7 +520,7 @@ test("malformed persisted entries and invalid graphs fail closed", (t) => {
 test("a failed atomic rename does not publish an in-memory change or leave a temporary file", (t) => {
   const { dir, path, view, mutate } = fixture(t);
   mkdirSync(path);
-  assert.throws(() => mutate("alice", { action: "create", kind: "folder", name: "secret" }));
+  assert.throws(() => mutate("alice", { action: "create", kind: "folder", grantId, name: "secret" }));
   assert.deepEqual(view("alice").items, []);
   assert.deepEqual(readdirSync(dir), ["workspaces.json"]);
 });

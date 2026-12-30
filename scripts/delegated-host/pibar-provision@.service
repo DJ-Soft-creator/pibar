@@ -1,0 +1,20 @@
+[Unit]
+Description=One allowlisted PiBar account operation
+
+[Service]
+ExecStart=/usr/bin/node /usr/local/libexec/pibar-provision
+User=root
+Group=root
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+UMask=0077
+RuntimeMaxSec=55
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+MemoryMax=192M
+TasksMax=24

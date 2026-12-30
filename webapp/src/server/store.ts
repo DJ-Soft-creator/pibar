@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { PushoverKeys } from "./pushover.js";
+import { HostGrants } from "./delegation.js";
 import { HostRequests } from "./hostRequests.js";
 import { Workspaces } from "./workspaces.js";
 import { Vault } from "./vault.js";
@@ -92,6 +93,14 @@ function writeJsonAtomic(file: string, data: unknown, mode: number): void {
 
 export class Store {
   readonly access: AccessStore;
+  private listeners = new Set<() => void>();
+  onAuthChange(fn: () => void) {
+    this.listeners.add(fn);
+  }
+  private invalidate() {
+    for (const fn of this.listeners) fn();
+  }
+  readonly grants: HostGrants;
   readonly hostRequests: HostRequests;
   readonly workspaces: Workspaces;
   readonly vault: Vault;
@@ -112,6 +121,7 @@ export class Store {
   constructor(dataDir: string) {
     mkdirSync(dataDir, { recursive: true });
     this.access = new AccessStore(dataDir);
+    this.grants = new HostGrants(dataDir);
     this.hostRequests = new HostRequests(dataDir);
     this.workspaces = new Workspaces(dataDir);
     this.workspaces.prune(this.access.state);
@@ -208,11 +218,13 @@ export class Store {
   saveUser(user: UserRecord): void {
     this.users.set(user.id, user);
     this.persistUsers();
+    this.invalidate();
   }
 
   deleteUser(id: string): void {
     this.pushover.set(id);
     this.access.removeUser(id);
+    this.grants.retire((g) => g.userId === id);
     this.hostRequests.removeUser(id);
     this.workspaces.removeUser(id);
     this.profiles.removeUser(id);
@@ -220,6 +232,7 @@ export class Store {
     this.users.delete(id);
     this.persistUsers();
     this.deleteUserTokens(id);
+    this.invalidate();
   }
 
   /** Revoke every token of a user (delete, password reset). */
@@ -228,6 +241,7 @@ export class Store {
       if (record.userId === id) this.tokens.delete(token);
     }
     this.persistTokens();
+    this.invalidate();
   }
 
   addToken(token: string, userId: string): void {
@@ -238,6 +252,7 @@ export class Store {
   removeToken(token: string): void {
     this.tokens.delete(token);
     this.persistTokens();
+    this.invalidate();
   }
 
   userForToken(token: string): UserRecord | undefined {

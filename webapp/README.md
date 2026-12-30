@@ -5,7 +5,7 @@ The server reaches the Pi hosts itself over SSH (like the desktop's Rust core), 
 mobile-first TypeScript app (Vite) that reuses the desktop's logic from `src/shared/`.
 JSON-file persistence (no database). **Rebuild in progress** — see `../WEBAPP_TASKS.md`.
 
-**2.5:** Every account gets a [personal workspace](../docs/WORKSPACES.md). Operator hosts, SSH sessions, operator settings, Web Push, WebSockets and desktop sync below remain admin-only. Private AI uses the protected room runtime by default, or an explicitly configured [Linux runner](../docs/WORKSPACE_RUNNER.md).
+**2.6:** New personal sessions require [dedicated SSH logins](../docs/DELEGATION.md). Private AI uses the assigned host only. Operator hosts, operator settings, Web Push, WebSockets and desktop sync below remain admin-only. To opt in, configure PIBAR_DELEGATED_DIR and install the restricted host worker. The legacy 2.5 Linux runner does not grant access.
 See [Mac test setup, local provisioning and limits](../docs/SECURITY-2.3.md). Run as a non-root account.
 
 ## Setup (local)

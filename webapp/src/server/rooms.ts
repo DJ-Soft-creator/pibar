@@ -26,7 +26,9 @@ import { createStoreUserHelpers } from "./helpers.js";
 import type { Store } from "./store.js";
 import { vaultRoutes } from "./vault.js";
 import { profileRoutes } from "./workspaceProfile.js";
-import { workspaceRunner } from "./workspaceRunner.js";
+import { delegation } from "./delegation.js";
+import { delegatedSsh } from "./delegatedSsh.js";
+import type { DelegatedRuntime } from "./delegationTypes.js";
 import { isRecord } from "./validation.js";
 
 interface Turn {
@@ -41,7 +43,7 @@ interface Turn {
 }
 export interface RoomRuntime {
   configured?: boolean;
-  privateAnswer?: ReturnType<typeof workspaceRunner>;
+  delegated?: DelegatedRuntime;
   dev: string;
   answer(turn: Turn, signal: AbortSignal): Promise<string>;
   transcribe?(audio: string, signal: AbortSignal): Promise<string>;
@@ -64,7 +66,7 @@ export function roomRuntime(env: NodeJS.ProcessEnv): RoomRuntime {
   return {
     dev,
     configured: !!sdk && isAbsolute(sdk) && !!baseUrl,
-    privateAnswer: workspaceRunner(env),
+    delegated: delegatedSsh(env),
     lookup,
     transcribe: stt
       ? async (audio, signal) => {
@@ -120,11 +122,19 @@ export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRunti
   const { requireAuth, requireAdmin } = createStoreUserHelpers(store);
   const running = new Map<string, { job: AbortController; current: () => boolean }>();
   const { workspaces } = store;
+  const remote = runtime.delegated ?? delegatedSsh({});
+  const hosts = delegation(store, remote, requireAdmin);
+  const enabled = (owner: string, grantId: string) => !!hosts.resolve(owner, grantId);
+  function invalidate() {
+    for (const { job, current } of running.values()) if (!current()) job.abort();
+  }
+  store.grants.onChange(invalidate);
+  store.onAuthChange(invalidate);
   // Bind open drafts to this exact set of readers without exposing account IDs.
   const key = randomUUID();
-  const audience = (room: Room) =>
+  const audience = (room: Room, grantId?: string) =>
     createHmac("sha256", key)
-      .update(JSON.stringify([room.id, ...room.members]))
+      .update(JSON.stringify([room.id, grantId, ...room.members]))
       .digest("base64url");
   router.use(requireAuth, (req, res, next) => {
     res.set("Cache-Control", "no-store");
@@ -136,13 +146,21 @@ export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRunti
     for (const { job } of running.values()) job.abort();
     workspaces.prune(access.state);
   });
+  router.use(hosts.router);
   router.use("/vault", vaultRoutes(store.vault));
   router.use("/profile", profileRoutes(store.profiles));
   router.get("/workspace", (req, res) => {
-    res.json(workspaces.view(req.authUser!.id, access.state, store.users));
+    res.json(workspaces.view(req.authUser!.id, access.state, store.users, hosts.view(req.authUser!.id)));
   });
   router.post("/workspace", (req, res) => {
-    const result = workspaces.mutate(req.authUser!.id, req.body, access.state, store.users);
+    const result = workspaces.mutate(
+      req.authUser!.id,
+      req.body,
+      access.state,
+      store.users,
+      hosts.view(req.authUser!.id),
+      enabled,
+    );
     if (result.status !== 200) return res.sendStatus(result.status);
     // Inheritance can change any descendant. Do not interrupt unrelated turns.
     for (const { job, current } of running.values()) if (!current()) job.abort();
@@ -154,6 +172,10 @@ export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRunti
   router.post("/host-requests", (req, res) => {
     const status = store.hostRequests.change(req.authUser!, req.body);
     if (status !== 200) return res.sendStatus(status);
+    if (req.body.action === "withdraw") {
+      store.grants.retire((g) => g.requestId === req.body.id);
+      hosts.invalidate();
+    }
     res.json({ ok: true });
   });
   router.get("/access", requireAdmin, (_req, res) => {
@@ -286,10 +308,10 @@ export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRunti
   router.get("/", (req, res) => {
     res.json(visible(req.authUser!.id).map((room) => view(room, req.authUser!.id)));
   });
-  // A new installation without a model must still support notes and journals.
+  // Shared rooms never use the owner’s private SSH credentials.
   function sessionPolicy(room: Room, workspace: boolean) {
     const policy = effective(room, access.state.identities);
-    const offline = workspace && runtime.configured === false && !(room.members.length === 1 && runtime.privateAnswer);
+    const offline = workspace && room.members.length > 1 && runtime.configured === false;
     if (offline) policy.models = [];
     return { policy, offline };
   }
@@ -299,10 +321,17 @@ export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRunti
     if (!room) return res.sendStatus(404);
     const user = req.authUser!.id;
     const { policy, offline } = sessionPolicy(room, !!ws);
+    const unavailable = !!ws && !hosts.resolve(ws.owner, ws.grantId);
+    if (unavailable) policy.models = [];
     res.json({
       ...view(room, user, policy),
       workspace: ws
-        ? { offline, readOnly: ws.role === "read", shared: room.members.length > 1, audience: audience(room) }
+        ? {
+            offline,
+            readOnly: unavailable || ws.role === "read",
+            shared: room.members.length > 1,
+            audience: audience(room, ws.grantId),
+          }
         : undefined,
       aiLimit: policy.models.length ? policy.ai : "off",
       ...conversation(access.read(room), user, (id) =>
@@ -313,13 +342,16 @@ export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRunti
   router.post("/:id/:action", async (req, res) => {
     const user = req.authUser!;
     const ws = workspaces.resolve(user.id, req.params.id!, access.state);
-    if (ws?.role === "read") return res.sendStatus(403);
+    const binding = ws && hosts.resolve(ws.owner, ws.grantId);
+    if (ws && (!binding || ws.role === "read")) return res.sendStatus(403);
     const room = ws?.room ?? visible(user.id).find((r) => r.id === req.params.id);
     if (!room) return res.sendStatus(404);
     const { policy: p } = sessionPolicy(room, !!ws);
+    const personal = ws?.role === "owner" && room.members.length === 1;
+    const hostScope = personal ? binding!.g.id : undefined;
     const body: unknown = req.body;
     if (!isRecord(body)) return res.sendStatus(400);
-    if (ws && body.audience !== audience(room)) return res.sendStatus(409);
+    if (ws && body.audience !== audience(room, ws.grantId)) return res.sendStatus(409);
     if (running.has(room.id) || running.size >= 3) return res.sendStatus(409);
     if (req.params.action === "ai") {
       const mode = modes.find((m) => m === body.mode);
@@ -338,7 +370,13 @@ export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRunti
       if (job.signal.aborted || store.userForToken(req.authToken!) !== user) return false;
       if (!ws) return access.state.rooms.includes(room);
       const fresh = workspaces.resolve(user.id, room.id, access.state);
-      return !!fresh && fresh.role !== "read" && audience(fresh.room) === body.audience;
+      return (
+        !!fresh &&
+        fresh.role !== "read" &&
+        audience(fresh.room, fresh.grantId) === body.audience &&
+        fresh.grantId === ws.grantId &&
+        !!hosts.resolve(fresh.owner, fresh.grantId)
+      );
     };
     running.set(room.id, { job, current });
     const timeout = setTimeout(() => job.abort(), 125000);
@@ -362,6 +400,8 @@ export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRunti
         }
         const status = change(data, room, user.id, req.params.action!, body);
         if (status !== 200) return res.sendStatus(status);
+        if (personal && req.params.action === "thread" && body.action === "create")
+          data.threads.at(-1)!.hostScope = hostScope;
         if (ai === "off") for (const line of data.lines.slice(before)) line.noAI = true;
         access.store(room, data);
         return res.json({
@@ -392,6 +432,7 @@ export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRunti
       );
       if ((ask || body.model !== undefined) && !model) return res.sendStatus(403);
       const scope = {
+        hostScope,
         thread: topic?.id,
         owner: intent.privateTurn ? user.id : undefined,
         noAI: ai === "off" ? true : undefined,
@@ -400,8 +441,7 @@ export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRunti
       if (ask && model) {
         const mcpUrl = p.tools.includes("lookup") ? runtime.lookup?.[user.id] : undefined;
         const tools = p.tools.filter((t) => t !== "lookup" || mcpUrl);
-        const history = context(data, topic);
-        const personal = ws?.role === "owner" && room.members.length === 1;
+        const history = context(data, topic, hostScope);
         const turn: Turn = {
           roomId: room.id,
           history,
@@ -412,15 +452,22 @@ export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRunti
           mcpUrl,
         };
         if (personal) turn.instructions = store.profiles.instructions(user.id);
-        const answer =
-          personal && runtime.privateAnswer
-            ? await runtime.privateAnswer(
-                user.id,
-                access.state.identities.find((i) => i.userId === user.id)?.local,
-                turn,
-                job.signal,
-              )
-            : await runtime.answer(turn, job.signal);
+        // Private turns only run on the immutable grant. No operator/service fallback.
+        const answer = personal
+          ? await remote.answer(
+              binding!.profile,
+              {
+                roomId: turn.roomId,
+                prompt: text,
+                modelId: model.id,
+                history: history.map(({ role, text }) => ({ role, text })),
+                instructions: turn.instructions,
+                speaker: intent.speaker,
+                tools: tools.filter((t) => t === "clock"),
+              },
+              job.signal,
+            )
+          : await runtime.answer(turn, job.signal);
         lines.push({
           id: randomUUID(),
           ...scope,

@@ -4,11 +4,13 @@ Desktop-Oberfläche für den [Pi Coding Agent](https://pi.dev): Sessions links, 
 rechts, dazu eine Quick-Leiste, die man von überall per Doppeltipp öffnet.
 Gebaut mit Tauri 2 (Rust-Kern + Web-Oberfläche), läuft auf macOS, Linux und Windows.
 
-**Version 2.5.0** · [English](README.md) · [Mitarbeiten (englisch)](CONTRIBUTING.md) · [Codemap](docs/CODEMAP.md) ·
+**Version 2.6.0** · [English](README.md) · [Mitarbeiten (englisch)](CONTRIBUTING.md) · [Codemap](docs/CODEMAP.md) ·
 MIT-Lizenz
 
 > Stand: Prototyp. Hauptziel ist macOS; Linux und Windows bauen, Doppeltipp, Bereichs-Screenshot und OCR gibt es bisher
 > nur auf macOS.
+
+**2.6.0:** Neue persönliche Sessions erfordern einen [eigenen Host-Zugang](docs/DELEGATION.md). Vor dem Upgrade Einrichtung und Migration prüfen.
 
 **2.5.0:** [Persönliche Arbeitsbereiche](docs/WORKSPACES.md) auf Desktop und Web. Jedes Konto startet mit eigenen Sessions, Ordnern, Projekten, Journal, Dateien und Einstellungen. Einzelne Sessions oder ganze Ordner lassen sich mit bestätigten Kontakten teilen. Betreiber-Hosts bleiben getrennt.
 

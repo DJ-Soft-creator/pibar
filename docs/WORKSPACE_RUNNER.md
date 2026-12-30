@@ -2,6 +2,8 @@
 
 **Deutsch:** Die normale Webapp trennt Konten in der Anwendung. Nur diese zusätzliche, manuelle Einrichtung führt die KI einer ungeteilten persönlichen Session unter einer eigenen Linux-UID aus. Bei aktivierter Option gibt es bei Zuordnungsfehlern keinen Rückfall. Geteilte Sessions, Gruppen und DMs verwenden weiter den eingeschränkten gemeinsamen Worker. Der Webserver selbst bleibt vertrauenswürdig und hat Zugriff auf gespeicherte Inhalte. Die Option erstellt keine Benutzer und ist keine Docker-Standardkonfiguration.
 
+**2.6:** This document applies to 2.5 only. See [host assignments](DELEGATION.md) instead.
+
 ## Boundary
 
 With PIBAR_WORKSPACE_RUNNER unset, no system service is required. When set, **all** unshared personal AI turns require a matching static pin, matching admin mapping and matching systemd worker identity. An empty JSON array blocks them all. Invalid configuration stops startup; missing pins, missing sockets or failures return an error, never a fallback. Only generated text and the clock tool are supported by this worker; no lookup, MCP, extensions or persistent OS home. Shared sessions, DMs and groups always use the common protected worker. Transcription, storage and permission checks still run in the Webapp. The Webapp and deployment operator are trusted; this is not protection against a compromised server. Access revocation prevents committing late replies, not processing already submitted input.

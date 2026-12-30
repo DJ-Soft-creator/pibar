@@ -1,0 +1,30 @@
+export const hostGrantsMessages = {
+  "Personal host access": "Persönlicher Host-Zugriff",
+  "Reload host access": "Host-Zugriff neu laden",
+  "No file access": "Kein Dateizugriff",
+  "Read and write": "Lesen und schreiben",
+  "Working on host access…": "Host-Zugriff wird bearbeitet…",
+  "Host connection verified.": "Verbindung zum Host erfolgreich geprüft.",
+  "Revoke host access?": "Host-Zugriff widerrufen?",
+  "Outdated grant": "Veraltete Freigabe",
+  "No hosts assigned yet.": "Noch keine Hosts zugewiesen.",
+  "The operator verifies the destination and host key, then installs a static profile for each dedicated login under PIBAR_DELEGATED_DIR on the server. Never use the operator login.":
+    "Der Betreiber prüft Ziel und Host-Schlüssel und installiert dann auf dem Server unter PIBAR_DELEGATED_DIR ein statisches Profil pro eigenem Login. Niemals den Betreiber-Login verwenden.",
+  "No accounts available.": "Keine Konten verfügbar.",
+  "No verified profiles installed.": "Keine geprüften Profile installiert.",
+  "Choose an account": "Konto auswählen",
+  "Choose a profile": "Profil auswählen",
+  "No linked request": "Keine Anfrage verknüpfen",
+  "Preview setup": "Einrichtungsplan anzeigen",
+  "Incomplete setup plan. Preview again.": "Unvollständiger Einrichtungsplan. Rufe den Plan erneut auf.",
+  "Apply setup": "Einrichtung ausführen",
+  "Apply setup?": "Einrichtung ausführen?",
+  "Setup complete. Test the connection before assigning access.":
+    "Einrichtung abgeschlossen. Teste die Verbindung vor der Freigabe.",
+  "This changes the Linux host and can create a login and home directory. Check the target and plan first.":
+    "Dies ändert den Linux-Host und kann einen Login und ein Home-Verzeichnis anlegen. Prüfe zuerst Ziel und Plan.",
+  "Assign host": "Host zuweisen",
+  "Approved request (optional)": "Genehmigte Anfrage (optional)",
+  "File access": "Dateizugriff",
+  "Verified login profile": "Geprüftes Login-Profil",
+} as const;

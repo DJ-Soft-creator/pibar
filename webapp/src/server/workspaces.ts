@@ -1,13 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { GrantView } from "./delegationTypes.js";
 import { modes, type Access, type Policy, type Room } from "./roomTypes.js";
 import { isRecord } from "./validation.js";
 import type { GrantRole, WorkspaceAction, WorkspaceItem, WorkspaceRole, WorkspaceView } from "./workspaceTypes.js";
 
 type Users = ReadonlyMap<string, { username: string }>;
 type Mark = Pick<WorkspaceItem, "pinned" | "archived" | "color" | "reminder">;
-interface Entry extends Pick<WorkspaceItem, "id" | "kind" | "name" | "parent" | "day"> {
+interface Entry extends Pick<WorkspaceItem, "id" | "kind" | "name" | "parent" | "day" | "grantId"> {
   owner: string;
   aiMode?: Policy["ai"];
   grants: { userId: string; role: GrantRole; dm: string }[];
@@ -65,15 +66,23 @@ function validAction(b: unknown): b is WorkspaceAction {
     return false;
   if (b.action === "create")
     return (
-      only(b, "action", "kind", "name", "parent", "confirmShare") &&
+      only(b, "action", "kind", "name", "parent", "confirmShare", "grantId") &&
+      label(b.grantId, 128) &&
       (b.confirmShare === undefined || typeof b.confirmShare === "boolean") &&
       kind(b.kind) &&
       label(b.name, 80) &&
       (b.parent === undefined || uuid(b.parent))
     );
-  if (b.action === "journal") return only(b, "action", "day") && day(b.day);
+  if (b.action === "journal") return only(b, "action", "day", "grantId") && label(b.grantId, 128) && day(b.day);
   if (!uuid(b.id)) return false;
   switch (b.action) {
+    case "migrate":
+      return (
+        only(b, "action", "id", "grantId", "confirm", "replace") &&
+        (b.replace === undefined || label(b.replace, 128)) &&
+        label(b.grantId, 128) &&
+        b.confirm === true
+      );
     case "rename":
       return only(b, "action", "id", "name") && label(b.name, 80);
     case "move":
@@ -100,7 +109,8 @@ function validAction(b: unknown): b is WorkspaceAction {
 function validEntry(e: unknown): e is Entry {
   return (
     isRecord(e) &&
-    only(e, "id", "owner", "name", "kind", "parent", "day", "aiMode", "grants", "marks") &&
+    only(e, "id", "owner", "name", "kind", "parent", "day", "aiMode", "grants", "marks", "grantId") &&
+    (e.grantId === undefined || label(e.grantId, 128)) &&
     uuid(e.id) &&
     label(e.owner, 128) &&
     label(e.name, 80) &&
@@ -171,6 +181,8 @@ function rights(index: Index, entry: Entry, pairs?: Contacts) {
     if (!entry.parent) return result;
     const parent = index.get(entry.parent);
     if (!parent || parent.owner !== entry.owner || parent.kind === "session") return;
+    // Migration proceeds top-down; only unbound children may differ from their parent.
+    if (entry.grantId && parent.grantId !== entry.grantId) return;
     entry = parent;
   }
 }
@@ -188,7 +200,7 @@ function load(data: unknown): Index {
     if (!readers || count > maxItems || e.marks.some((m) => !readers.has(m.userId))) throw invalid;
     counts.set(e.owner, count);
     if (e.day) {
-      const key = `${e.owner}:${e.day}`;
+      const key = JSON.stringify([e.owner, e.grantId, e.day]);
       if (journals.has(key)) throw invalid;
       journals.add(key);
     }
@@ -223,10 +235,18 @@ export class Workspaces {
   }
 
   // Changing an ancestor can affect every descendant's room size and personal marks.
-  private updateTree(next: Index) {
+  private updateTree(next: Index, pairs?: Contacts) {
     for (const e of next.values()) {
       const readers = rights(next, e);
       if (!readers) return false;
+      // A migrated ancestor may still have read-only legacy descendants.
+      if (pairs && !e.grantId) {
+        const before = rights(this.index, this.index.get(e.id)!, pairs)!;
+        for (const [member, role] of rights(next, e, pairs)!) {
+          const old = before.get(member);
+          if (!old || rank[role] > rank[old]) return false;
+        }
+      }
       const marks = e.marks.filter((m) => readers.has(m.userId));
       if (marks.length !== e.marks.length) next.set(e.id, { ...e, marks });
     }
@@ -234,9 +254,9 @@ export class Workspaces {
     return true;
   }
 
-  view(user: string, access: Access, users: Users): WorkspaceView {
+  view(user: string, access: Access, users: Users, grants: GrantView[]): WorkspaceView {
     const actor = users.get(user);
-    if (!actor) return { username: "", items: [] };
+    if (!actor) return { username: "", items: [], grants: [] };
     const pairs = contacts(access);
     const visible = new Map<string, WorkspaceItem>();
     const choices = new Map<string, NonNullable<WorkspaceItem["contacts"]>>();
@@ -248,6 +268,7 @@ export class Workspaces {
       if (!role || !owner) continue;
       const item: WorkspaceItem = {
         id: e.id,
+        ...(role === "owner" && e.grantId ? { grantId: e.grantId } : {}),
         kind: e.kind,
         name: e.name,
         ownerName: owner.username,
@@ -280,10 +301,18 @@ export class Workspaces {
       const parent = this.index.get(item.id)!.parent;
       if (parent && visible.has(parent)) item.parent = parent;
     }
-    return { username: actor.username, items: [...visible.values()] };
+    return {
+      username: actor.username,
+      items: [...visible.values()],
+      grants: grants.map(({ id, name, files }) => ({ id, name, files })),
+    };
   }
 
-  resolve(user: string, id: string, access: Access): { room: Room; role: WorkspaceRole } | undefined {
+  resolve(
+    user: string,
+    id: string,
+    access: Access,
+  ): { room: Room; role: WorkspaceRole; owner: string; grantId?: string } | undefined {
     const entry = this.index.get(id);
     if (entry?.kind !== "session") return;
     const readers = rights(this.index, entry, contacts(access))!;
@@ -304,16 +333,25 @@ export class Workspaces {
       },
       aiMode: entry.aiMode ?? "always",
     };
-    return { room, role };
+    return { room, role, owner: entry.owner, grantId: entry.grantId };
   }
 
-  mutate(user: string, body: unknown, access: Access, users: Users): { status: number; id?: string } {
+  mutate(
+    user: string,
+    body: unknown,
+    access: Access,
+    users: Users,
+    grants: GrantView[],
+    ownerActive: (owner: string, grantId: string) => boolean = () => true,
+  ): { status: number; id?: string } {
     if (!users.has(user) || !label(user, 128)) return { status: 403 };
     if (!validAction(body)) return { status: 400 };
+    const active = (grantId: string) => grants.some((g) => g.id === grantId);
     if (body.action === "create" || body.action === "journal") {
+      if (!active(body.grantId)) return { status: 403 };
       const owned = [...this.index.values()].filter((e) => e.owner === user);
       if (body.action === "journal") {
-        const existing = owned.find((e) => e.day === body.day);
+        const existing = owned.find((e) => e.day === body.day && e.grantId === body.grantId);
         if (existing) return { status: 200, id: existing.id };
       } else if (body.parent && this.index.get(body.parent)?.owner !== user) return { status: 404 };
       if (owned.length >= maxItems || this.index.size >= maxTotal) return { status: 413 };
@@ -321,6 +359,7 @@ export class Workspaces {
       const entry: Entry = {
         id,
         owner: user,
+        grantId: body.grantId,
         grants: [],
         marks: [],
         ...(body.action === "journal"
@@ -342,8 +381,40 @@ export class Workspaces {
     const readers = rights(this.index, entry, pairs)!;
     const role = readers.get(user);
     if (!role) return { status: 404 };
+    // Only the actor's active grants are supplied. The route checks the owner's
+    // binding separately for delegated editors and managers.
+    const cleanup = role === "owner" && (body.action === "delete" || (body.action === "share" && body.role === null));
+    if (
+      body.action !== "mark" &&
+      body.action !== "migrate" &&
+      !cleanup &&
+      (!entry.grantId || (role === "owner" ? !active(entry.grantId) : !ownerActive(entry.owner, entry.grantId)))
+    )
+      return { status: 403 };
     const next = new Map(this.index);
     switch (body.action) {
+      case "migrate":
+        if (role !== "owner" || !active(body.grantId)) return { status: 403 };
+        if (entry.grantId !== body.replace || (entry.parent && this.index.get(entry.parent)?.grantId !== body.grantId))
+          return { status: 409 };
+        if (entry.grantId) {
+          if (active(entry.grantId) || entry.parent) return { status: 409 };
+          // Replace an unavailable generation only with explicit owner confirmation.
+          // Keep the hierarchy intact. Never implicitly migrate unbound descendants.
+          for (const child of this.index.values()) {
+            if (child.owner !== user || child.grantId !== entry.grantId) continue;
+            let parent = child.parent;
+            while (parent && parent !== id) parent = this.index.get(parent)?.parent;
+            if (parent === id) next.set(child.id, { ...child, grantId: body.grantId });
+          }
+        }
+        if (
+          entry.day &&
+          [...this.index.values()].some((e) => e.owner === user && e.grantId === body.grantId && e.day === entry.day)
+        )
+          return { status: 409 };
+        next.set(id, { ...entry, grantId: body.grantId });
+        break;
       case "rename":
         if (rank[role] < rank.edit) return { status: 403 };
         next.set(id, { ...entry, name: body.name.trim() });
@@ -393,14 +464,15 @@ export class Workspaces {
     }
     if ((body.action === "mark" || body.action === "share") && !withinBudget(next)) return { status: 413 };
     if (body.action === "move" || body.action === "share") {
-      if (!this.updateTree(next)) return { status: 400 };
+      if (!this.updateTree(next, pairs)) return { status: 400 };
     } else this.save(next);
     return { status: 200, id };
   }
 
   setMode(id: string, mode: Policy["ai"]): void {
     const entry = this.index.get(id);
-    if (entry?.kind !== "session" || !modes.includes(mode)) throw new Error("Invalid workspace mode or session");
+    if (entry?.kind !== "session" || !entry.grantId || !modes.includes(mode))
+      throw new Error("Invalid workspace mode or session");
     this.save(new Map(this.index).set(id, { ...entry, aiMode: mode }));
   }
 

@@ -9,6 +9,7 @@ import { createApp } from "../src/server/app.js";
 import { Store } from "../src/server/store.js";
 import { defaults, type AdminView, type Room, type RoomView } from "../src/server/access.js";
 import type { RoomRuntime } from "../src/server/rooms.js";
+import type { DelegatedRuntime, Profile, GrantView } from "../src/server/delegationTypes.js";
 import type { WorkspaceView } from "../src/server/workspaceTypes.js";
 import { conversation } from "../src/server/conversation.js";
 
@@ -38,6 +39,29 @@ async function setup(t: TestContext, notify?: Notify) {
       return `reply-${calls.length}`;
     },
   };
+  const profile: Profile = {
+    id: "one-login",
+    name: "Personal host",
+    address: "pi.example",
+    login: "pibar_one",
+    uid: 1701,
+    port: 22,
+    provision: true,
+    fingerprint: "fixed",
+  };
+  const second: Profile = { ...profile, id: "two-login", uid: 1702, login: "pibar_two", fingerprint: "second" };
+  const delegated: DelegatedRuntime = {
+    profiles: () => [profile, second],
+    test: async () => {},
+    provision: async () => "create home",
+    files: async () => ({ files: [] }),
+    answer: async (_p, turn, signal) =>
+      runtime.answer(
+        { ...turn, tools: [], speaker: "pi", history: turn.history.map((l) => ({ ...l, author: "" })) },
+        signal,
+      ),
+  };
+  runtime.delegated = delegated;
   const server = createServer(createApp(store, { clientDir: join(dir, "client"), rooms: runtime, notify }));
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -61,8 +85,133 @@ async function setup(t: TestContext, notify?: Notify) {
       policy: { ...defaults(), ai: "mention" },
       ...options,
     });
-  return { api, create, store, calls, dir, runtime };
+  async function assign(userId = "one", p = profile, files: GrantView["files"] = "none") {
+    await api("admin", "/delegation", { action: "assign", userId, profile: p.id, fingerprint: p.fingerprint, files });
+    return store.grants.active(userId)[0]!.id;
+  }
+  return { api, create, store, calls, dir, runtime, assign, profile, second, delegated };
 }
+
+test("host setup is admin-only and binds a one-use plan to user, profile and approval", async (t) => {
+  const { api, profile, delegated, store } = await setup(t);
+  const path = "/delegation",
+    target = { userId: "one", profile: profile.id, fingerprint: profile.fingerprint };
+  let changes = 0;
+  delegated.provision = async (_p, apply) => {
+    if (apply) changes++;
+    return "Create account";
+  };
+  await api("one", path, undefined, 403);
+  await api("one", path, { action: "plan", ...target }, 403);
+  await api("admin", path, { action: "plan", ...target, login: "other" }, 400);
+  await api("admin", path, { action: "apply", ...target }, 409);
+  await api("admin", path, { action: "plan", ...target, fingerprint: "old" }, 403);
+  const request = "/host-requests";
+  await api("one", request, { action: "submit", name: "My server", address: profile.address, port: profile.port });
+  const id = store.hostRequests.list()[0]!.id;
+  const link = { ...target, requestId: id };
+  await api("admin", path, { action: "plan", ...link }, 403);
+  await api("admin", request, { action: "approve", id });
+  await api("admin", path, { action: "plan", ...link, userId: "two" }, 403);
+  const { confirmation } = await api<{ confirmation: string }>("admin", path, { action: "plan", ...link });
+  assert.equal(changes, 0);
+  const apply = { action: "apply", ...link, confirmation };
+  await api("admin", path, apply);
+  await api("admin", path, apply, 409);
+  assert.equal(changes, 1);
+  assert.equal(store.grants.active().length, 0);
+  const assign = { action: "assign", ...link, files: "read" };
+  delegated.test = async () => {
+    throw Error();
+  };
+  await api("admin", path, assign, 503);
+  assert.equal(store.grants.active().length, 0);
+  delegated.test = async () => {};
+  await api("admin", path, assign);
+  await api("one", request, { action: "withdraw", id });
+  assert.deepEqual(store.grants.active(), []);
+});
+
+test("same host, independent logins, file roles, stale credentials and account retirement", async (t) => {
+  const { api, assign, profile, second, store, dir, delegated } = await setup(t);
+  const ws = "/workspace",
+    file = "/host-files";
+  await api("one", ws, { action: "journal", day: "2026-12-01" }, 400);
+  await api("one", ws, { action: "create", kind: "session", name: "bad", grantId: "legacy" }, 403);
+  const one = await assign("one", profile, "read"),
+    two = await assign("two", second, "write");
+  const view = await api<WorkspaceView>("one", ws);
+  assert.deepEqual(view.grants, [{ id: one, name: profile.name, files: "read" }]);
+  assert.equal(new Store(dir).grants.active("two")[0]?.id, two);
+  const called: string[] = [];
+  delegated.files = async (p) => {
+    called.push(p.login);
+    return { ok: true };
+  };
+  await api("one", file, { action: "list", grantId: two }, 403);
+  await api("admin", file, { action: "list", grantId: one }, 403);
+  await api("one", file, { action: "delete", name: "x", grantId: one }, 403);
+  await api("two", file, { action: "download", name: "../x", grantId: two }, 400);
+  await api("two", file, { action: "upload", name: "x", data: "eA==", grantId: two });
+  await api("one", file, { action: "list", grantId: one });
+  assert.deepEqual(called, ["pibar_two", "pibar_one"]);
+  delegated.profiles = () => [{ ...profile, fingerprint: "changed" }, second];
+  await api("one", file, { action: "list", grantId: one }, 403);
+  assert.deepEqual((await api<WorkspaceView>("one", ws)).grants, []);
+  store.deleteUser("two");
+  assert.deepEqual(new Store(dir).grants.active("two"), []);
+  await api(
+    "admin",
+    "/delegation",
+    { action: "assign", userId: "three", profile: second.id, fingerprint: second.fingerprint, files: "write" },
+    409,
+  );
+});
+
+test("revocation interrupts remote turns and files, preventing late data and stale grant reuse", async (t) => {
+  const { api, assign, profile, delegated } = await setup(t);
+  const grantId = await assign("one", profile, "read");
+  const { id } = await api<{ id: string }>("one", "/workspace", { action: "journal", grantId, day: "2026-12-01" });
+  const read = () => api<RoomView>("one", "/" + id);
+  const { audience } = (await read()).workspace!;
+  let ready!: () => void, done!: () => void;
+  const started = new Promise<void>((r) => {
+      ready = r;
+    }),
+    finish = new Promise<void>((r) => {
+      done = r;
+    });
+  const signals: AbortSignal[] = [];
+  const wait = async (s: AbortSignal) => {
+    signals.push(s);
+    if (signals.length === 2) ready();
+    await finish;
+  };
+  delegated.answer = async (_p, _t, s) => {
+    await wait(s);
+    return "late";
+  };
+  delegated.files = async (_p, _f, s) => {
+    await wait(s);
+    return { files: [] };
+  };
+  const send = () => api("one", "/" + id + "/send", { text: "question", audience }, 403);
+  const pending = Promise.all([send(), api("one", "/host-files", { action: "list", grantId }, 403)]);
+  await started;
+  await api("admin", "/delegation", { action: "revoke", id: grantId });
+  done();
+  await pending;
+  assert.ok(signals.every((s) => s.aborted));
+  assert.deepEqual((await read()).lines, []);
+  const replacement = await assign();
+  assert.notEqual(replacement, grantId);
+  assert.ok((await read()).workspace?.readOnly);
+  await send();
+  await api("one", "/workspace", { action: "migrate", id, grantId: replacement, confirm: true }, 409);
+  await api("one", "/workspace", { action: "migrate", id, grantId: replacement, replace: grantId, confirm: true });
+  assert.equal((await read()).workspace?.readOnly, false);
+  await api("one", "/" + id + "/send", { text: "stale draft", audience }, 409);
+});
 
 test("host proposals are private, require admin review and never grant operator access", async (t) => {
   const { api, store, dir } = await setup(t);
@@ -105,12 +254,24 @@ test("host proposals are private, require admin review and never grant operator 
 });
 
 test("personal sessions are not operator rooms; sharing rechecks access, audience, model limits and private records", async (t) => {
-  const { api, create, store, calls, dir } = await setup(t);
+  const { api, create, store, calls, dir, assign } = await setup(t);
+  const grantId = await assign();
   const ws = "/workspace";
   await api("unknown", ws, undefined, 401);
   await api("one", ws, { action: "create", kind: "session", owner: "two", name: "bad" }, 400);
-  const { id: parent } = await api<{ id: string }>("one", ws, { action: "create", kind: "folder", name: "mine" });
-  const { id } = await api<{ id: string }>("one", ws, { action: "create", kind: "session", parent, name: "personal" });
+  const { id: parent } = await api<{ id: string }>("one", ws, {
+    action: "create",
+    grantId,
+    kind: "folder",
+    name: "mine",
+  });
+  const { id } = await api<{ id: string }>("one", ws, {
+    action: "create",
+    grantId,
+    kind: "session",
+    parent,
+    name: "personal",
+  });
   const path = "/" + id;
   const read = (user = "one") => api<RoomView>(user, path);
   const list = async (user: string) => (await api<WorkspaceView>(user, ws)).items;
@@ -157,7 +318,15 @@ test("personal sessions are not operator rooms; sharing rechecks access, audienc
   assert.doesNotMatch(JSON.stringify(calls[2]), /secret|preferences|personal todo|reply-2/);
   await api("two", path + "/ai", { audience: now, mode: "off" });
   assert.equal(new Store(dir).workspaces.resolve("one", id, store.access.state)?.room.aiMode, "off");
+  assert.deepEqual(calls[2]?.history, []);
+  assert.ok(!JSON.stringify(shared).includes(grantId));
   await share(null);
+  await api("one", path + "/ai", { audience, mode: "always" });
+  await api("one", path + "/send", { audience, text: "private again" });
+  assert.deepEqual(
+    calls[3]?.history.map((l) => l.text),
+    ["first", "reply-1"],
+  );
   await api("two", path, undefined, 404);
   await share("read");
   store.access.save({ ...store.access.state, rooms: [] });
@@ -169,26 +338,28 @@ test("personal sessions are not operator rooms; sharing rechecks access, audienc
   assert.equal(restored.profiles.instructions("one"), "");
 });
 
-test("workspace notes work without a runtime; thread context requires explicit shared text", async (t) => {
-  const { api, runtime, calls } = await setup(t);
+test("private host supports notes with AI off; thread context requires explicit shared text", async (t) => {
+  const { api, runtime, calls, assign } = await setup(t);
+  const grantId = await assign();
   runtime.configured = false;
   const { id } = await api<{ id: string }>("one", "/workspace", {
     action: "create",
     kind: "session",
     name: "My notes",
+    grantId,
   });
   const path = "/" + id;
   const read = () => api<RoomView>("one", path);
   const view = await read();
-  assert.equal(view.ai, "off");
-  assert.ok(view.workspace?.offline);
+  assert.equal(view.ai, "always");
+  assert.equal(view.workspace?.offline, false);
   const { audience } = view.workspace;
-  await api("one", path + "/ai", { audience, mode: "always" }, 403);
+  await api("one", path + "/ai", { audience, mode: "off" });
   await api("one", path + "/send", { audience, text: "no AI" });
   const body = { action: "create", mode: "project", title: "test", anchor: (await read()).lines[0]!.id, audience };
   await api("one", path + "/thread", body, 400);
   const { id: thread } = await api<{ id: string }>("one", path + "/thread", { ...body, project: "explicit note" });
-  runtime.configured = true;
+  await api("one", path + "/ai", { audience, mode: "always" });
   await api("one", path + "/send", { audience, thread, text: "new question" });
   assert.equal(calls.length, 1);
   assert.deepEqual(
@@ -198,14 +369,21 @@ test("workspace notes work without a runtime; thread context requires explicit s
 });
 
 test("isolated turns never fall back, and changing readers cancels an outstanding private turn even if reverted", async (t) => {
-  const { api, create, runtime, calls } = await setup(t);
+  const { api, create, delegated, calls, assign, second } = await setup(t);
+  const grantId = await assign();
+  const other = await assign("two", second);
   await create({ dm: true });
-  const { id } = await api<{ id: string }>("one", "/workspace", { action: "create", kind: "session", name: "session" });
+  const { id } = await api<{ id: string }>("one", "/workspace", {
+    action: "create",
+    grantId,
+    kind: "session",
+    name: "session",
+  });
   const path = "/" + id;
   const read = () => api<RoomView>("one", path);
   const audience = (await read()).workspace!.audience;
   const send = (status: number) => api("one", path + "/send", { text: "private draft", audience }, status);
-  runtime.privateAnswer = async () => {
+  delegated.answer = async () => {
     throw Error();
   };
   await send(503);
@@ -213,9 +391,8 @@ test("isolated turns never fall back, and changing readers cancels an outstandin
   const start = new Promise<AbortSignal>((resolve) => {
     started = resolve;
   });
-  runtime.privateAnswer = async (user, local, _turn, signal) => {
-    assert.equal(user, "one");
-    assert.equal(local, undefined);
+  delegated.answer = async (p, _turn, signal) => {
+    assert.equal(p.login, "pibar_one");
     started(signal);
     return new Promise<string>((resolve) => {
       complete = resolve;
@@ -223,7 +400,7 @@ test("isolated turns never fall back, and changing readers cancels an outstandin
   };
   const response = send(403);
   const signal = await start;
-  await api("two", "/workspace", { action: "journal", day: "2026-01-03" });
+  await api("two", "/workspace", { action: "journal", grantId: other, day: "2026-01-03" });
   assert.equal(signal.aborted, false);
   for (const role of ["read", null]) await api("one", "/workspace", { action: "share", id, userId: "two", role });
   assert.equal(signal.aborted, true);

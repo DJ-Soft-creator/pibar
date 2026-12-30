@@ -1,0 +1,21 @@
+.host-grants {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.host-grants :is(.field, .form, select, .room-row) {
+  min-width: 0;
+  max-width: 100%;
+}
+.host-grants select {
+  width: 100%;
+}
+.host-grants pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.host-grants :empty:is(div, span) {
+  display: none;
+}

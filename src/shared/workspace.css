@@ -60,7 +60,20 @@
   max-width: 100%;
   white-space: normal;
 }
-.ws-personal > .ws-row:first-child .btn {
+.modal .ws-files {
+  overflow: auto;
+  max-height: 60vh;
+  min-width: 0;
+}
+.ws-files .ws-row {
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+.ws-files .ws-row span {
+  min-width: 0;
+  unicode-bidi: plaintext;
+}
+.ws-controls .btn {
   flex: 1 0 auto;
   padding-inline: 8px;
 }

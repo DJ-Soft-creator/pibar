@@ -14,7 +14,7 @@ function select<V extends string>(value: V, options: [V, string][], onchange: (v
   );
 }
 
-function passwordDialog() {
+export function passwordDialog() {
   const cur = h("input", { type: "password", autocomplete: "current-password" });
   const next = h("input", { type: "password", autocomplete: "new-password", minlength: 8 });
   const close = openModal(

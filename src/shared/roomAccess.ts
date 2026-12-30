@@ -1,3 +1,4 @@
+import { hostGrantsPanel } from "./hostGrants";
 import { errMsg, h, openModal, toast } from "./dom";
 import { t } from "./i18n";
 import {
@@ -346,6 +347,7 @@ export async function accessPanel(rest: ChatRequest, refresh: () => void) {
   return h(
     "section",
     { class: "card stack" },
+    await hostGrantsPanel(rest, data, refresh),
     h("h2", {}, t("Host requests")),
     h("small", {}, reviewHint()),
     ...(data.hostRequests ?? []).map((r) => {

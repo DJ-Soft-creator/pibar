@@ -126,7 +126,7 @@ function userDialog(user: PublicUser | null, done: () => void) {
     user ? null : field(t("Username"), name),
     field(user ? t("New password (empty = keep)") : t("Password"), pass),
     field(t("Role"), role),
-    h("small", {}, t("Review proposed hosts under Host requests. Operator credentials are not shared.")),
+    h("small", {}, t("Assign verified logins under Personal host access. Operator credentials are never shared.")),
   );
   const close = openModal(user ? `${t("Edit user")}: ${user.username}` : t("Add user"), body, [
     button(t("Cancel"), () => close()),

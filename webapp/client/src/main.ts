@@ -19,6 +19,7 @@ import { renderFiles } from "./views/files";
 import { renderTokens } from "./views/tokens";
 import { renderLogin } from "./views/login";
 import { renderRooms } from "./views/rooms";
+import {personalShell} from "./views/personal";
 import { button } from "./ui";
 import { renderMore } from "./views/more";
 import { renderSessions } from "./views/sessions";
@@ -141,9 +142,7 @@ async function boot() {
   }
   applySettings();
   if (!isAdmin()) {
-    const workspace = h("div", { class: "page" });
-    app.replaceChildren(h("div", { class: "shell" }, workspace));
-    void renderRooms(workspace, button(t("Log out"), () => void account.logout().finally(showLogin)));
+    personalShell(app,showLogin);
     return;
   }
   try {

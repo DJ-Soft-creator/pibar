@@ -1,5 +1,7 @@
 # PiBar 2.5.0 · Persönliche Arbeitsbereiche / Personal workspaces
 
+**2.6:** [Persönliche Host-Zugänge und Migration / Host assignments and migration](DELEGATION.md). Die nachfolgende Anleitung beschreibt 2.5. The following instructions describe 2.5 only.
+
 ## Deutsch
 
 **Wo starte ich?** Mit einem normalen Webapp-Konto direkt nach der Anmeldung. Als Admin über **Sessions → Mein Arbeitsbereich**, auf dem Desktop über **Arbeitsbereich und Chats** mit separatem Webapp-Login (HTTPS). Die Desktop-App ist kein Gastmodus für ein gemeinsam genutztes Betriebssystemkonto. Nutze dafür getrennte OS-Konten oder die Webapp.

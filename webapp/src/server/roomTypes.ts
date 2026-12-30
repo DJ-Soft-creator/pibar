@@ -52,6 +52,7 @@ export interface Contact {
 export type Expert = "coach" | "experte";
 export type Speaker = "pi" | Expert;
 export interface Line {
+  hostScope?: string;
   id?: string;
   thread?: string;
   owner?: string;
@@ -76,6 +77,7 @@ export interface VisibleRoom {
 }
 
 export interface Topic {
+  hostScope?: string;
   id: string;
   title: string;
   anchor: string;
@@ -97,7 +99,7 @@ export interface Transcript {
   threads: Topic[];
   todos: Todo[];
 }
-export interface DisplayLine extends Omit<Line, "author" | "owner"> {
+export interface DisplayLine extends Omit<Line, "author" | "owner" | "hostScope"> {
   id: string;
   name?: string;
   mine: boolean;

@@ -73,6 +73,7 @@ export function renderChats(
   admin?: HTMLElement,
   initial = "",
   personalLanguage = false,
+  onSession?: (id: string) => void,
 ) {
   const title = h("strong");
   const back = button("←", () => open(""));
@@ -100,6 +101,7 @@ export function renderChats(
   });
   function open(id: string) {
     selected = id;
+    onSession?.(id);
     active = undefined;
     signature = "";
     body.replaceChildren();
@@ -117,7 +119,8 @@ export function renderChats(
           rest<VisibleRoom[]>("GET", base),
         ]);
         if (!current()) return;
-        if (!Array.isArray(view.items)) throw Error(t("Update the webapp server to 2.5.0 or later."));
+        if (!Array.isArray(view.items) || !Array.isArray(view.grants))
+          throw Error(t("Update the webapp server to 2.6.0 or later."));
         const next = JSON.stringify([view, list]);
         if (signature !== next) {
           const rows = roomList(list, open);
@@ -137,7 +140,7 @@ export function renderChats(
       const data = await rest<RoomView>("GET", base + "/" + selected);
       if (!current()) return;
       if (data.id !== selected || !Array.isArray(data.threads) || !Array.isArray(data.todos))
-        throw Error(t("Update the webapp server to 2.5.0 or later."));
+        throw Error(t("Update the webapp server to 2.6.0 or later."));
       title.textContent =
         (data.dm
           ? "DM · "
@@ -170,6 +173,7 @@ export function renderChats(
   }
   reset();
   void profile.load().then(poll);
+  return { open, settings: () => profile.button.click() };
 }
 
 function session(

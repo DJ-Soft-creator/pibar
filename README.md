@@ -4,11 +4,13 @@ Desktop GUI for the [Pi coding agent](https://pi.dev): sessions on the left, cha
 right, plus a quick bar you open from anywhere with a double tap.
 Built with Tauri 2 (Rust core + web UI); runs on macOS, Linux and Windows.
 
-**Version 2.5.0** · [Deutsch](README.de.md) · [Contributing](CONTRIBUTING.md) · [Codemap](docs/CODEMAP.md) · MIT
+**Version 2.6.0** · [Deutsch](README.de.md) · [Contributing](CONTRIBUTING.md) · [Codemap](docs/CODEMAP.md) · MIT
 License
 
 > Status: prototype. macOS is the main target; Linux and Windows build, but double tap, area screenshots and OCR are
 > macOS only so far.
+
+**2.6.0:** [Dedicated SSH logins](docs/DELEGATION.md) are now required for new personal sessions. Review migration and deployment before upgrading.
 
 **2.5.0:** [Personal workspaces](docs/WORKSPACES.md) on desktop and web. Each account starts with its own sessions, folders, projects, journal, files and preferences. Share individual sessions or whole folders with approved contacts. Operator hosts remain separate.
 
