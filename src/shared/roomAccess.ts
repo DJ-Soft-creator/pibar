@@ -1,6 +1,14 @@
 import { errMsg, h, openModal, toast } from "./dom";
 import { t } from "./i18n";
-import type { AdminView, Identity, Policy, Room, Expert } from "../../webapp/src/server/roomTypes";
+import {
+  localAccountError,
+  localAccountConflict,
+  type AdminView,
+  type Identity,
+  type Policy,
+  type Room,
+  type Expert,
+} from "../../webapp/src/server/roomTypes";
 import { button, confirmDialog, field } from "./forms";
 export type ChatRequest = <T>(method: string, path: string, body?: unknown) => Promise<T>;
 
@@ -69,37 +77,83 @@ export async function accessPanel(rest: ChatRequest, refresh: () => void) {
   }
   function edit(title: string, body: HTMLElement, save: () => Promise<unknown>) {
     body.classList.add("room-editor");
-    const close = openModal(title, body, [
-      button(t("Cancel"), () => close()),
-      button(
-        t("Save"),
-        () =>
-          void save()
-            .then(() => {
-              close();
-              refresh();
-            })
-            .catch(failure),
-        "primary",
-      ),
-    ]);
+    const alert = h("div", { class: "room-account-error", role: "alert" });
+    body.append(alert);
+    body.addEventListener("input", () => {
+      alert.textContent = "";
+    });
+    const submit = button(
+      t("Save"),
+      async () => {
+        submit.disabled = true;
+        try {
+          await save();
+          close();
+          refresh();
+        } catch (e) {
+          const message = errMsg(e);
+          alert.textContent = message === localAccountConflict ? t(localAccountConflict) : message;
+          alert.scrollIntoView({ block: "nearest" });
+        } finally {
+          submit.disabled = false;
+        }
+      },
+      "primary",
+    );
+    const close = openModal(title, body, [button(t("Cancel"), () => close()), submit]);
   }
   function identity(user: AdminView["users"][number]) {
     const item = data.identities.find((x) => x.userId === user.id);
     const policy = editor(data.dev, item?.policy);
-    const login = h("input", { value: item?.local?.login ?? "", placeholder: "pibar_…" });
-    const uid = h("input", { type: "number", min: 1000, max: 59999, value: item?.local?.uid ?? "" });
+    const link = check(t("Link an existing Linux account (optional)"), !!item?.local);
+    const login = h("input", {
+      type: "text",
+      autocomplete: "off",
+      autocapitalize: "none",
+      value: item?.local?.login ?? "",
+      placeholder: "pibar_sample",
+    });
+    const uid = h("input", {
+      type: "text",
+      inputmode: "numeric",
+      autocomplete: "off",
+      value: item?.local?.uid ?? "",
+      placeholder: "1000–59999",
+    });
+    const mapping = h(
+      "div",
+      { hidden: !link.box.checked },
+      field(t("Linux login (not the webapp username)"), login),
+      field("UID", uid),
+    );
+    link.box.onchange = () => {
+      mapping.hidden = !link.box.checked;
+    };
     const body = h(
       "div",
       { class: "form" },
-      field(t("Local account (optional)"), login),
-      field("UID", uid),
       policy.node,
+      link.row,
+      h(
+        "small",
+        {},
+        item?.local
+          ? t("Unchecking this removes the link, not the Linux account.")
+          : t("Webapp permissions work without a Linux account."),
+      ),
+      mapping,
     );
-    edit(user.username, body, () => {
+    edit(user.username, body, async () => {
       const next: Identity = { userId: user.id, policy: policy.read() };
-      if (login.value || uid.value) next.local = { login: login.value.trim(), uid: Number(uid.value) };
-      return rest("PUT", `${access}/users/${user.id}`, next);
+      if (link.box.checked) {
+        const name = login.value.trim();
+        const number = /^\d+$/.test(uid.value.trim()) ? Number(uid.value) : NaN;
+        const issue = localAccountError(name, number);
+        if (issue) throw Error(t(issue));
+        next.local = { login: name, uid: number };
+      }
+      await rest("PUT", `${access}/users/${user.id}`, next);
+      toast(t("Permissions saved"));
     });
   }
   function session(room?: Room, dm = room?.dm) {

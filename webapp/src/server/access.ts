@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { isRecord } from "./validation.js";
 
 import {
+  localAccountError,
   modes,
   roles,
   tools,
@@ -61,17 +62,7 @@ export function validIdentity(x: unknown): x is Identity {
   )
     return false;
   const l = x.local;
-  return (
-    l === undefined ||
-    (isRecord(l) &&
-      Object.keys(l).length === 2 &&
-      typeof l.login === "string" &&
-      /^pibar_[a-z][a-z0-9_]{0,23}$/.test(l.login) &&
-      typeof l.uid === "number" &&
-      Number.isSafeInteger(l.uid) &&
-      l.uid >= 1000 &&
-      l.uid < 60000)
-  );
+  return l === undefined || (isRecord(l) && Object.keys(l).length === 2 && !localAccountError(l.login, l.uid));
 }
 export function validRoom(x: unknown): x is Room {
   return (

@@ -91,12 +91,32 @@ test("one public session only; no privilege via host, model, tools, room ID, voi
   assert.equal((await call(`/rooms/${hidden.id}`)).status, 404);
   assert.equal((await call(`/rooms/${hidden.id}/send`, { text: "hi" })).status, 404);
   assert.equal((await setPolicy(admin.id, wide)).status, 200);
+  // A webapp username is not the optional provisioned Linux login.
+  const created = await call("/users", { username: "test-guest", password: "test-password" }, true);
+  assert.equal(created.status, 201);
+  const { id: userId } = (await created.json()) as { id: string };
+  const policy: Policy = { ...defaults(), tools: ["clock"] };
+  assert.equal((await setPolicy(userId, policy)).status, 200);
+  const configure = (local: unknown) =>
+    call(`/rooms/access/users/${userId}`, { userId, policy: defaults(), local }, true, "PUT");
+  const badLogin = await configure({ login: "test-guest", uid: 1001 });
+  assert.equal(badLogin.status, 400);
+  assert.match(((await badLogin.json()) as { error: string }).error, /pibar_/);
+  const badUid = await configure({ login: "pibar_test", uid: 60000 });
+  assert.equal(badUid.status, 400);
+  assert.match(((await badUid.json()) as { error: string }).error, /UID/);
+  assert.deepEqual(
+    new Store(dir).access.state.identities.find((i) => i.userId === userId),
+    { userId, policy },
+  );
   const local = { login: "pibar_sample", uid: 43210 };
   const bind = (userId: string, uid: number) =>
     call(`/rooms/access/users/${userId}`, { userId, local: { ...local, uid }, policy: defaults() }, true, "PUT");
   assert.equal((await bind(guest.id, 0)).status, 400);
   assert.equal((await bind(guest.id, local.uid)).status, 200);
-  assert.equal((await bind(admin.id, local.uid)).status, 409);
+  const conflict = await bind(admin.id, local.uid);
+  assert.equal(conflict.status, 409);
+  assert.match(((await conflict.json()) as { error: string }).error, /already linked/);
   assert.ok(!JSON.stringify(await (await call("/me")).json()).includes(local.login));
   const path = `/rooms/${room.id}`;
   const send = (body: unknown, admin = false) => call(path + "/send", body, admin);

@@ -52,8 +52,7 @@
 .room-chat textarea,
 .room-form textarea,
 .room-login label,
-.room-form label,
-.modal .room-editor .field {
+.room-form label {
   display: block;
   width: 100%;
   box-sizing: border-box;
@@ -88,6 +87,17 @@
 }
 .modal .room-editor textarea {
   width: 100%;
+}
+.modal .room-editor .field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.room-account-error {
+  color: var(--danger, #b42318);
+}
+.room-account-error:empty {
+  display: none;
 }
 .room-line,
 .room-topic,

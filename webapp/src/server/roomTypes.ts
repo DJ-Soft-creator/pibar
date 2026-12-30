@@ -12,6 +12,15 @@ export interface Policy {
 export function defaults(): Policy {
   return { models: ["prod"], tools: [], mcp: false, voice: false, attachments: false, ai: "always" };
 }
+// Shared by the permissions dialog and the server. Keep in sync with provision-local-user.sh.
+export function localAccountError(login: unknown, uid: unknown) {
+  if (typeof login !== "string" || !/^pibar_[a-z][a-z0-9_]{0,23}$/.test(login))
+    return "Use a Linux login such as pibar_sample: pibar_ followed by 1–24 lowercase letters, digits or underscores, starting with a letter.";
+  if (typeof uid !== "number" || !Number.isSafeInteger(uid) || uid < 1000 || uid >= 60000)
+    return "Enter the Linux account’s numeric UID (1000–59999).";
+  return null;
+}
+export const localAccountConflict = "This Linux login or UID is already linked to another user.";
 export interface Identity {
   userId: string;
   policy: Policy;

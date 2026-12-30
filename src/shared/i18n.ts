@@ -51,7 +51,17 @@ const de = {
   "AI replies": "KI-Antworten",
   "Text attachments": "Textanhänge",
   "QS (unassigned)": "QS (nicht belegt)",
-  "Local account (optional)": "Lokales Konto (optional)",
+  "Link an existing Linux account (optional)": "Vorhandenes Linux-Konto verknüpfen (optional)",
+  "Webapp permissions work without a Linux account.": "Für Webapp-Rechte ist kein Linux-Konto erforderlich.",
+  "Linux login (not the webapp username)": "Linux-Anmeldename (nicht der Webapp-Benutzername)",
+  "Unchecking this removes the link, not the Linux account.":
+    "Durch Abwählen wird nur die Verknüpfung entfernt, nicht das Linux-Konto.",
+  "Permissions saved": "Rechte gespeichert",
+  "Use a Linux login such as pibar_sample: pibar_ followed by 1–24 lowercase letters, digits or underscores, starting with a letter.":
+    "Linux-Anmeldename wie pibar_sample: Nach pibar_ folgen 1–24 Kleinbuchstaben, Ziffern oder Unterstriche, beginnend mit einem Buchstaben.",
+  "Enter the Linux account’s numeric UID (1000–59999).": "Die numerische UID des Linux-Kontos eingeben (1000–59999).",
+  "This Linux login or UID is already linked to another user.":
+    "Dieser Linux-Anmeldename oder diese UID ist bereits mit einem anderen Benutzer verknüpft.",
   "Members see the full chat history": "Mitglieder sehen den gesamten Chatverlauf",
   "Select members explicitly. The strictest permissions apply to everyone, including admins.":
     "Mitglieder explizit auswählen. Die strengsten Rechte gelten für alle, auch für Admins.",

@@ -1,3 +1,4 @@
+import { localAccountConflict } from "../../webapp/src/server/roomTypes";
 import { api } from "../shared/api";
 import { h, openModal } from "../shared/dom";
 import { button, field } from "../shared/forms";
@@ -24,6 +25,7 @@ export function openChats() {
   const rest: ChatRequest = async <T>(_method: string, path: string, body?: unknown) => {
     const response = await api.webappRequest(base, path, token, JSON.stringify(body));
     if (response.status === 401 && token) close();
+    if (response.status === 409 && path.startsWith("/api/rooms/access/users/")) throw Error(localAccountConflict);
     if (response.status === 409) throw Error(t("The room is busy. Try again shortly."));
     if (response.status < 200 || response.status >= 300)
       throw Error(t("Chat request failed") + " · HTTP " + response.status);

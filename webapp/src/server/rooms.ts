@@ -8,6 +8,8 @@ import express from "express";
 import {
   AccessStore,
   effective,
+  localAccountError,
+  localAccountConflict,
   validIdentity,
   validRoom,
   type Line,
@@ -157,14 +159,17 @@ export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRunti
   });
   router.put("/access/users/:id", requireAdmin, (req, res) => {
     const item = req.body as unknown;
-    if (!validIdentity(item) || item.userId !== req.params.id || !store.users.has(item.userId))
-      return res.sendStatus(400);
+    if (!validIdentity(item) || item.userId !== req.params.id || !store.users.has(item.userId)) {
+      const local = isRecord(item) && isRecord(item.local) ? item.local : undefined;
+      const error = local && localAccountError(local.login, local.uid);
+      return res.status(400).json({ error: error ?? "Invalid user or permissions" });
+    }
     const identities = access.state.identities.filter((i) => i.userId !== item.userId);
     if (
       item.local &&
       identities.some((i) => i.local && (i.local.uid === item.local?.uid || i.local.login === item.local?.login))
     )
-      return res.sendStatus(409);
+      return res.status(409).json({ error: localAccountConflict });
     access.save({ ...access.state, identities: [...identities, item] });
     res.json({ ok: true });
   });
