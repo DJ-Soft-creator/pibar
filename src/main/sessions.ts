@@ -529,7 +529,7 @@ export function renderHosts() {
     effectiveCollapsed(folderClosed("h", folder), rows.length > 0, filterMode(), filterColors());
   elHostList.replaceChildren(
     ...(!trimmed
-      ? [h("button", { class: "new-proj", onclick: openChats }, icon("chat", 14), " " + t("Shared chats") + " · DM")]
+      ? [h("button", { class: "new-proj", onclick: openChats }, icon("chat", 14), " " + t("Workspace and chats"))]
       : []),
     ...(chip ? [chip] : []),
     ...(hitsBlock ? [hitsBlock] : []),

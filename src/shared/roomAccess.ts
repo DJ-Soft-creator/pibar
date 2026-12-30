@@ -293,7 +293,7 @@ export async function accessPanel(rest: ChatRequest, refresh: () => void) {
   );
 }
 
-export function microphone(rest: ChatRequest, path: string, input: HTMLTextAreaElement) {
+export function microphone(rest: ChatRequest, path: string, input: HTMLTextAreaElement, audience?: string) {
   let recorder: MediaRecorder | undefined;
   const mic = button(t("Voice"), () => {
     if (recorder?.state === "recording") {
@@ -320,7 +320,10 @@ export function microphone(rest: ChatRequest, path: string, input: HTMLTextAreaE
             if (!input.isConnected) return;
             const reader = new FileReader();
             reader.onload = () =>
-              void rest<{ text: string }>("POST", path + "/voice", { audio: String(reader.result).split(",")[1] })
+              void rest<{ text: string }>("POST", path + "/voice", {
+                audience,
+                audio: String(reader.result).split(",")[1],
+              })
                 .then(({ text }) => {
                   input.value += text;
                   input.dispatchEvent(new Event("input"));

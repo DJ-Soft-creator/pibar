@@ -10,6 +10,10 @@ import { h, openModal, toast, errMsg } from "./dom";
 import { button, confirmDialog, field } from "./forms";
 import { t } from "./i18n";
 import { base, check, failure, microphone, type ChatRequest } from "./roomAccess";
+import type { WorkspaceView } from "../../webapp/src/server/workspaceTypes";
+import { createWorkspace } from "./workspace";
+import { createProfile } from "./workspaceProfile";
+import { vaultAttachment, vaultButton } from "./vault";
 import "./roomChat.css";
 
 const row = (...children: (HTMLElement | string | null)[]) => h("div", { class: "room-row" }, ...children);
@@ -68,28 +72,32 @@ export function renderChats(
   action: HTMLElement,
   admin?: HTMLElement,
   initial = "",
+  personalLanguage = false,
 ) {
-  const title = h("strong", {}, t("Sessions"));
-  const back = button("← " + t("Sessions"), () => open(""));
-  back.hidden = true;
+  const title = h("strong");
+  const back = button("←", () => open(""));
   const body = h("div", { class: "room-body" });
-  const frame = h(
-    "section",
-    { class: "room-chat" },
-    row(
-      back,
-      title,
-      button(t("Request contact"), () => contact(rest)),
-      admin ?? null,
-      action,
-    ),
-    body,
-  );
+  const header = row();
+  const frame = h("section", { class: "room-chat" }, header, body);
   root.replaceChildren(frame);
+  const profile = createProfile(rest, frame, personalLanguage);
+  let workspace: ReturnType<typeof createWorkspace>;
   let selected = initial,
     signature = "",
     version = 0;
   let active: ReturnType<typeof session> | undefined;
+  function reset() {
+    if (personalLanguage) action.textContent = t("Log out");
+    back.textContent = "← " + t("My workspace");
+    back.hidden = !selected;
+    header.replaceChildren(back, title, ...(admin ? [admin] : []), action);
+    workspace = createWorkspace(rest, open, [vaultButton(rest), profile.button]);
+    signature = "";
+  }
+  frame.addEventListener("workspace-language", () => {
+    reset();
+    void load();
+  });
   function open(id: string) {
     selected = id;
     active = undefined;
@@ -100,40 +108,54 @@ export function renderChats(
   async function load() {
     const serial = ++version;
     const current = () => serial === version && frame.isConnected;
+    back.hidden = !selected;
     try {
-      const list = await rest<VisibleRoom[]>("GET", base);
-      if (!current()) return;
-      const chosen = list.find((r) => r.id === selected);
-      back.hidden = !chosen;
-      if (!chosen) {
-        selected = "";
-        active = undefined;
-        title.textContent = t("Sessions");
-        const next = JSON.stringify(list);
+      if (!selected) {
+        title.textContent = t("Workspace and chats");
+        const [view, list] = await Promise.all([
+          rest<WorkspaceView>("GET", base + "/workspace"),
+          rest<VisibleRoom[]>("GET", base),
+        ]);
+        if (!current()) return;
+        if (!Array.isArray(view.items)) throw Error(t("Update the webapp server to 2.5.0 or later."));
+        const next = JSON.stringify([view, list]);
         if (signature !== next) {
-          signature = next;
           const rows = roomList(list, open);
-          if (!list.length)
-            rows.append(
-              h("p", {}, t("No sessions yet")),
-              h("small", {}, t("Only sessions you belong to appear here.")),
-            );
-          body.replaceChildren(rows);
+          rows.prepend(
+            row(
+              h("strong", {}, t("Shared chats")),
+              button(t("Request contact"), () => contact(rest)),
+            ),
+          );
+          if (!list.length) rows.append(h("small", {}, t("Only sessions you belong to appear here.")));
+          workspace.update(view, rows);
+          if (!workspace.node.isConnected) body.replaceChildren(workspace.node);
+          signature = next;
         }
         return;
       }
-      signature = "";
-      title.textContent = (chosen.dm ? "DM · " : "") + chosen.name;
       const data = await rest<RoomView>("GET", base + "/" + selected);
       if (!current()) return;
-      if (!Array.isArray(data.threads) || !Array.isArray(data.todos))
-        throw Error(t("Update the webapp server to 2.4.0 or later."));
-      if (!active) active = session(body, rest, data.id, load);
+      if (data.id !== selected || !Array.isArray(data.threads) || !Array.isArray(data.todos))
+        throw Error(t("Update the webapp server to 2.5.0 or later."));
+      title.textContent =
+        (data.dm
+          ? "DM · "
+          : data.workspace
+            ? (data.workspace.shared ? t("Shared") : t("Private session")) + " · "
+            : "") + data.name;
+      if (active && active.audience !== data.workspace?.audience) {
+        open("");
+        toast(t("The participants changed. Reopen this session before sending."), "err");
+        return;
+      }
+      if (!active) active = session(body, rest, data.id, load, profile, data.workspace?.audience);
       active.update(data);
     } catch (e) {
       if (current()) {
         active = undefined;
         signature = "";
+        title.textContent = t("Workspace and chats");
         body.replaceChildren(
           h("p", {}, errMsg(e)),
           button(t("Reload"), () => void load()),
@@ -146,10 +168,18 @@ export function renderChats(
     if (!document.hidden) await load();
     if (frame.isConnected) setTimeout(() => void poll(), 4000);
   }
-  void poll();
+  reset();
+  void profile.load().then(poll);
 }
 
-function session(body: HTMLElement, rest: ChatRequest, id: string, load: () => Promise<void>) {
+function session(
+  body: HTMLElement,
+  rest: ChatRequest,
+  id: string,
+  load: () => Promise<void>,
+  profile: ReturnType<typeof createProfile>,
+  audience?: string,
+) {
   const path = base + "/" + id;
   const log = h("div", { class: "room-log", role: "log" });
   const controls = h("div", { class: "room-row" });
@@ -161,13 +191,13 @@ function session(body: HTMLElement, rest: ChatRequest, id: string, load: () => P
   const drafts = new Map<string | undefined, string>();
   const expanded = new Set<string>();
   const current = () => data.threads.find((t) => t.id === selected);
-  async function post(action: string, payload: unknown) {
+  async function post(action: string, payload: object) {
     if (!log.isConnected) throw Error(t("Session closed"));
-    const result = await rest<{ id?: string }>("POST", path + "/" + action, payload);
+    const result = await rest<{ id?: string }>("POST", path + "/" + action, { ...payload, audience });
     if (log.isConnected) await load();
     return result;
   }
-  const act = (action: string, payload: unknown) => void post(action, payload).catch(failure);
+  const act = (action: string, payload: object) => void post(action, payload).catch(failure);
   function switchTo(thread?: string) {
     if (input) drafts.set(selected, input.value);
     input = undefined;
@@ -182,17 +212,32 @@ function session(body: HTMLElement, rest: ChatRequest, id: string, load: () => P
       {},
       option("isolated", t("Only this message")),
       option("history", t("Main chat up to this message")),
-      data.project ? option("project", t("Message and shared project notes")) : null,
+      data.project || data.workspace ? option("project", t("Message and shared project notes")) : null,
     );
+    const project = h("textarea", {
+      maxlength: 8000,
+      rows: 4,
+      hidden: true,
+      placeholder: t("Project notes visible to all members"),
+    });
+    mode.onchange = () => {
+      project.hidden = !data.workspace || mode.value !== "project";
+    };
     ask(
       t("New thread"),
-      [field(t("Name"), title), field(t("AI context"), mode), h("small", {}, t("Thread visible to all members"))],
+      [
+        field(t("Name"), title),
+        field(t("AI context"), mode),
+        project,
+        h("small", {}, t("Thread visible to all members")),
+      ],
       async () => {
         const result = await post("thread", {
           action: "create",
           title: title.value,
           mode: mode.value,
           anchor: line.id,
+          project: project.hidden ? undefined : project.value,
         });
         if (result.id && data.threads.some((x) => x.id === result.id)) switchTo(result.id);
       },
@@ -233,6 +278,13 @@ function session(body: HTMLElement, rest: ChatRequest, id: string, load: () => P
   function tasks() {
     const items = data.todos.filter((x) => x.thread === selected);
     const rows = items.map((todo) => {
+      if (data.workspace?.readOnly)
+        return h(
+          "div",
+          { class: "room-todo" },
+          todo.status === "done" ? "✓" : "☐",
+          h("span", {}, (todo.private ? "🔒 " : "") + todo.text),
+        );
       const set = (status: string) => act("todo", { id: todo.id, status });
       const done = todo.status === "done";
       const item = h(
@@ -262,7 +314,7 @@ function session(body: HTMLElement, rest: ChatRequest, id: string, load: () => P
       h("strong", {}, who + (line.private ? " · 🔒 " + t("Only me") : "")),
       h("div", {}, line.text),
     );
-    if (!archived) {
+    if (!archived && !data.workspace?.readOnly) {
       const actions = row(button("+ " + t("Todo"), () => addTodo(line)));
       if (!line.thread && !line.private) actions.prepend(button(t("New thread"), () => newThread(line)));
       if (line.private && line.role === "assistant" && !line.published)
@@ -289,6 +341,10 @@ function session(body: HTMLElement, rest: ChatRequest, id: string, load: () => P
     const thread = selected;
     composer.replaceChildren();
     input = undefined;
+    if (data.workspace?.readOnly) {
+      composer.append(h("small", {}, t("Read only")));
+      return;
+    }
     if (topic?.archived) return;
     const area = (input = h(
       "textarea",
@@ -300,6 +356,7 @@ function session(body: HTMLElement, rest: ChatRequest, id: string, load: () => P
       { "aria-label": t("Model") },
       ...data.models.map((m) => option(m.role, `${m.role === "prod" ? "Prod" : "Dev"} (${m.id})`)),
     );
+    if (data.workspace && data.models.some((m) => m.role === profile.model())) model.value = profile.model();
     const file = h("input", { type: "file", accept: "text/plain,text/markdown,.md,.txt" });
     const send = button(t("Send"), () => void submit(), "primary");
     const enabled = !!data.models.length;
@@ -336,7 +393,8 @@ function session(body: HTMLElement, rest: ChatRequest, id: string, load: () => P
     };
     const updateMode = () => {
       const privateTurn = /^\s*\/privat(?:e)?(?:\s|$)/i.test(area.value);
-      mode.textContent = privateTurn ? "🔒 " + t("Only me") : t("AI for all");
+      mode.textContent =
+        privateTurn || (data.workspace && !data.workspace.shared) ? "🔒 " + t("Only me") : t("AI for all");
       area.classList.toggle("room-private", privateTurn);
     };
     area.oninput = updateMode;
@@ -347,7 +405,10 @@ function session(body: HTMLElement, rest: ChatRequest, id: string, load: () => P
       area.focus();
     });
     send.disabled = data.ai === "always" && !enabled;
-    if (limit === "off") composer.append(h("small", {}, t("AI is blocked by the permissions for this session.")));
+    if (data.workspace?.offline)
+      composer.append(h("small", {}, t("No workspace model configured. You can still save notes.")));
+    else if (limit === "off") composer.append(h("small", {}, t("AI is blocked by the permissions for this session.")));
+    if (data.workspace && !data.workspace.shared) composer.append(profile.quick(area));
     composer.append(
       area,
       row(
@@ -356,12 +417,30 @@ function session(body: HTMLElement, rest: ChatRequest, id: string, load: () => P
         enabled ? model : null,
         enabled ? priv : null,
         data.voice && navigator.mediaDevices && typeof MediaRecorder !== "undefined"
-          ? microphone(rest, path, area)
+          ? microphone(rest, path, area, audience)
           : null,
         send,
       ),
     );
-    if (data.attachments) composer.append(field(t("Text attachments"), file));
+    let copy: string | undefined;
+    const attached = h("span");
+    function clear() {
+      copy = undefined;
+      attached.replaceChildren();
+    }
+    file.onchange = clear;
+    if (data.attachments)
+      composer.append(
+        row(
+          field(t("Text attachments"), file),
+          vaultAttachment(rest, (text) => {
+            file.value = "";
+            copy = text;
+            attached.replaceChildren(button(t("Remove") + " · " + text.length, clear));
+          }),
+          attached,
+        ),
+      );
     async function submit() {
       if (!area.value.trim() || send.disabled) return;
       send.disabled = area.disabled = true;
@@ -370,12 +449,19 @@ function session(body: HTMLElement, rest: ChatRequest, id: string, load: () => P
         const f = file.files?.[0];
         if (f && f.size > 32000) throw Error(t("Text attachments") + " ≤ 32 KB");
         const text = area.value;
-        await post("send", { text, thread, expectedAi, model: model.value || undefined, attachment: await f?.text() });
+        await post("send", {
+          text,
+          thread,
+          expectedAi,
+          model: model.value || undefined,
+          attachment: copy ?? (await f?.text()),
+        });
         if (drafts.get(thread) === text) drafts.delete(thread);
         if (area.isConnected) {
           area.value = "";
           updateMode();
           file.value = "";
+          clear();
           log.scrollTop = log.scrollHeight;
         }
       } catch (e) {
@@ -396,6 +482,7 @@ function session(body: HTMLElement, rest: ChatRequest, id: string, load: () => P
       data.models,
       data.ai,
       data.aiLimit,
+      data.workspace,
       data.attachments,
       data.voice,
       data.experts,
@@ -411,7 +498,7 @@ function session(body: HTMLElement, rest: ChatRequest, id: string, load: () => P
         button("← " + t("Main chat"), () => switchTo()),
         h("strong", {}, topic.title),
       );
-      if (!topic.archived)
+      if (!topic.archived && !data.workspace?.readOnly)
         controls.append(
           button(topic.pinned ? t("Unpin topic") : t("Pin topic"), () =>
             act("thread", { action: "pin", id: topic.id, pinned: !topic.pinned }),
@@ -439,7 +526,7 @@ function session(body: HTMLElement, rest: ChatRequest, id: string, load: () => P
     } else {
       for (const pin of data.threads.filter((t) => t.pinned)) controls.append(badge(pin));
     }
-    if (!topic?.archived) controls.append(button("+ " + t("Todo"), () => addTodo()));
+    if (!topic?.archived && !data.workspace?.readOnly) controls.append(button("+ " + t("Todo"), () => addTodo()));
     const children = new Map<string, Topic[]>();
     const byThread = new Map<string, DisplayLine[]>();
     if (!topic) {
@@ -479,7 +566,7 @@ function session(body: HTMLElement, rest: ChatRequest, id: string, load: () => P
     log.scrollTop = scroll || atBottom ? log.scrollHeight : top;
   }
   return {
-    id,
+    audience,
     update(next: RoomView) {
       const signature = JSON.stringify(next);
       if (signature === previous) return;

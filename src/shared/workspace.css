@@ -1,0 +1,195 @@
+.ws {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  container-type: inline-size;
+  padding-inline: 2px;
+  --ws-tint: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.ws-row,
+.ws-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ws-row {
+  flex-wrap: wrap;
+}
+.ws-head {
+  border-bottom: 1px solid var(--border);
+  padding: 4px 0 10px;
+  margin-bottom: 10px;
+}
+.ws-head strong,
+.ws-form .ws-row > span {
+  flex: 1 1 140px;
+}
+.ws-columns {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.ws-personal,
+.ws-chats {
+  min-width: 0;
+}
+.ws-chats {
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+.ws-chats .room-list {
+  overflow: visible;
+}
+@container (min-width: 660px) {
+  .ws .ws-jump {
+    display: none;
+  }
+  .ws-columns {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  }
+  .ws-chats {
+    border-top: 0;
+    padding-top: 0;
+    border-inline-start: 1px solid var(--border);
+    padding-inline-start: 16px;
+  }
+}
+.ws .ws-row .btn,
+.ws-form .btn {
+  min-height: 36px;
+  max-width: 100%;
+  white-space: normal;
+}
+.ws-personal > .ws-row:first-child .btn {
+  flex: 1 0 auto;
+  padding-inline: 8px;
+}
+.ws-search {
+  margin: 10px 0;
+}
+.ws-search input,
+.room-chat .ws-search select {
+  box-sizing: border-box;
+  font: inherit;
+  font-size: 0.94em;
+  color: inherit;
+  background: var(--surface, var(--bg-elev));
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  min-height: 38px;
+  padding: 6px 9px;
+  min-width: 0;
+  width: auto;
+  flex: 1 1 120px;
+}
+.room-chat .ws-search select {
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+.ws-heading {
+  display: block;
+  font-size: 0.8em;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  margin: 16px 0 6px;
+}
+.ws-line {
+  border-inline-start: 3px solid var(--border);
+  border-radius: 4px 10px 10px 4px;
+  margin-block: 3px;
+  background: var(--surface, var(--bg-elev));
+}
+.ws-line:focus-within,
+.ws-line:hover {
+  background: var(--ws-tint);
+}
+.ws-line .btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 44px;
+  border: none;
+  box-shadow: none;
+  background: transparent;
+  color: inherit;
+  padding: 6px 8px;
+}
+.ws-line .ws-main {
+  flex: 1;
+  text-align: start;
+  justify-content: flex-start;
+}
+.ws-line .ws-more {
+  flex: 0 0 44px;
+  justify-content: center;
+  color: var(--muted);
+}
+.ws-line .ws-more:hover {
+  color: var(--accent);
+  background: var(--ws-tint);
+}
+.ws-symbol {
+  width: 1em;
+  flex: none;
+  text-align: center;
+  color: var(--accent);
+  font-size: 1.15em;
+}
+.ws-label {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+.ws-label > * {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ws-label > span {
+  font-weight: 600;
+}
+.ws-note {
+  color: var(--muted);
+  font-weight: 400;
+  line-height: 1.4;
+}
+.ws-note:empty,
+.ws-form .ws-row:empty {
+  display: none;
+}
+.modal .ws-form {
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.modal .ws-form :is(input, select) {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.modal .ws-form input[type="color"] {
+  width: 56px;
+  height: 40px;
+  padding: 3px;
+}
+.ws-form .check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding-inline-end: 12px;
+}
+@media (pointer: coarse) {
+  .ws .ws-row .btn,
+  .ws-form .btn,
+  .ws-search input,
+  .room-chat .ws-search select,
+  .ws-form .check {
+    min-height: 44px;
+  }
+  .ws-search input,
+  .room-chat .ws-search select,
+  .modal .ws-form :is(input, select) {
+    font-size: 16px;
+  }
+}

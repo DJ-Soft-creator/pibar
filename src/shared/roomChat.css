@@ -171,6 +171,13 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+.room-composer {
+  max-height: 55%;
+  overflow: auto;
+}
+.room-composer .field {
+  min-width: 0;
+}
 .room-composer textarea {
   resize: vertical;
   min-height: 3em;

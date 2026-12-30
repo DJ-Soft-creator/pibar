@@ -18,7 +18,7 @@ export function openChats() {
     field(t("Webapp URL"), address),
     field(t("Username"), user),
     field(t("Password"), password),
-    h("small", {}, t("Separate chat login. Desktop host access stays unchanged.")),
+    h("small", {}, t("Separate workspace login. Desktop host access stays unchanged.")),
   );
   let token = "",
     base = "";
@@ -35,7 +35,7 @@ export function openChats() {
     if (token) void api.webappRequest(base, "/api/logout", token).catch(failure);
     token = "";
   }
-  const close = openModal(t("Shared chats"), root, [button(t("Close"), () => close())], logout, "room-window");
+  const close = openModal(t("Workspace and chats"), root, [button(t("Close"), () => close())], logout, "room-window");
   function admin() {
     const panel = h("div", { class: "room-admin" });
     const dismiss = openModal(t("Permissions"), panel, [button(t("Close"), () => dismiss())]);

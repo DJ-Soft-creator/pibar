@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
@@ -24,9 +24,13 @@ import { validKey, type Notify } from "./pushover.js";
 import { change, conversation, context, invocation } from "./conversation.js";
 import { createStoreUserHelpers } from "./helpers.js";
 import type { Store } from "./store.js";
+import { vaultRoutes } from "./vault.js";
+import { profileRoutes } from "./workspaceProfile.js";
+import { workspaceRunner } from "./workspaceRunner.js";
 import { isRecord } from "./validation.js";
 
 interface Turn {
+  instructions?: string;
   speaker?: Speaker;
   roomId: string;
   history: Line[];
@@ -36,6 +40,8 @@ interface Turn {
   mcpUrl?: string;
 }
 export interface RoomRuntime {
+  configured?: boolean;
+  privateAnswer?: ReturnType<typeof workspaceRunner>;
   dev: string;
   answer(turn: Turn, signal: AbortSignal): Promise<string>;
   transcribe?(audio: string, signal: AbortSignal): Promise<string>;
@@ -57,6 +63,8 @@ export function roomRuntime(env: NodeJS.ProcessEnv): RoomRuntime {
   for (const url of Object.values(lookup)) endpoint(url);
   return {
     dev,
+    configured: !!sdk && isAbsolute(sdk) && !!baseUrl,
+    privateAnswer: workspaceRunner(env),
     lookup,
     transcribe: stt
       ? async (audio, signal) => {
@@ -110,13 +118,35 @@ function activeMode(room: Room, limit: Policy["ai"]) {
 export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRuntime, notify?: Notify) {
   const router = express.Router();
   const { requireAuth, requireAdmin } = createStoreUserHelpers(store);
-  const running = new Map<string, AbortController>();
-  router.use(requireAuth, (_req, res, next) => {
+  const running = new Map<string, { job: AbortController; current: () => boolean }>();
+  const { workspaces } = store;
+  // Bind open drafts to this exact set of readers without exposing account IDs.
+  const key = randomUUID();
+  const audience = (room: Room) =>
+    createHmac("sha256", key)
+      .update(JSON.stringify([room.id, ...room.members]))
+      .digest("base64url");
+  router.use(requireAuth, (req, res, next) => {
     res.set("Cache-Control", "no-store");
+    const expected = req.get("X-PiBar-Account");
+    if (expected !== undefined && expected !== encodeURIComponent(req.authUser!.id)) return res.sendStatus(401);
     next();
   });
   access.onChange(() => {
-    for (const job of running.values()) job.abort();
+    for (const { job } of running.values()) job.abort();
+    workspaces.prune(access.state);
+  });
+  router.use("/vault", vaultRoutes(store.vault));
+  router.use("/profile", profileRoutes(store.profiles));
+  router.get("/workspace", (req, res) => {
+    res.json(workspaces.view(req.authUser!.id, access.state, store.users));
+  });
+  router.post("/workspace", (req, res) => {
+    const result = workspaces.mutate(req.authUser!.id, req.body, access.state, store.users);
+    if (result.status !== 200) return res.sendStatus(result.status);
+    // Inheritance can change any descendant. Do not interrupt unrelated turns.
+    for (const { job, current } of running.values()) if (!current()) job.abort();
+    res.json({ id: result.id });
   });
   router.get("/access", requireAdmin, (_req, res) => {
     res.json({
@@ -247,13 +277,24 @@ export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRunti
   router.get("/", (req, res) => {
     res.json(visible(req.authUser!.id).map((room) => view(room, req.authUser!.id)));
   });
+  // A new installation without a model must still support notes and journals.
+  function sessionPolicy(room: Room, workspace: boolean) {
+    const policy = effective(room, access.state.identities);
+    const offline = workspace && runtime.configured === false && !(room.members.length === 1 && runtime.privateAnswer);
+    if (offline) policy.models = [];
+    return { policy, offline };
+  }
   router.get("/:id", (req, res) => {
-    const room = visible(req.authUser!.id).find((r) => r.id === req.params.id);
+    const ws = workspaces.resolve(req.authUser!.id, req.params.id!, access.state);
+    const room = ws?.room ?? visible(req.authUser!.id).find((r) => r.id === req.params.id);
     if (!room) return res.sendStatus(404);
     const user = req.authUser!.id;
-    const policy = effective(room, access.state.identities);
+    const { policy, offline } = sessionPolicy(room, !!ws);
     res.json({
       ...view(room, user, policy),
+      workspace: ws
+        ? { offline, readOnly: ws.role === "read", shared: room.members.length > 1, audience: audience(room) }
+        : undefined,
       aiLimit: policy.models.length ? policy.ai : "off",
       ...conversation(access.read(room), user, (id) =>
         room.members.includes(id) ? store.users.get(id)?.username : undefined,
@@ -262,28 +303,36 @@ export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRunti
   });
   router.post("/:id/:action", async (req, res) => {
     const user = req.authUser!;
-    const room = visible(user.id).find((r) => r.id === req.params.id);
+    const ws = workspaces.resolve(user.id, req.params.id!, access.state);
+    if (ws?.role === "read") return res.sendStatus(403);
+    const room = ws?.room ?? visible(user.id).find((r) => r.id === req.params.id);
     if (!room) return res.sendStatus(404);
-    const p = effective(room, access.state.identities);
+    const { policy: p } = sessionPolicy(room, !!ws);
     const body: unknown = req.body;
     if (!isRecord(body)) return res.sendStatus(400);
+    if (ws && body.audience !== audience(room)) return res.sendStatus(409);
     if (running.has(room.id) || running.size >= 3) return res.sendStatus(409);
     if (req.params.action === "ai") {
       const mode = modes.find((m) => m === body.mode);
       if (!mode) return res.sendStatus(400);
       if (modes.indexOf(mode) > modes.indexOf(p.ai) || (mode !== "off" && !p.models.length)) return res.sendStatus(403);
       try {
-        access.setMode(room, mode);
+        if (ws) workspaces.setMode(room.id, mode);
+        else access.setMode(room, mode);
       } catch {
         return res.sendStatus(503);
       }
       return res.json({ ok: true });
     }
     const job = new AbortController();
-    running.set(room.id, job);
+    const current = () => {
+      if (job.signal.aborted || store.userForToken(req.authToken!) !== user) return false;
+      if (!ws) return access.state.rooms.includes(room);
+      const fresh = workspaces.resolve(user.id, room.id, access.state);
+      return !!fresh && fresh.role !== "read" && audience(fresh.room) === body.audience;
+    };
+    running.set(room.id, { job, current });
     const timeout = setTimeout(() => job.abort(), 125000);
-    const current = () =>
-      !job.signal.aborted && store.userForToken(req.authToken!) === user && access.state.rooms.includes(room);
     try {
       if (req.params.action === "voice") {
         if (!p.voice || !runtime.transcribe) return res.sendStatus(403);
@@ -296,6 +345,12 @@ export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRunti
       const ai = activeMode(room, p.models.length ? p.ai : "off");
       if (req.params.action !== "send") {
         const before = data.lines.length;
+        // Project mode takes an explicit text snapshot, never notes from a hidden parent or operator host.
+        if (ws && req.params.action === "thread" && body.action === "create" && body.mode === "project") {
+          if (typeof body.project !== "string" || !body.project.trim() || body.project.length > 8000)
+            return res.sendStatus(400);
+          room.project = body.project;
+        }
         const status = change(data, room, user.id, req.params.action!, body);
         if (status !== 200) return res.sendStatus(status);
         if (ai === "off") for (const line of data.lines.slice(before)) line.noAI = true;
@@ -305,7 +360,9 @@ export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRunti
           id: req.params.action === "thread" && body.action === "create" ? data.threads.at(-1)?.id : undefined,
         });
       }
-      if (Object.keys(body).some((k) => !["text", "model", "attachment", "thread", "expectedAi"].includes(k)))
+      if (
+        Object.keys(body).some((k) => !["text", "model", "attachment", "thread", "expectedAi", "audience"].includes(k))
+      )
         return res.sendStatus(400);
       if (typeof body.text !== "string" || !body.text.trim() || body.text.length > 16000) return res.sendStatus(400);
       const topic = data.threads.find((t) => t.id === body.thread && !t.archived);
@@ -335,10 +392,26 @@ export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRunti
         const mcpUrl = p.tools.includes("lookup") ? runtime.lookup?.[user.id] : undefined;
         const tools = p.tools.filter((t) => t !== "lookup" || mcpUrl);
         const history = context(data, topic);
-        const answer = await runtime.answer(
-          { roomId: room.id, history, prompt: text, speaker: intent.speaker, modelId: model.id, tools, mcpUrl },
-          job.signal,
-        );
+        const personal = ws?.role === "owner" && room.members.length === 1;
+        const turn: Turn = {
+          roomId: room.id,
+          history,
+          prompt: text,
+          speaker: intent.speaker,
+          modelId: model.id,
+          tools,
+          mcpUrl,
+        };
+        if (personal) turn.instructions = store.profiles.instructions(user.id);
+        const answer =
+          personal && runtime.privateAnswer
+            ? await runtime.privateAnswer(
+                user.id,
+                access.state.identities.find((i) => i.userId === user.id)?.local,
+                turn,
+                job.signal,
+              )
+            : await runtime.answer(turn, job.signal);
         lines.push({
           id: randomUUID(),
           ...scope,

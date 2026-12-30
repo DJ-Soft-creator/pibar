@@ -9,6 +9,7 @@ import { createApp } from "../src/server/app.js";
 import { Store } from "../src/server/store.js";
 import { defaults, type AdminView, type Room, type RoomView } from "../src/server/access.js";
 import type { RoomRuntime } from "../src/server/rooms.js";
+import type { WorkspaceView } from "../src/server/workspaceTypes.js";
 import { conversation } from "../src/server/conversation.js";
 
 import { pushover, type Notify } from "../src/server/pushover.js";
@@ -60,8 +61,137 @@ async function setup(t: TestContext, notify?: Notify) {
       policy: { ...defaults(), ai: "mention" },
       ...options,
     });
-  return { api, create, store, calls, dir };
+  return { api, create, store, calls, dir, runtime };
 }
+
+test("personal sessions are not operator rooms; sharing rechecks access, audience, model limits and private records", async (t) => {
+  const { api, create, store, calls, dir } = await setup(t);
+  const ws = "/workspace";
+  await api("unknown", ws, undefined, 401);
+  await api("one", ws, { action: "create", kind: "session", owner: "two", name: "bad" }, 400);
+  const { id: parent } = await api<{ id: string }>("one", ws, { action: "create", kind: "folder", name: "mine" });
+  const { id } = await api<{ id: string }>("one", ws, { action: "create", kind: "session", parent, name: "personal" });
+  const path = "/" + id;
+  const read = (user = "one") => api<RoomView>(user, path);
+  const list = async (user: string) => (await api<WorkspaceView>(user, ws)).items;
+  assert.equal((await list("one")).length, 2);
+  const audience = (await read()).workspace!.audience;
+  assert.deepEqual(await api("one", ""), []);
+  assert.deepEqual((await api<AdminView>("admin", "/access")).rooms, []);
+  for (const other of ["two", "admin"]) {
+    assert.deepEqual(await list(other), []);
+    await api(other, path, undefined, 404);
+    await api(other, path + "/send", { text: "bad", audience }, 404);
+  }
+  await api("one", "/profile", {
+    ...store.profiles.get("one"),
+    active: 0,
+    assistants: [{ name: "profile", text: "personal preferences" }],
+  });
+  await api("one", path + "/send", { audience, text: "first" });
+  assert.equal(calls[0]?.instructions, "personal preferences");
+  await api("one", path + "/send", { audience, text: "/privat secret" });
+  await api("one", path + "/todo", { audience, action: "create", text: "personal todo", private: true });
+  const share = (role: string | null, status = 200) =>
+    api("one", ws, { action: "share", id: parent, userId: "two", role }, status);
+  await share("write", 403);
+  await create({ dm: true });
+  await share("read");
+  assert.equal((await list("two")).length, 2);
+  const shared = await read("two");
+  assert.ok(shared.workspace?.readOnly && shared.workspace.shared);
+  assert.doesNotMatch(JSON.stringify(shared), /secret|preferences|personal todo|reply-2/);
+  assert.equal(shared.lines.length, 2);
+  const now = shared.workspace.audience;
+  for (const action of ["send", "ai", "voice", "todo", "publish", "thread"])
+    await api("two", path + "/" + action, { audience: now }, 403);
+  await api("one", path + "/send", { audience, text: "stale draft" }, 409);
+  store.access.save({
+    ...store.access.state,
+    identities: [{ userId: "two", policy: { ...defaults(), ai: "mention" } }],
+  });
+  await share("write");
+  assert.equal((await read()).ai, "mention");
+  await api("two", path + "/ai", { audience: now, mode: "always" }, 403);
+  await api("two", path + "/send", { audience: now, text: "@pi ask" });
+  assert.doesNotMatch(JSON.stringify(calls[2]), /secret|preferences|personal todo|reply-2/);
+  await api("two", path + "/ai", { audience: now, mode: "off" });
+  assert.equal(new Store(dir).workspaces.resolve("one", id, store.access.state)?.room.aiMode, "off");
+  await share(null);
+  await api("two", path, undefined, 404);
+  await share("read");
+  store.access.save({ ...store.access.state, rooms: [] });
+  await create({ dm: true });
+  assert.deepEqual(await list("two"), []);
+  store.deleteUser("one");
+  const restored = new Store(dir);
+  assert.equal(restored.workspaces.resolve("one", id, restored.access.state), undefined);
+  assert.equal(restored.profiles.instructions("one"), "");
+});
+
+test("workspace notes work without a runtime; thread context requires explicit shared text", async (t) => {
+  const { api, runtime, calls } = await setup(t);
+  runtime.configured = false;
+  const { id } = await api<{ id: string }>("one", "/workspace", {
+    action: "create",
+    kind: "session",
+    name: "My notes",
+  });
+  const path = "/" + id;
+  const read = () => api<RoomView>("one", path);
+  const view = await read();
+  assert.equal(view.ai, "off");
+  assert.ok(view.workspace?.offline);
+  const { audience } = view.workspace;
+  await api("one", path + "/ai", { audience, mode: "always" }, 403);
+  await api("one", path + "/send", { audience, text: "no AI" });
+  const body = { action: "create", mode: "project", title: "test", anchor: (await read()).lines[0]!.id, audience };
+  await api("one", path + "/thread", body, 400);
+  const { id: thread } = await api<{ id: string }>("one", path + "/thread", { ...body, project: "explicit note" });
+  runtime.configured = true;
+  await api("one", path + "/send", { audience, thread, text: "new question" });
+  assert.equal(calls.length, 1);
+  assert.deepEqual(
+    calls[0]?.history.map((l) => l.text),
+    ["explicit note"],
+  );
+});
+
+test("isolated turns never fall back, and changing readers cancels an outstanding private turn even if reverted", async (t) => {
+  const { api, create, runtime, calls } = await setup(t);
+  await create({ dm: true });
+  const { id } = await api<{ id: string }>("one", "/workspace", { action: "create", kind: "session", name: "session" });
+  const path = "/" + id;
+  const read = () => api<RoomView>("one", path);
+  const audience = (await read()).workspace!.audience;
+  const send = (status: number) => api("one", path + "/send", { text: "private draft", audience }, status);
+  runtime.privateAnswer = async () => {
+    throw Error();
+  };
+  await send(503);
+  let started!: (signal: AbortSignal) => void, complete!: (text: string) => void;
+  const start = new Promise<AbortSignal>((resolve) => {
+    started = resolve;
+  });
+  runtime.privateAnswer = async (user, local, _turn, signal) => {
+    assert.equal(user, "one");
+    assert.equal(local, undefined);
+    started(signal);
+    return new Promise<string>((resolve) => {
+      complete = resolve;
+    });
+  };
+  const response = send(403);
+  const signal = await start;
+  await api("two", "/workspace", { action: "journal", day: "2026-01-03" });
+  assert.equal(signal.aborted, false);
+  for (const role of ["read", null]) await api("one", "/workspace", { action: "share", id, userId: "two", role });
+  assert.equal(signal.aborted, true);
+  complete("late reply");
+  await response;
+  assert.deepEqual((await read()).lines, []);
+  assert.equal(calls.length, 0);
+});
 
 test("blind contact requests require approval; no admin read-through or DM reassignment", async (t) => {
   const { api, store, dir, calls } = await setup(t);

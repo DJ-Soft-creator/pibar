@@ -31,6 +31,10 @@ export interface Me {
   settings: Settings;
 }
 
+// A cookie can be replaced by login in a different tab. Never submit the old account's drafts as the new one.
+let accountId = "";
+export function bindAccount(id: string) { accountId = id; }
+
 let unauthorized: (() => void) | null = null;
 
 /** One handler for REST and command calls */
@@ -45,7 +49,8 @@ export async function rest<T>(method: string, path: string, body?: unknown): Pro
     res = await fetch(path, {
       method,
       credentials: "same-origin",
-      headers: body !== undefined ? { "Content-Type": "application/json" } : {},
+      headers: { ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+        ...(accountId && path.startsWith("/api/rooms") ? { "X-PiBar-Account": encodeURIComponent(accountId) } : {}) },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
   } catch {

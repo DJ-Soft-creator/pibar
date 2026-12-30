@@ -22,7 +22,7 @@ async function lookup(url, query) {
   };
   await rpc(
     "initialize",
-    { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "pibar", version: "2.4.0" } },
+    { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "pibar", version: "2.5.0" } },
     1,
   );
   await rpc("notifications/initialized", {});
@@ -34,7 +34,7 @@ async function lookup(url, query) {
     .slice(0, 8000);
 }
 
-async function run({ sdk, baseUrl, modelId, roomId, history, prompt, tools, mcpUrl, speaker }) {
+async function run({ sdk, baseUrl, modelId, roomId, history, prompt, tools, mcpUrl, speaker, instructions }) {
   const pi = await import(pathToFileURL(sdk).href);
   const agentDir = process.env.PI_CODING_AGENT_DIR;
   const modelsPath = join(agentDir, "models.json");
@@ -67,7 +67,8 @@ async function run({ sdk, baseUrl, modelId, roomId, history, prompt, tools, mcpU
     noContextFiles: true,
     noThemes: true,
     systemPrompt:
-      "You are Pi in a public shared chat. Only use the provided conversation. " +
+      "You are Pi. Only use the provided conversation and explicitly available tools. " +
+      (instructions ? "Personal preferences:\n" + instructions + "\n" : "") +
       (speaker === "coach"
         ? "Act as a coach. Ask clarifying questions and suggest small next steps."
         : speaker === "experte"

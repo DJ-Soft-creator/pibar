@@ -3,7 +3,21 @@
 // Add a language: create a dictionary of type `Record<Msg, string>`, add it to DICTS and LANGUAGES.
 // Static HTML is translated with data-i18n / data-i18n-title / data-i18n-placeholder (see translateDom).
 
+import { vaultMessages } from "./vaultMessages";
+import { workspaceMessages } from "./workspaceMessages";
+import { workspaceProfileMessages } from "./workspaceProfileMessages";
+
 const de = {
+  ...vaultMessages,
+  ...workspaceMessages,
+  ...workspaceProfileMessages,
+  "The participants changed. Reopen this session before sending.":
+    "Die Teilnehmer haben sich geändert. Öffne die Session vor dem Senden erneut.",
+  "Workspace and chats": "Arbeitsbereich und Chats",
+  "Private session": "Private Session",
+  "Separate workspace login. Desktop host access stays unchanged.":
+    "Separater Arbeitsbereich-Login. Desktop-Hostzugriffe bleiben unverändert.",
+  "Update the webapp server to 2.5.0 or later.": "Aktualisiere den Webapp-Server auf 2.5.0 oder neuer.",
   "Update the webapp server to 2.4.0 or later.": "Den Webapp-Server auf mindestens 2.4.0 aktualisieren.",
   "Only on mention": "Nur auf Erwähnung",
   "Select two contacts": "Zwei Kontakte auswählen",

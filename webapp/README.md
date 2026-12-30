@@ -5,8 +5,7 @@ The server reaches the Pi hosts itself over SSH (like the desktop's Rust core), 
 mobile-first TypeScript app (Vite) that reuses the desktop's logic from `src/shared/`.
 JSON-file persistence (no database). **Rebuild in progress** — see `../WEBAPP_TASKS.md`.
 
-**2.3 access change:** Hosts, SSH sessions, settings, push, WebSockets and desktop sync below are
-admin-only. A local user gets an isolated public chat shell and only explicit protected session grants.
+**2.5:** Every account gets a [personal workspace](../docs/WORKSPACES.md). Operator hosts, SSH sessions, operator settings, Web Push, WebSockets and desktop sync below remain admin-only. Private AI uses the protected room runtime by default, or an explicitly configured [Linux runner](../docs/WORKSPACE_RUNNER.md).
 See [Mac test setup, local provisioning and limits](../docs/SECURITY-2.3.md). Run as a non-root account.
 
 ## Setup (local)
@@ -66,7 +65,8 @@ printed **once** to the server log — copy it from there.
 - `GET /api/me`, `PUT /api/me/settings` (own UI settings, ≤ 64 KB), `POST /api/me/password`
   (needs the current password, ends all other sessions).
 - `/api/users*` — admin only (list/create/patch/delete); legacy `hostIds` are inert.
-- `/api/rooms` — explicit members only, chat and optional transcription. `/api/rooms/access*` — admin grants.
+- `/api/rooms/workspace`, `/api/rooms/profile`, `/api/rooms/vault` — authenticated personal tree, settings and files.
+- `/api/rooms` — explicit chat memberships; `/:id` also resolves owned and shared workspace conversations. `/api/rooms/access*` — admin grants.
 - `GET /api/hosts` — hosts sorted by name; empty for restricted accounts. `POST/PATCH/DELETE
   /api/hosts*` — admin only, manual hosts. Hosts synced from PiBar (`source: "pibar"`)
   are read-only here (409); they are managed in the desktop app. `user.host` is a plain

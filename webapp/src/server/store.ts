@@ -4,6 +4,9 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { PushoverKeys } from "./pushover.js";
+import { Workspaces } from "./workspaces.js";
+import { Vault } from "./vault.js";
+import { WorkspaceProfiles } from "./workspaceProfile.js";
 import { AccessStore } from "./access.js";
 import { parseHostRecord, type HostRecord } from "./hosts.js";
 import type { ConfigPayload, Role } from "./types.js";
@@ -88,6 +91,9 @@ function writeJsonAtomic(file: string, data: unknown, mode: number): void {
 
 export class Store {
   readonly access: AccessStore;
+  readonly workspaces: Workspaces;
+  readonly vault: Vault;
+  readonly profiles: WorkspaceProfiles;
   readonly pushover: PushoverKeys;
   readonly users = new Map<string, UserRecord>();
   /** token -> { userId, createdAt } */
@@ -104,6 +110,10 @@ export class Store {
   constructor(dataDir: string) {
     mkdirSync(dataDir, { recursive: true });
     this.access = new AccessStore(dataDir);
+    this.workspaces = new Workspaces(dataDir);
+    this.workspaces.prune(this.access.state);
+    this.vault = new Vault(dataDir);
+    this.profiles = new WorkspaceProfiles(dataDir);
     this.pushover = new PushoverKeys(dataDir);
     this.usersFile = join(dataDir, "users.json");
     this.tokensFile = join(dataDir, "tokens.json");
@@ -200,6 +210,9 @@ export class Store {
   deleteUser(id: string): void {
     this.pushover.set(id);
     this.access.removeUser(id);
+    this.workspaces.removeUser(id);
+    this.profiles.removeUser(id);
+    this.vault.removeUser(id);
     this.users.delete(id);
     this.persistUsers();
     this.deleteUserTokens(id);

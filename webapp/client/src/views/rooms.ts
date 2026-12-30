@@ -4,7 +4,7 @@ import { accessPanel as permissions, base } from "@shared/roomAccess";
 import { renderChats, roomList } from "@shared/roomChat";
 import type { VisibleRoom } from "../../../src/server/roomTypes";
 import { rest } from "../rest";
-import { go } from "../state";
+import { go, isAdmin } from "../state";
 import { button } from "../ui";
 
 export const accessPanel = (refresh: () => void) => permissions(rest, refresh);
@@ -12,6 +12,7 @@ let pending = "";
 // Mounted outside the host list renderer: unrelated host activity must not start more polls.
 export function sessionRooms() {
   const slot = h("div");
+  const launch = button(t("My workspace"), () => go("rooms"));
   let previous = "";
   async function poll() {
     if (!slot.isConnected) return;
@@ -21,7 +22,7 @@ export function sessionRooms() {
         const signature = JSON.stringify(rooms);
         if (signature !== previous) {
           previous = signature;
-          slot.replaceChildren(
+          slot.replaceChildren(launch,
             roomList(rooms, (id) => {
               pending = id;
               go("rooms");
@@ -30,7 +31,7 @@ export function sessionRooms() {
         }
       } catch (e) {
         previous = "";
-        slot.replaceChildren(h("small", { class: "error" }, errMsg(e)));
+        slot.replaceChildren(launch,h("small", { class: "error" }, errMsg(e)));
       }
     }
     if (slot.isConnected) setTimeout(() => void poll(), 8000);
@@ -41,5 +42,5 @@ export function sessionRooms() {
 export function renderRooms(root: HTMLElement, action: HTMLElement) {
   const initial = pending;
   pending = "";
-  renderChats(root, rest, initial ? button(t("Back"), () => go("sessions")) : action, undefined, initial);
+  renderChats(root, rest, initial ? button(t("Back"), () => go("sessions")) : action, undefined, initial, !isAdmin());
 }

@@ -9,7 +9,7 @@ import { signInDialog, signOutWithFeedback, syncWithFeedback, toggleAutoSync } f
 /** Menu entries; the session list redraws itself when a sync brings changes (wireConfigAutoSync) */
 export function configExchangeItems(_refresh?: () => void): MenuItem[] {
   return [
-    { label: t("Shared chats"), onSelect: openChats },
+    { label: t("Workspace and chats"), onSelect: openChats },
     {
       label: t("Sync with webapp now"),
       desc: t("Names, colours, groups and projects in both directions"),

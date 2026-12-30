@@ -104,6 +104,7 @@ export interface DisplayLine extends Omit<Line, "author" | "owner"> {
   private?: boolean;
 }
 export interface RoomView extends VisibleRoom {
+  workspace?: { offline: boolean; readOnly: boolean; shared: boolean; audience: string };
   aiLimit: Policy["ai"];
   lines: DisplayLine[];
   threads: Topic[];

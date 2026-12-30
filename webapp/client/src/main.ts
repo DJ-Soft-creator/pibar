@@ -7,7 +7,7 @@ import { t } from "@shared/i18n";
 import { icon, type IconName } from "@shared/icons";
 import { checkVersion, watchVersion } from "./freshVersion";
 import { setDevModel } from "@shared/format";
-import { account, hosts, onUnauthorized, rest } from "./rest";
+import { account, hosts, onUnauthorized, rest, bindAccount } from "./rest";
 import { connectSocket, type SocketHandle } from "./socket";
 import { notifySocketMessage, notifySocketOpen, setSocket } from "./socketBus";
 import { applySettings, currentRoute, go, isAdmin, restoreChat, state, type Route } from "./state";
@@ -134,15 +134,16 @@ function shell() {
 async function boot() {
   try {
     state.me = await account.me();
+    bindAccount(state.me.user.id);
   } catch {
     showLogin();
     return;
   }
   applySettings();
   if (!isAdmin()) {
-    const guest = h("div", { class: "page" });
-    app.replaceChildren(h("div", { class: "shell" }, guest));
-    void renderRooms(guest, button(t("Log out"), () => void account.logout().finally(showLogin)));
+    const workspace = h("div", { class: "page" });
+    app.replaceChildren(h("div", { class: "shell" }, workspace));
+    void renderRooms(workspace, button(t("Log out"), () => void account.logout().finally(showLogin)));
     return;
   }
   try {

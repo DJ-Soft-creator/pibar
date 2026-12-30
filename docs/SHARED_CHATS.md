@@ -1,5 +1,7 @@
 # PiBar 2.4.0 · Gemeinsame Chats / Shared chats
 
+Ab 2.5 / Since 2.5: [Arbeitsbereich und Chats / Workspace and chats](WORKSPACES.md). Die folgenden Ordnernamen sind nur Gruppenlabels, keine Workspace-Freigaben. The following folder labels do not grant workspace access.
+
 ## Deutsch
 
 **Vor dem Upgrade:** Webapp stoppen und `DATA_DIR` sichern. Server und Clients zusammen aktualisieren. Siehe [Einrichtung und Vertrauensgrenzen von 2.3](SECURITY-2.3.md). Die erste Änderung einer geschützten Session wandelt deren bisherige Nachrichtenliste in ein Objekt mit `lines`, `threads` und `todos` um. Für einen Rollback Server stoppen und Sicherung zurückspielen. Mit Testkonten beginnen.

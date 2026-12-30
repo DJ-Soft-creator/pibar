@@ -1,0 +1,76 @@
+.room-chat[data-profile-theme="light"] {
+  color-scheme: light;
+  --bg: #fff;
+  --bg-elev: #f7f8fa;
+  --surface: var(--bg-elev);
+  --bg-hover: #eceef2;
+  --text: #1d1d1f;
+  --border: #d3d5da;
+  --muted: #585c66;
+  --accent: #2457c1;
+  --accent-text: #fff;
+  --danger: #b42318;
+}
+.room-chat[data-profile-theme="dark"] {
+  color-scheme: dark;
+  --bg: #191a1d;
+  --bg-elev: #26272b;
+  --surface: var(--bg-elev);
+  --bg-hover: #35373d;
+  --text: #f3f4f6;
+  --border: #51535b;
+  --muted: #b3b7c3;
+  --accent: #93b7ff;
+  --accent-text: #101725;
+  --danger: #ffa49c;
+}
+.room-chat:is([data-profile-theme="light"], [data-profile-theme="dark"]) {
+  color: var(--text);
+  background: var(--bg);
+}
+.room-chat[data-profile-theme="dark"] button.primary {
+  color: var(--accent-text);
+}
+.room-chat[data-profile-size="small"] {
+  font-size: 0.9em;
+}
+.room-chat[data-profile-size="large"] {
+  font-size: 1.2em;
+}
+.workspace-profile fieldset {
+  min-width: 0;
+  padding: 12px;
+  margin: 4px 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.workspace-profile legend {
+  font-weight: 600;
+}
+.workspace-profile .room-row .field {
+  flex: 1;
+}
+.workspace-profile input[type="radio"] {
+  width: auto;
+}
+.workspace-profile .profile-entry {
+  display: grid;
+  gap: 8px;
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+.workspace-profile .profile-entry .room-row {
+  justify-content: space-between;
+}
+.room-chat .profile-quick {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+}
+.room-chat .profile-quick:empty {
+  display: none;
+}
+.room-chat .profile-quick .btn {
+  flex: none;
+  white-space: nowrap;
+}

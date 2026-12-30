@@ -1,0 +1,28 @@
+[Unit]
+Description=PiBar private turn for pibar_example
+
+[Service]
+User=pibar_example
+Group=pibar_example
+ExecStart=/usr/bin/node /opt/pibar-runner/worker.mjs
+Environment=PIBAR_ROOM_SDK=/opt/pibar-sdk/dist/index.js
+Environment=PIBAR_ROOM_URL=http://127.0.0.1:8080/v1
+Environment=PIBAR_DEV_MODEL=code3-vt
+StandardInput=socket
+StandardOutput=socket
+StandardError=null
+RuntimeMaxSec=120
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+TasksMax=64
+MemoryMax=512M

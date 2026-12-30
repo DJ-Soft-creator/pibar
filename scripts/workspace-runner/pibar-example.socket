@@ -1,0 +1,14 @@
+[Unit]
+Description=PiBar private turns for pibar_example
+
+[Socket]
+ListenStream=/run/pibar-workspace/pibar_example.sock
+Accept=yes
+SocketUser=pibar-web
+SocketMode=0600
+DirectoryMode=0755
+MaxConnections=3
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target
