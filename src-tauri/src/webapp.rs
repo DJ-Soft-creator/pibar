@@ -21,8 +21,11 @@ fn chat_method(path: &str, body: bool) -> Option<&'static str> {
         ["", "api", "rooms", "contacts"] if body => Some("POST"),
         ["", "api", "rooms", "access", "rooms" | "contacts"] if body => Some("POST"),
         ["", "api", "rooms", "access", "users", id] if body && uuid(id) => Some("PUT"),
+        ["", "api", "rooms", "access", "pushover", id] if body && uuid(id) => Some("POST"),
         ["", "api", "rooms", "access", "rooms", id] if !body && uuid(id) => Some("DELETE"),
-        ["", "api", "rooms", id, "send" | "voice" | "thread" | "todo" | "publish"] if body && uuid(id) => Some("POST"),
+        ["", "api", "rooms", id, "send" | "voice" | "thread" | "todo" | "publish" | "ai"] if body && uuid(id) => {
+            Some("POST")
+        }
         _ => None,
     }
 }
@@ -172,6 +175,9 @@ mod tests {
         assert_eq!(chat_method(room, false), Some("GET"));
         assert_eq!(chat_method(&format!("{room}/send"), true), Some("POST"));
         assert_eq!(chat_method(&format!("{room}/send"), false), None);
+        assert_eq!(chat_method(&format!("{room}/ai"), true), Some("POST"));
+        assert_eq!(chat_method("/api/rooms/access/pushover/00000000-0000-4000-8000-000000000001", true), Some("POST"));
+        assert_eq!(chat_method("/api/rooms/access/pushover/other", true), None);
         assert_eq!(chat_method("/api/rooms/../users", false), None);
         assert_eq!(chat_method("/api/rooms/access/rooms", false), None);
     }

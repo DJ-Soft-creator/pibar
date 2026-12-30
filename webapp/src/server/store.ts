@@ -3,6 +3,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
+import { PushoverKeys } from "./pushover.js";
 import { AccessStore } from "./access.js";
 import { parseHostRecord, type HostRecord } from "./hosts.js";
 import type { ConfigPayload, Role } from "./types.js";
@@ -87,6 +88,7 @@ function writeJsonAtomic(file: string, data: unknown, mode: number): void {
 
 export class Store {
   readonly access: AccessStore;
+  readonly pushover: PushoverKeys;
   readonly users = new Map<string, UserRecord>();
   /** token -> { userId, createdAt } */
   readonly tokens = new Map<string, TokenRecord>();
@@ -102,6 +104,7 @@ export class Store {
   constructor(dataDir: string) {
     mkdirSync(dataDir, { recursive: true });
     this.access = new AccessStore(dataDir);
+    this.pushover = new PushoverKeys(dataDir);
     this.usersFile = join(dataDir, "users.json");
     this.tokensFile = join(dataDir, "tokens.json");
     this.configFile = join(dataDir, "config.json");
@@ -195,6 +198,7 @@ export class Store {
   }
 
   deleteUser(id: string): void {
+    this.pushover.set(id);
     this.access.removeUser(id);
     this.users.delete(id);
     this.persistUsers();

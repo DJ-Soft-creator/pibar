@@ -15,7 +15,6 @@ export type ChatRequest = <T>(method: string, path: string, body?: unknown) => P
 export const base = "/api/rooms";
 const access = `${base}/access`;
 export const failure = (e: unknown) => toast(errMsg(e), "err");
-export const aiLabels = () => ({ off: t("AI off"), mention: t("Only on mention"), always: t("Always") });
 export function check(label: string, checked: boolean) {
   const box = h("input", { type: "checkbox", checked });
   return { box, row: h("label", { class: "check" }, box, ` ${label}`) };
@@ -31,14 +30,14 @@ function editor(dev: string, policy?: Policy) {
   const mode = h(
     "select",
     {},
-    ...Object.entries(aiLabels()).map(([value, label]) =>
-      h("option", { value, selected: value === (policy?.ai ?? "always") }, label),
+    ...Object.entries({ off: t("AI blocked"), mention: t("Allow mentions only"), always: t("Allow all AI modes") }).map(
+      ([value, label]) => h("option", { value, selected: value === (policy?.ai ?? "always") }, label),
     ),
   );
   const node = h(
     "div",
     { class: "form" },
-    field(t("AI replies"), mode),
+    field(t("AI permissions"), mode, t("This is a limit. Members switch AI on or off in the chat.")),
     prod.row,
     h("span", { class: "muted" }, t("QS (unassigned)")),
     test.row,
@@ -101,6 +100,58 @@ export async function accessPanel(rest: ChatRequest, refresh: () => void) {
       "primary",
     );
     const close = openModal(title, body, [button(t("Cancel"), () => close()), submit]);
+  }
+  function pushover(user: AdminView["users"][number]) {
+    const path = access + "/pushover/" + user.id;
+    const key = h("input", {
+      type: "password",
+      autocomplete: "new-password",
+      autocapitalize: "none",
+      spellcheck: "false",
+    });
+    const info = h(
+      "p",
+      {},
+      user.pushover ? t("A User Key is saved. Enter a new one to replace it.") : t("No User Key saved."),
+    );
+    const remove = check(t("Remove User Key and stop DM alerts"), false);
+    remove.box.onchange = () => {
+      key.disabled = remove.box.checked;
+    };
+    const test = button(t("Test saved key"), async () => {
+      test.disabled = true;
+      try {
+        await rest("POST", path, { action: "test" });
+        toast(t("Pushover accepted the test notification."));
+      } catch {
+        toast(t("Pushover test failed. Check both keys and the server connection."), "err");
+      } finally {
+        test.disabled = false;
+      }
+    });
+    const body = h(
+      "div",
+      { class: "form" },
+      h(
+        "p",
+        {},
+        t("Notify this user about incoming DMs, even when the webapp is closed. No names or message text are sent."),
+      ),
+      !data.pushoverAvailable ? h("strong", {}, t("Set PIBAR_PUSHOVER_TOKEN on the server to enable delivery.")) : null,
+      info,
+      field("Pushover User Key", key),
+      user.pushover ? remove.row : null,
+      user.pushover && data.pushoverAvailable ? test : null,
+    );
+    edit("Pushover · " + user.username, body, async () => {
+      if (remove.box.checked) await rest("POST", path, { action: "remove" });
+      else {
+        const value = key.value.trim();
+        if (!/^[a-zA-Z0-9]{30}$/.test(value)) throw Error(t("Enter a 30-character Pushover User Key."));
+        await rest("POST", path, { action: "save", key: value });
+      }
+      key.value = "";
+    });
   }
   function identity(user: AdminView["users"][number]) {
     const item = data.identities.find((x) => x.userId === user.id);
@@ -167,12 +218,14 @@ export async function accessPanel(rest: ChatRequest, refresh: () => void) {
     const policy = editor(
       data.dev,
       room?.policy ??
-        (dm ? { models: ["prod"], tools: [], mcp: false, voice: false, attachments: false, ai: "off" } : undefined),
+        (dm ? { models: ["prod"], tools: [], mcp: false, voice: false, attachments: false, ai: "mention" } : undefined),
     );
     const body = h(
       "div",
       { class: "form" },
       dm ? h("strong", {}, t("Select two contacts")) : field(t("Name"), name),
+      dm ? h("small", {}, t("Only the two selected accounts see this DM in Sessions.")) : null,
+      dm && !room ? h("small", {}, t("New DMs start with AI off.")) : null,
       field(t("Shared folder"), folder),
       field(t("Project notes visible to all members"), project),
       ...toggles.map((x) => x.row),
@@ -207,12 +260,21 @@ export async function accessPanel(rest: ChatRequest, refresh: () => void) {
         button(t("Decline"), () => decide(c.id, false)),
       ),
     ),
-    ...users.map((u) => button(`${t("Permissions")} · ${u.username}`, () => identity(u))),
+    ...users.map((u) =>
+      h(
+        "div",
+        { class: "room-row" },
+        button(`${t("Permissions")} · ${u.username}`, () => identity(u)),
+        button(`Pushover · ${u.username}${u.pushover ? " ✓" : ""}`, () => pushover(u)),
+      ),
+    ),
     ...data.rooms.map((room) =>
       h(
         "div",
         { class: "row-actions" },
-        button(`${t("Edit")} · ${room.dm ? room.members.map(userName).join(" ↔ ") : room.name}`, () => session(room)),
+        button(`${t("Edit")} · ${room.dm ? "DM · " + room.members.map(userName).join(" ↔ ") : room.name}`, () =>
+          session(room),
+        ),
         button(
           t("Delete"),
           () => {

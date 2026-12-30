@@ -1,9 +1,15 @@
 // Protected chat deliberately does not import the operator session, tools, drafts or Markdown renderer.
-import type { DisplayLine, RoomView, Topic, VisibleRoom } from "../../webapp/src/server/roomTypes";
+import {
+  modes,
+  type DisplayLine,
+  type RoomView,
+  type Topic,
+  type VisibleRoom,
+} from "../../webapp/src/server/roomTypes";
 import { h, openModal, toast, errMsg } from "./dom";
 import { button, confirmDialog, field } from "./forms";
 import { t } from "./i18n";
-import { aiLabels, base, check, failure, microphone, type ChatRequest } from "./roomAccess";
+import { base, check, failure, microphone, type ChatRequest } from "./roomAccess";
 import "./roomChat.css";
 
 const row = (...children: (HTMLElement | string | null)[]) => h("div", { class: "room-row" }, ...children);
@@ -38,65 +44,88 @@ function contact(rest: ChatRequest) {
     },
   );
 }
-function choices(rooms: VisibleRoom[]) {
-  const groups = new Map<string, HTMLOptGroupElement>();
-  for (const room of rooms) {
-    const title = room.folder || (room.dm ? t("Direct messages") : t("Sessions"));
-    let group = groups.get(title);
-    if (!group) {
-      group = h("optgroup", { label: title });
-      groups.set(title, group);
+// Render only explicit memberships. No host paths, search index, transcript previews or client cache.
+export function roomList(rooms: VisibleRoom[], open: (id: string) => void) {
+  const list = h("div", { class: "room-list" });
+  for (const direct of [true, false]) {
+    const group = rooms.filter((room) => !!room.dm === direct);
+    if (!group.length) continue;
+    list.append(h("strong", {}, direct ? t("Direct messages") : t("Protected sessions")));
+    for (const room of group) {
+      const label = button((room.folder ? room.folder + " / " : "") + (room.dm ? "DM · " : "") + room.name, () =>
+        open(room.id),
+      );
+      list.append(label);
     }
-    group.append(option(room.id, (room.dm ? "DM · " : "") + room.name));
   }
-  return [...groups.values()];
+  return list;
 }
 
-// Refresh grants too, even when no session is open. Never silently send a draft to a different room.
-export function renderChats(root: HTMLElement, rest: ChatRequest, action: HTMLElement, admin?: HTMLElement) {
-  const pick = h("select", { "aria-label": t("Sessions") });
+// A revoked or missing membership always returns to the list, never a different conversation.
+export function renderChats(
+  root: HTMLElement,
+  rest: ChatRequest,
+  action: HTMLElement,
+  admin?: HTMLElement,
+  initial = "",
+) {
+  const title = h("strong", {}, t("Sessions"));
+  const back = button("← " + t("Sessions"), () => open(""));
+  back.hidden = true;
   const body = h("div", { class: "room-body" });
   const frame = h(
     "section",
     { class: "room-chat" },
     row(
-      h("strong", {}, t("Protected sessions")),
+      back,
+      title,
       button(t("Request contact"), () => contact(rest)),
       admin ?? null,
       action,
     ),
-    pick,
     body,
   );
   root.replaceChildren(frame);
-  let selected = "",
+  let selected = initial,
     signature = "",
     version = 0;
   let active: ReturnType<typeof session> | undefined;
+  function open(id: string) {
+    selected = id;
+    active = undefined;
+    signature = "";
+    body.replaceChildren();
+    void load();
+  }
   async function load() {
     const serial = ++version;
     const current = () => serial === version && frame.isConnected;
     try {
       const list = await rest<VisibleRoom[]>("GET", base);
       if (!current()) return;
-      if (signature !== JSON.stringify(list)) {
-        signature = JSON.stringify(list);
-        pick.replaceChildren(...choices(list));
-      }
-      if (!list.some((r) => r.id === selected)) selected = list[0]?.id ?? "";
-      pick.value = selected;
-      pick.hidden = !selected;
-      if (active?.id !== selected) {
+      const chosen = list.find((r) => r.id === selected);
+      back.hidden = !chosen;
+      if (!chosen) {
+        selected = "";
         active = undefined;
-        body.replaceChildren();
-      }
-      if (!selected) {
-        body.textContent = t("No sessions yet");
+        title.textContent = t("Sessions");
+        const next = JSON.stringify(list);
+        if (signature !== next) {
+          signature = next;
+          const rows = roomList(list, open);
+          if (!list.length)
+            rows.append(
+              h("p", {}, t("No sessions yet")),
+              h("small", {}, t("Only sessions you belong to appear here.")),
+            );
+          body.replaceChildren(rows);
+        }
         return;
       }
+      signature = "";
+      title.textContent = (chosen.dm ? "DM · " : "") + chosen.name;
       const data = await rest<RoomView>("GET", base + "/" + selected);
       if (!current()) return;
-      // Older servers would treat /privat as ordinary shared text. Never enable their composer.
       if (!Array.isArray(data.threads) || !Array.isArray(data.todos))
         throw Error(t("Update the webapp server to 2.4.0 or later."));
       if (!active) active = session(body, rest, data.id, load);
@@ -104,6 +133,7 @@ export function renderChats(root: HTMLElement, rest: ChatRequest, action: HTMLEl
     } catch (e) {
       if (current()) {
         active = undefined;
+        signature = "";
         body.replaceChildren(
           h("p", {}, errMsg(e)),
           button(t("Reload"), () => void load()),
@@ -111,12 +141,6 @@ export function renderChats(root: HTMLElement, rest: ChatRequest, action: HTMLEl
       }
     }
   }
-  pick.onchange = () => {
-    selected = pick.value;
-    active = undefined;
-    body.replaceChildren();
-    void load();
-  };
   async function poll() {
     if (!frame.isConnected) return;
     if (!document.hidden) await load();
@@ -284,9 +308,35 @@ function session(body: HTMLElement, rest: ChatRequest, id: string, load: () => P
       : t("no model configured");
     area.placeholder = data.ai === "off" ? t("AI off") : hint;
     const mode = h("small");
+    const expectedAi = data.aiLimit ? data.ai : undefined;
+    const limit = data.aiLimit ?? data.ai;
+    const ai = h(
+      "select",
+      {
+        "aria-label": t("AI for everyone in this session"),
+        title: t("AI for everyone in this session"),
+        disabled: limit === "off" || !data.aiLimit,
+      },
+      ...modes
+        .slice(0, modes.indexOf(limit) + 1)
+        .map((m) => option(m, m === "off" ? t("AI off") : m === "mention" ? t("AI on mention") : t("AI always on"))),
+    );
+    ai.value = data.ai;
+    ai.onchange = async () => {
+      const target = ai.value;
+      ai.value = data.ai;
+      ai.disabled = true;
+      try {
+        await post("ai", { mode: target });
+      } catch (e) {
+        failure(e);
+      } finally {
+        ai.disabled = false;
+      }
+    };
     const updateMode = () => {
       const privateTurn = /^\s*\/privat(?:e)?(?:\s|$)/i.test(area.value);
-      mode.textContent = (privateTurn ? "🔒 " + t("Only me") : t("Public")) + " · " + aiLabels()[data.ai];
+      mode.textContent = privateTurn ? "🔒 " + t("Only me") : t("AI for all");
       area.classList.toggle("room-private", privateTurn);
     };
     area.oninput = updateMode;
@@ -297,10 +347,12 @@ function session(body: HTMLElement, rest: ChatRequest, id: string, load: () => P
       area.focus();
     });
     send.disabled = data.ai === "always" && !enabled;
+    if (limit === "off") composer.append(h("small", {}, t("AI is blocked by the permissions for this session.")));
     composer.append(
       area,
       row(
         mode,
+        ai,
         enabled ? model : null,
         enabled ? priv : null,
         data.voice && navigator.mediaDevices && typeof MediaRecorder !== "undefined"
@@ -318,7 +370,7 @@ function session(body: HTMLElement, rest: ChatRequest, id: string, load: () => P
         const f = file.files?.[0];
         if (f && f.size > 32000) throw Error(t("Text attachments") + " ≤ 32 KB");
         const text = area.value;
-        await post("send", { text, thread, model: model.value || undefined, attachment: await f?.text() });
+        await post("send", { text, thread, expectedAi, model: model.value || undefined, attachment: await f?.text() });
         if (drafts.get(thread) === text) drafts.delete(thread);
         if (area.isConnected) {
           area.value = "";
@@ -343,6 +395,7 @@ function session(body: HTMLElement, rest: ChatRequest, id: string, load: () => P
       topic?.archived,
       data.models,
       data.ai,
+      data.aiLimit,
       data.attachments,
       data.voice,
       data.experts,

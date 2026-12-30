@@ -38,12 +38,19 @@ export function conversation(
 export function context(data: Transcript, topic?: Topic): Line[] {
   const main = data.lines.filter((l) => !l.thread && !l.owner);
   const clean = (l: Line): Line => ({ role: l.role, text: l.text, author: "" });
-  if (!topic) return main.slice(-40).map(clean);
+  if (!topic)
+    return main
+      .filter((l) => !l.noAI)
+      .slice(-40)
+      .map(clean);
   const index = main.findIndex((l) => l.id === topic.anchor);
   if (index < 0) throw Error("Unknown anchor");
-  const seed = main.slice(topic.mode === "history" ? Math.max(0, index - 19) : index, index + 1).map(clean);
+  const seed = main
+    .slice(topic.mode === "history" ? Math.max(0, index - 19) : index, index + 1)
+    .filter((l) => !l.noAI)
+    .map(clean);
   if (topic.mode === "project" && topic.project) seed.unshift({ role: "user", author: "", text: topic.project });
-  const replies = data.lines.filter((l) => l.thread === topic.id && !l.owner);
+  const replies = data.lines.filter((l) => l.thread === topic.id && !l.owner && !l.noAI);
   return [...seed, ...replies.slice(seed.length - 40).map(clean)];
 }
 
@@ -84,11 +91,12 @@ function threadAction(data: Transcript, room: Room, user: string, b: Body): numb
     topic.pinned = b.pinned;
     return 200;
   }
+  const noAI = data.lines.find((l) => l.id === topic.anchor)?.noAI;
   if (b.action === "summary") {
     if (!text(b.text, 16000)) return 400;
-    data.lines.push({ id: randomUUID(), role: "user", author: user, text: `↳ ${topic.title}\n${b.text}` });
+    data.lines.push({ id: randomUUID(), role: "user", author: user, noAI, text: `↳ ${topic.title}\n${b.text}` });
   } else if (b.action === "merge") {
-    data.lines.push({ id: randomUUID(), role: "user", author: user, text: `↳ ${topic.title}` });
+    data.lines.push({ id: randomUUID(), role: "user", author: user, noAI, text: `↳ ${topic.title}` });
     const replies = data.lines.filter((l) => l.thread === topic.id && !l.owner);
     for (const line of replies) data.lines.push({ ...line, id: randomUUID(), thread: undefined });
   } else if (b.action !== "archive") return 400;

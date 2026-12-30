@@ -2,7 +2,7 @@ import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { once } from "node:events";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../src/server/app.js";
@@ -11,7 +11,9 @@ import { defaults, type AdminView, type Room, type RoomView } from "../src/serve
 import type { RoomRuntime } from "../src/server/rooms.js";
 import { conversation } from "../src/server/conversation.js";
 
-async function setup(t: TestContext) {
+import { pushover, type Notify } from "../src/server/pushover.js";
+
+async function setup(t: TestContext, notify?: Notify) {
   const dir = mkdtempSync(join(tmpdir(), "pibar-shared-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const store = new Store(dir);
@@ -35,7 +37,7 @@ async function setup(t: TestContext) {
       return `reply-${calls.length}`;
     },
   };
-  const server = createServer(createApp(store, { clientDir: join(dir, "client"), rooms: runtime }));
+  const server = createServer(createApp(store, { clientDir: join(dir, "client"), rooms: runtime, notify }));
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   t.after(() => server.close());
@@ -101,6 +103,102 @@ test("blind contact requests require approval; no admin read-through or DM reass
   store.deleteUser("two");
   assert.deepEqual(await api("one", ""), []);
   assert.deepEqual(new Store(dir).access.history(dm), []);
+});
+
+test("members choose a persistent shared AI mode within the limits; off history stays out of AI", async (t) => {
+  const { api, create, calls, dir } = await setup(t);
+  const dm = await create({ dm: true });
+  const path = "/" + dm.id;
+  const ai = (user: string, mode: string, status = 200) => api(user, path + "/ai", { mode }, status);
+  const get = () => api<RoomView>("two", path);
+  assert.equal((await get()).ai, "off");
+  assert.equal((await get()).aiLimit, "mention");
+  await api("two", path + "/send", { text: "not for AI @pi", expectedAi: "off" });
+  await ai("admin", "mention", 404);
+  await ai("three", "mention", 404);
+  await ai("one", "invalid", 400);
+  await ai("one", "always", 403);
+  await ai("one", "mention");
+  assert.equal(new Store(dir).access.state.rooms[0]?.aiMode, "mention");
+  assert.equal((await get()).ai, "mention");
+  await api("two", path + "/send", { text: "stale @pi", expectedAi: "off" }, 409);
+  await api("two", path + "/send", { text: "ordinary" });
+  assert.equal(calls.length, 0);
+  await api("two", path + "/send", { text: "@pi answer" });
+  assert.deepEqual(
+    calls[0]?.history.map((l) => l.text),
+    ["ordinary"],
+  );
+  await ai("two", "off");
+  await create({ ...dm, policy: defaults() });
+  assert.equal((await get()).ai, "off");
+  await ai("one", "always");
+  await api("one", path + "/send", { text: "no mention" });
+  assert.equal(calls.length, 2);
+  await ai("two", "off");
+  await api("one", path + "/send", { text: "/privat test" }, 403);
+  await create({ ...dm, policy: { ...defaults(), ai: "off" } });
+  await ai("two", "mention", 403);
+});
+
+test("Pushover is write-only, independent of browser push and limited to the other DM member", async (t) => {
+  const token = "a".repeat(30),
+    key = "b".repeat(30),
+    other = "c".repeat(30);
+  const sent: URLSearchParams[] = [];
+  const notify = pushover(token, async (url, params) => {
+    assert.equal(url, "https://api.pushover.net/1/messages.json");
+    assert.equal(params?.redirect, "error");
+    assert.ok(params.body instanceof URLSearchParams);
+    sent.push(params.body);
+    return new Response(JSON.stringify({ status: 1 }));
+  });
+  const { api, create, store, dir } = await setup(t, notify);
+  const config = "/access/pushover/two";
+  await api("two", config, { action: "save", key }, 403);
+  await api("admin", config, { action: "save", key: "bad" }, 400);
+  await api("admin", config, { action: "save", key });
+  await api("admin", "/access/pushover/one", { action: "save", key: other });
+  assert.ok(new Store(dir).pushover.has("two"));
+  assert.equal(statSync(join(dir, "pushover.json")).mode & 0o777, 0o600);
+  const access = await api<AdminView>("admin", "/access");
+  assert.equal(access.users.find((u) => u.id === "two")?.pushover, true);
+  for (const secret of [key, token, other]) assert.ok(!JSON.stringify(access).includes(secret));
+  await api("admin", config, { action: "test" });
+  assert.match(sent[0]!.get("message")!, /Test/);
+  const dm = await create({ dm: true });
+  const path = "/" + dm.id;
+  await api("one", path + "/ai", { mode: "mention" });
+  await api("one", path + "/send", { text: "/privat private" });
+  await api("three", path + "/send", { text: "denied" }, 404);
+  await api("one", path + "/todo", { action: "create", text: "x", private: false });
+  await api("one", "/" + (await create()).id + "/send", { text: "group" });
+  assert.equal(sent.length, 1);
+  await api("one", path + "/send", { text: "@pi confidential" });
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1]?.get("user"), key);
+  assert.equal(sent[1]?.get("token"), token);
+  assert.doesNotMatch(sent[1]!.toString(), /confidential|sample-|private|reply-/);
+  await api("two", path + "/send", { text: "return" });
+  assert.equal(sent[2]?.get("user"), other);
+  await api("admin", config, { action: "remove" });
+  await api("one", path + "/send", { text: "no notification" });
+  assert.equal(sent.length, 3);
+  store.deleteUser("one");
+  assert.equal(new Store(dir).pushover.has("one"), false);
+});
+
+test("failed Pushover does not roll back a delivered DM or report test success", async (t) => {
+  assert.equal(pushover(undefined), undefined);
+  const { api, create } = await setup(t, async () => {
+    throw Error("offline");
+  });
+  const config = "/access/pushover/two";
+  await api("admin", config, { action: "save", key: "b".repeat(30) });
+  await api("admin", config, { action: "test" }, 502);
+  const path = "/" + (await create({ dm: true })).id;
+  await api("one", path + "/send", { text: "persisted" });
+  assert.equal((await api<RoomView>("two", path)).lines[0]?.text, "persisted");
 });
 
 test("private turns, topic context boundaries, merge, explicit publication and persistence", async (t) => {

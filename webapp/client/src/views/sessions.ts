@@ -14,6 +14,7 @@ import { effectiveCollapsed, filterSet, passesFilter, scopedHosts } from "@share
 import { go, isAdmin, state } from "../state";
 import type { HostRecord } from "../rest";
 import { button, empty, header } from "../ui";
+import { sessionRooms } from "./rooms";
 import { startNewSession } from "./newSession";
 import { journalButtons } from "./journal";
 import {
@@ -91,6 +92,7 @@ export function renderSessions(root: HTMLElement) {
     setRenderer(null);
     root.replaceChildren(
       header(t("Sessions")),
+      sessionRooms(),
       isAdmin()
         ? empty(t("No hosts yet."), button(t("Add host"), () => go("admin/hosts"), "primary"))
         : empty(t("No host has been assigned to you yet. Ask the admin.")),
@@ -134,7 +136,7 @@ export function renderSessions(root: HTMLElement) {
     iconBtn(t("Reload"), icon("refresh", 20), reloadAll, "sl-head-btn"),
     iconBtn(t("New session"), icon("plus", 20), newSession),
   ]);
-  const container = h("div", { class: "sl" }, head, h("div", { class: "toolbar" }, input, view.host), view.body, view.bar);
+  const container = h("div", { class: "sl" }, head, sessionRooms(), h("div", { class: "toolbar" }, input, view.host), view.body, view.bar);
   root.replaceChildren(container);
   view.root = container;
   pullToRefresh(root, container);

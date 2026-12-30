@@ -19,6 +19,32 @@
   height: 100%;
   overflow-wrap: anywhere;
 }
+.room-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow: auto;
+  min-height: 0;
+}
+.room-list:not(:empty) {
+  margin: 0 0 12px;
+}
+.room-list strong {
+  margin-top: 8px;
+}
+.room-list .btn {
+  text-align: left;
+  justify-content: flex-start;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  min-height: 44px;
+  flex-shrink: 0;
+}
+.room-chat > .room-row strong {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .room-row,
 .room-todo {
   display: flex;

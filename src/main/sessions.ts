@@ -49,6 +49,7 @@ import {
 } from "../shared/sessionOrder";
 import { openMenu, type MenuEntry } from "./menu";
 import { presetOptions, presetPicker } from "../shared/presetPicker";
+import { openChats } from "./sharedChats";
 import { configExchangeItems } from "./configExchangeMenu";
 import { COLORS, colorTitle, mergedColorLabels } from "../shared/sessionColors";
 import { notifyPatch, startMetaPatch } from "../shared/sessionStartMeta";
@@ -527,6 +528,9 @@ export function renderHosts() {
   const folderShut = (folder: string, rows: unknown[]) =>
     effectiveCollapsed(folderClosed("h", folder), rows.length > 0, filterMode(), filterColors());
   elHostList.replaceChildren(
+    ...(!trimmed
+      ? [h("button", { class: "new-proj", onclick: openChats }, icon("chat", 14), " " + t("Shared chats") + " · DM")]
+      : []),
     ...(chip ? [chip] : []),
     ...(hitsBlock ? [hitsBlock] : []),
     ...(inFolders ? hostBlocks(shownHosts, hostBlock, ownRows, folderShut) : shownHosts.map(hostBlock)),

@@ -68,8 +68,9 @@ export function validRoom(x: unknown): x is Room {
   return (
     isRecord(x) &&
     Object.keys(x).every((k) =>
-      ["id", "name", "members", "policy", "folder", "dm", "project", "experts"].includes(k),
+      ["id", "name", "members", "policy", "folder", "dm", "project", "experts", "aiMode"].includes(k),
     ) &&
+    (x.aiMode === undefined || modes.some((m) => m === x.aiMode)) &&
     (x.folder === undefined || (typeof x.folder === "string" && x.folder.length <= 80)) &&
     (x.project === undefined || (typeof x.project === "string" && x.project.length <= 8000)) &&
     (x.experts === undefined ||
@@ -126,6 +127,12 @@ export class AccessStore {
   // Contact requests grant nothing; they must not cancel other people's running turns.
   request(contact: Contact) {
     const next = { ...this.current, requests: [...this.current.requests, contact] };
+    write(this.path, next);
+    this.current = next;
+  }
+  // The caller holds this room's turn lock. No grant changes or cancellation in other rooms.
+  setMode(room: Room, aiMode: Policy["ai"]) {
+    const next = { ...this.current, rooms: this.current.rooms.map((r) => (r === room ? { ...room, aiMode } : r)) };
     write(this.path, next);
     this.current = next;
   }

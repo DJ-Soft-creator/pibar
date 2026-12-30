@@ -28,6 +28,8 @@ export interface Identity {
   local?: { login: string; uid: number };
 }
 export interface Room {
+  /** Active mode for all members. policy.ai is the admin ceiling. */
+  aiMode?: Policy["ai"];
   dm?: boolean;
   folder?: string;
   project?: string;
@@ -55,6 +57,7 @@ export interface Line {
   owner?: string;
   speaker?: Speaker;
   published?: boolean;
+  noAI?: boolean;
   role: "user" | "assistant";
   text: string;
   author: string;
@@ -101,11 +104,13 @@ export interface DisplayLine extends Omit<Line, "author" | "owner"> {
   private?: boolean;
 }
 export interface RoomView extends VisibleRoom {
+  aiLimit: Policy["ai"];
   lines: DisplayLine[];
   threads: Topic[];
   todos: (Omit<Todo, "owner"> & { private?: boolean })[];
 }
 export interface AdminView extends Access {
   dev: string;
-  users: { id: string; username: string }[];
+  pushoverAvailable: boolean;
+  users: { id: string; username: string; pushover: boolean }[];
 }

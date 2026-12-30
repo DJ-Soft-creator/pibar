@@ -48,7 +48,34 @@ const de = {
   "Protected sessions": "Geschützte Sessions",
   "AI off": "KI aus",
   "Only @pi": "Nur bei @pi",
-  "AI replies": "KI-Antworten",
+  "Only the two selected accounts see this DM in Sessions.":
+    "Nur die beiden ausgewählten Konten sehen diese DM unter Sessions.",
+  "AI for all": "KI für alle",
+  "AI permissions": "KI-Berechtigungen",
+  "AI blocked": "KI gesperrt",
+  "Allow mentions only": "Nur auf Erwähnung erlauben",
+  "Allow all AI modes": "Alle KI-Modi erlauben",
+  "This is a limit. Members switch AI on or off in the chat.":
+    "Dies ist die Obergrenze. Mitglieder schalten die KI im Chat ein oder aus.",
+  "New DMs start with AI off.": "Neue DMs starten ohne aktive KI.",
+  "AI for everyone in this session": "KI für alle in dieser Session",
+  "AI on mention": "KI auf Erwähnung",
+  "AI always on": "KI immer an",
+  "A User Key is saved. Enter a new one to replace it.":
+    "Ein User Key ist gespeichert. Zum Ersetzen einen neuen eingeben.",
+  "No User Key saved.": "Kein User Key gespeichert.",
+  "Remove User Key and stop DM alerts": "User Key löschen und DM-Benachrichtigungen beenden",
+  "Test saved key": "Gespeicherten Schlüssel testen",
+  "Pushover accepted the test notification.": "Pushover hat die Testnachricht angenommen.",
+  "Pushover test failed. Check both keys and the server connection.":
+    "Pushover-Test fehlgeschlagen. Beide Schlüssel und die Serververbindung prüfen.",
+  "Notify this user about incoming DMs, even when the webapp is closed. No names or message text are sent.":
+    "Bei eingehenden DMs benachrichtigen, auch bei geschlossener Webapp. Namen und Nachrichteninhalte werden nicht übertragen.",
+  "Set PIBAR_PUSHOVER_TOKEN on the server to enable delivery.":
+    "Zum Aktivieren der Zustellung PIBAR_PUSHOVER_TOKEN auf dem Server setzen.",
+  "Enter a 30-character Pushover User Key.": "Einen Pushover User Key mit 30 Zeichen eingeben.",
+  "Only sessions you belong to appear here.": "Hier erscheinen nur Sessions, in denen du Mitglied bist.",
+  "AI is blocked by the permissions for this session.": "KI ist durch die Rechte dieser Session gesperrt.",
   "Text attachments": "Textanhänge",
   "QS (unassigned)": "QS (nicht belegt)",
   "Link an existing Linux account (optional)": "Vorhandenes Linux-Konto verknüpfen (optional)",

@@ -165,6 +165,8 @@ test("one public session only; no privilege via host, model, tools, room ID, voi
   assert.equal(calls.length, 2);
   assert.equal(new Store(dir).access.history(room).length, 6);
   await put(room);
+  assert.equal((await call(path + "/ai", { mode: "always" })).status, 403);
+  assert.equal((await call(path + "/ai", { mode: "mention" })).status, 200);
   let notify!: () => void;
   const started = new Promise<void>((resolve) => {
     notify = resolve;

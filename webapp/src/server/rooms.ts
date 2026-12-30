@@ -10,6 +10,7 @@ import {
   effective,
   localAccountError,
   localAccountConflict,
+  modes,
   validIdentity,
   validRoom,
   type Line,
@@ -19,6 +20,7 @@ import {
   type Speaker,
   defaults,
 } from "./access.js";
+import { validKey, type Notify } from "./pushover.js";
 import { change, conversation, context, invocation } from "./conversation.js";
 import { createStoreUserHelpers } from "./helpers.js";
 import type { Store } from "./store.js";
@@ -101,7 +103,11 @@ export function roomRuntime(env: NodeJS.ProcessEnv): RoomRuntime {
   };
 }
 
-export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRuntime) {
+function activeMode(room: Room, limit: Policy["ai"]) {
+  return modes[Math.min(modes.indexOf(room.aiMode ?? room.policy.ai), modes.indexOf(limit))]!;
+}
+
+export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRuntime, notify?: Notify) {
   const router = express.Router();
   const { requireAuth, requireAdmin } = createStoreUserHelpers(store);
   const running = new Map<string, AbortController>();
@@ -116,8 +122,24 @@ export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRunti
     res.json({
       ...access.state,
       dev: runtime.dev,
-      users: [...store.users.values()].map(({ id, username }) => ({ id, username })),
+      pushoverAvailable: !!notify,
+      users: [...store.users.values()].map(({ id, username }) => ({ id, username, pushover: store.pushover.has(id) })),
     });
+  });
+  router.post("/access/pushover/:id", requireAdmin, (req, res) => {
+    const id = req.params.id ?? "";
+    if (!store.users.has(id)) return res.sendStatus(404);
+    const b: unknown = req.body;
+    if (!isRecord(b)) return res.sendStatus(400);
+    if (b.action === "test") {
+      if (!notify || !store.pushover.has(id)) return res.sendStatus(400);
+      void store.pushover.send(id, "test", notify).then((ok) => res.status(ok ? 200 : 502).json({ ok }));
+      return;
+    }
+    if (b.action === "remove") store.pushover.set(id);
+    else if (b.action === "save" && validKey(b.key)) store.pushover.set(id, b.key);
+    else return res.sendStatus(400);
+    res.json({ ok: true });
   });
   const pair = (room: Room, a: string, b: string) => room.dm && room.members.includes(a) && room.members.includes(b);
   // Blind request: the response must not tell the sender whether a login exists.
@@ -149,7 +171,14 @@ export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRunti
     if (body.approve) {
       if (!members.every((id) => store.users.has(id))) return res.sendStatus(404);
       if (!rooms.some((r) => pair(r, from, to)))
-        rooms.push({ name: "DM", members, id: randomUUID(), dm: true, policy: { ...defaults(), ai: "off" } });
+        rooms.push({
+          name: "DM",
+          members,
+          id: randomUUID(),
+          dm: true,
+          aiMode: "off",
+          policy: { ...defaults(), ai: "mention" },
+        });
     }
     const requests = access.state.requests.filter(
       (c) => c.id !== contact.id && !(body.approve && c.from === to && c.to === from),
@@ -188,6 +217,9 @@ export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRunti
       return res.sendStatus(409);
     if (room.dm && access.state.rooms.some((r) => r.id !== room.id && pair(r, room.members[0]!, room.members[1]!)))
       return res.sendStatus(409);
+    // Editing grants must not undo a participant's simultaneous switch to AI off.
+    if (previous) room.aiMode = activeMode(previous, room.policy.ai);
+    else if (room.dm) room.aiMode = "off";
     const requests = access.state.requests.filter((c) => !pair(room, c.from, c.to));
     access.save({ ...access.state, requests, rooms: [...access.state.rooms.filter((r) => r.id !== room.id), room] });
     res.json(room);
@@ -197,8 +229,8 @@ export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRunti
     res.json({ ok: true });
   });
   const visible = (id: string) => access.state.rooms.filter((r) => r.members.includes(id));
-  function view(room: Room, user: string): VisibleRoom {
-    const p = effective(room, access.state.identities);
+  function view(room: Room, user: string, p = effective(room, access.state.identities)): VisibleRoom {
+    const ai = activeMode(room, p.models.length ? p.ai : "off");
     return {
       id: room.id,
       name: room.dm ? (store.users.get(room.members.find((id) => id !== user)!)?.username ?? "DM") : room.name,
@@ -206,10 +238,10 @@ export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRunti
       dm: room.dm,
       experts: room.experts,
       project: room.project,
-      ai: p.ai,
+      ai,
       voice: !!runtime.transcribe && p.voice,
       attachments: p.attachments,
-      models: p.ai === "off" ? [] : p.models.map((role) => ({ role, id: role === "prod" ? "code-vt" : runtime.dev })),
+      models: ai === "off" ? [] : p.models.map((role) => ({ role, id: role === "prod" ? "code-vt" : runtime.dev })),
     };
   }
   router.get("/", (req, res) => {
@@ -219,8 +251,10 @@ export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRunti
     const room = visible(req.authUser!.id).find((r) => r.id === req.params.id);
     if (!room) return res.sendStatus(404);
     const user = req.authUser!.id;
+    const policy = effective(room, access.state.identities);
     res.json({
-      ...view(room, user),
+      ...view(room, user, policy),
+      aiLimit: policy.models.length ? policy.ai : "off",
       ...conversation(access.read(room), user, (id) =>
         room.members.includes(id) ? store.users.get(id)?.username : undefined,
       ),
@@ -234,6 +268,17 @@ export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRunti
     const body: unknown = req.body;
     if (!isRecord(body)) return res.sendStatus(400);
     if (running.has(room.id) || running.size >= 3) return res.sendStatus(409);
+    if (req.params.action === "ai") {
+      const mode = modes.find((m) => m === body.mode);
+      if (!mode) return res.sendStatus(400);
+      if (modes.indexOf(mode) > modes.indexOf(p.ai) || (mode !== "off" && !p.models.length)) return res.sendStatus(403);
+      try {
+        access.setMode(room, mode);
+      } catch {
+        return res.sendStatus(503);
+      }
+      return res.json({ ok: true });
+    }
     const job = new AbortController();
     running.set(room.id, job);
     const timeout = setTimeout(() => job.abort(), 125000);
@@ -248,34 +293,43 @@ export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRunti
         return current() ? res.json({ text }) : res.sendStatus(403);
       }
       const data = access.read(room);
+      const ai = activeMode(room, p.models.length ? p.ai : "off");
       if (req.params.action !== "send") {
+        const before = data.lines.length;
         const status = change(data, room, user.id, req.params.action!, body);
         if (status !== 200) return res.sendStatus(status);
+        if (ai === "off") for (const line of data.lines.slice(before)) line.noAI = true;
         access.store(room, data);
         return res.json({
           ok: true,
           id: req.params.action === "thread" && body.action === "create" ? data.threads.at(-1)?.id : undefined,
         });
       }
-      if (Object.keys(body).some((k) => !["text", "model", "attachment", "thread"].includes(k)))
+      if (Object.keys(body).some((k) => !["text", "model", "attachment", "thread", "expectedAi"].includes(k)))
         return res.sendStatus(400);
       if (typeof body.text !== "string" || !body.text.trim() || body.text.length > 16000) return res.sendStatus(400);
       const topic = data.threads.find((t) => t.id === body.thread && !t.archived);
       if (body.thread !== undefined && !topic) return res.sendStatus(404);
-      const intent = invocation(body.text, room.experts, p.ai !== "off");
-      if (!intent || (intent.privateTurn && p.ai === "off")) return res.sendStatus(403);
+      // Do not hand a draft to AI when another member switched it on since the last poll.
+      if (body.expectedAi !== undefined && body.expectedAi !== ai) return res.sendStatus(409);
+      const intent = invocation(body.text, room.experts, ai !== "off");
+      if (!intent || (intent.privateTurn && ai === "off")) return res.sendStatus(403);
       let text = intent.prompt;
       if (body.attachment !== undefined) {
         if (!p.attachments) return res.sendStatus(403);
         if (typeof body.attachment !== "string" || body.attachment.length > 32000) return res.sendStatus(400);
         text += `\n\n---\n${body.attachment}`;
       }
-      const ask = p.ai === "always" || (p.ai === "mention" && intent.requested);
-      const model = view(room, user.id).models.find(
+      const ask = ai === "always" || (ai === "mention" && intent.requested);
+      const model = view(room, user.id, p).models.find(
         (m) => m.role === (body.model === undefined ? p.models[0] : body.model),
       );
       if ((ask || body.model !== undefined) && !model) return res.sendStatus(403);
-      const scope = { thread: topic?.id, owner: intent.privateTurn ? user.id : undefined };
+      const scope = {
+        thread: topic?.id,
+        owner: intent.privateTurn ? user.id : undefined,
+        noAI: ai === "off" ? true : undefined,
+      };
       const lines: Line[] = [{ id: randomUUID(), ...scope, role: "user", author: user.id, text }];
       if (ask && model) {
         const mcpUrl = p.tools.includes("lookup") ? runtime.lookup?.[user.id] : undefined;
@@ -297,6 +351,14 @@ export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRunti
       if (!current()) return res.sendStatus(403);
       data.lines.push(...lines);
       access.store(room, data);
+      // One alert per committed human DM, never for a private turn, AI reply or room action.
+      if (room.dm && !intent.privateTurn && notify) {
+        const recipient = room.members.find((id) => id !== user.id);
+        if (recipient && store.pushover.has(recipient))
+          void store.pushover.send(recipient, "dm", notify).then((ok) => {
+            if (!ok) console.warn("[pibar] Pushover delivery failed");
+          });
+      }
       res.json({ ok: true });
     } catch {
       res.status(503).json({ error: "Protected session unavailable" });

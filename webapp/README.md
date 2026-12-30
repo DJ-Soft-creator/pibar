@@ -45,6 +45,7 @@ printed **once** to the server log — copy it from there.
 | `MAX_UPLOAD_MB`  | `2000`       | largest file `upload_file` accepts; big files arrive in pieces of 8 MB (about 11 MB per request, a proxy in front must allow that) |
 | `COOKIE_SECURE`  | `auto`       | `Secure` on the session cookie: `auto` (HTTPS, also via the proxy), `always`, `never` |
 | `CLIENT_DIR`     | `./dist/client` | static client directory (Vite build)        |
+| `PIBAR_PUSHOVER_TOKEN` | disabled | Optional Pushover application token for server-side direct-message alerts. Configure each recipient’s User Key in **More → Users → Pushover**. See [shared chats](../docs/SHARED_CHATS.md). |
 | `VAPID_SUBJECT`  | `mailto:admin@example.com` | contact of the operator sent to the push services (`mailto:` or `https:` URL); set your own |
 
 ## API overview

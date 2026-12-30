@@ -14,6 +14,7 @@ import { AppConfigStore } from "./src/server/appConfig.js";
 import { LlmGate } from "./src/server/llmGate.js";
 import { ApiTokenStore } from "./src/server/apiTokens.js";
 import { importLegacyConfig, MetaStore, UserMetaStores } from "./src/server/meta.js";
+import { pushover } from "./src/server/pushover.js";
 import { startWebPush } from "./src/server/push.js";
 import { Store } from "./src/server/store.js";
 import { createSocketHub, type SocketHub } from "./src/server/ws.js";
@@ -65,6 +66,7 @@ appConfig.onChange(() => llmGate.setLimits(appConfig.settings.llmLimits));
 
 const app = createApp(store, {
   clientDir,
+  notify: pushover(process.env.PIBAR_PUSHOVER_TOKEN?.trim()),
   cookieSecure,
   appConfig,
   commands: {
