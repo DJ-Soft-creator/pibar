@@ -15,6 +15,7 @@ per decision, numbered. A superseded decision is not deleted but set to "superse
 | [0008](0008-bar-as-journal.md) | Quick bar as a journal: target resolved in the main window, day session by name, journal settings on the project | accepted |
 | [0009](0009-quick-bar-panel.md) | Quick bar as a non-activating panel on macOS | accepted |
 | [0010](0010-multi-user-workspaces.md) | Personal workspaces and explicit collaboration, separate from host administration | accepted |
+| [0011](0011-delegated-hosts.md) | Host-backed personal Pi sessions and delegated logins | accepted |
 
 Template for new ADRs:
 
