@@ -62,7 +62,8 @@ export async function hostGrantsPanel(rest: ChatRequest, data: AdminView, refres
   }
   const matches = (userId: string, p: Profile) =>
     (data.hostRequests ?? []).filter(
-      (r) => r.status === "approved" && r.userId === userId && r.address === p.address && r.port === p.port,
+      (r) =>
+        r.status === "approved" && r.userId === userId && r.address === p.address && r.port === p.port && (!r.login || r.login === p.login),
     );
 
   panel.append(

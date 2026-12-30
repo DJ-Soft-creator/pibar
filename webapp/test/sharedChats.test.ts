@@ -2,7 +2,7 @@ import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { once } from "node:events";
-import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../src/server/app.js";
@@ -107,7 +107,15 @@ test("host setup is admin-only and binds a one-use plan to user, profile and app
   await api("admin", path, { action: "apply", ...target }, 409);
   await api("admin", path, { action: "plan", ...target, fingerprint: "old" }, 403);
   const request = "/host-requests";
-  await api("one", request, { action: "submit", name: "My server", address: profile.address, port: profile.port });
+  await api("one", request, {
+    action: "submit",
+    name: "My server",
+    address: profile.address,
+    port: profile.port,
+    login: profile.login,
+    authType: "key",
+    secret: "-----BEGIN OPENSSH PRIVATE KEY-----\nZm9v\n-----END OPENSSH PRIVATE KEY-----",
+  });
   const id = store.hostRequests.list()[0]!.id;
   const link = { ...target, requestId: id };
   await api("admin", path, { action: "plan", ...link }, 403);
@@ -119,16 +127,18 @@ test("host setup is admin-only and binds a one-use plan to user, profile and app
   await api("admin", path, apply);
   await api("admin", path, apply, 409);
   assert.equal(changes, 1);
-  assert.equal(store.grants.active().length, 0);
+  // Approval already created the user-host grant; provisioning does not add another.
+  assert.equal(store.grants.active().length, 1);
   const assign = { action: "assign", ...link, files: "read" };
   delegated.test = async () => {
     throw Error();
   };
   await api("admin", path, assign, 503);
-  assert.equal(store.grants.active().length, 0);
+  assert.equal(store.grants.active().length, 1);
   delegated.test = async () => {};
   await api("admin", path, assign);
   await api("one", request, { action: "withdraw", id });
+  // Withdrawal retires every grant bound to this request, including the operator-profile one above.
   assert.deepEqual(store.grants.active(), []);
 });
 
@@ -216,7 +226,15 @@ test("revocation interrupts remote turns and files, preventing late data and sta
 test("host proposals are private, require admin review and never grant operator access", async (t) => {
   const { api, store, dir } = await setup(t);
   const path = "/host-requests";
-  const proposal = { action: "submit", name: "My Mac", address: "mac.example", port: 22 };
+  const proposal = {
+    action: "submit",
+    name: "My Mac",
+    address: "mac.example",
+    port: 22,
+    login: "alice",
+    authType: "password",
+    secret: "s3cret",
+  };
   await api("unknown", path, undefined, 401);
   for (const patch of [
     { userId: "two" },
@@ -251,6 +269,45 @@ test("host proposals are private, require admin review and never grant operator 
   assert.equal(store.hostRequests.list()[0]?.status, "declined");
   store.deleteUser("one");
   assert.deepEqual(new Store(dir).hostRequests.list(), []);
+});
+
+test("user-supplied host: approval creates a usable grant, owner configures it, secret never leaks", async (t) => {
+  const { api, store, dir } = await setup(t);
+  const path = "/host-requests";
+  const secret = "-----BEGIN OPENSSH PRIVATE KEY-----\nZm9v\n-----END OPENSSH PRIVATE KEY-----";
+  await api("one", path, {
+    action: "submit",
+    name: "My host",
+    address: "host.example",
+    port: 2222,
+    login: "alice",
+    authType: "key",
+    secret,
+  });
+  const row = store.hostRequests.list("one")[0]!;
+  const listed = await api<typeof row[]>( "one", path);
+  assert.equal((listed[0] as unknown as Record<string, unknown>)?.secret, undefined);
+  assert.equal(listed[0]?.login, "alice");
+  assert.equal(store.grants.active("one").length, 0);
+  await api("admin", path, { action: "approve", id: row.id });
+  const grant = store.grants.active("one")[0]!;
+  assert.equal(grant.requestId, row.id);
+  assert.equal(grant.files, "none");
+  assert.deepEqual((await api<WorkspaceView>("one", "/workspace")).grants, [
+    { id: grant.id, name: "My host", files: "none" },
+  ]);
+  const keyFile = join(dir, "user-hosts", row.id, "id_ed25519");
+  assert.equal(statSync(keyFile).mode & 0o777, 0o600);
+  assert.equal(readFileSync(keyFile, "utf8").includes("Zm9v"), true);
+  await api("two", path, { action: "configure-files", id: row.id, files: "write" }, 404);
+  await api("one", path, { action: "configure-files", id: row.id, files: "write" });
+  assert.equal(store.grants.active("one")[0]!.files, "write");
+  await api("one", path, { action: "rename", id: row.id, name: "Renamed" });
+  assert.equal(store.grants.active("one")[0]!.name, "Renamed");
+  await api("one", path, { action: "replace-secret", id: row.id, authType: "password", secret: "new-pass" });
+  assert.equal(statSync(join(dir, "user-hosts", row.id, "secret.txt")).mode & 0o777, 0o600);
+  await api("one", path, { action: "withdraw", id: row.id });
+  assert.deepEqual(store.grants.active(), []);
 });
 
 test("personal sessions are not operator rooms; sharing rechecks access, audience, model limits and private records", async (t) => {

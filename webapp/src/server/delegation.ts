@@ -4,7 +4,9 @@ import { join } from "node:path";
 import express from "express";
 import type { DelegatedRuntime, Grant, GrantView, Profile, FileAction } from "./delegationTypes.js";
 import type { Store } from "./store.js";
+import type { HostRequest } from "./roomTypes.js";
 import { isRecord } from "./validation.js";
+import { userHostFingerprint, userHostId } from "./userHosts.js";
 
 // A profile is a dedicated OS identity, not a reusable operator connection.
 // Keep the owner lock after revocation: reassignment could expose an old home.
@@ -80,6 +82,34 @@ export class HostGrants {
     ]);
     return true;
   }
+  /** Grant for a user-supplied host whose request the admin approved. The secret stays in host-secrets.json. */
+  assignUserHost(r: HostRequest) {
+    if (r.status !== "approved" || this.rows.some((g) => g.requestId === r.id && !g.retired)) return false;
+    this.save([
+      ...this.rows,
+      {
+        id: randomUUID(),
+        profile: userHostId(r.id),
+        subject: JSON.stringify([r.address, r.port, r.login]),
+        fingerprint: userHostFingerprint(r),
+        userId: r.userId,
+        name: r.name,
+        files: "none",
+        requestId: r.id,
+      },
+    ]);
+    return true;
+  }
+  renameByRequest(requestId: string, name: string) {
+    if (!this.active().some((g) => g.requestId === requestId)) return false;
+    this.save(this.rows.map((g) => (g.requestId === requestId ? { ...g, name } : g)));
+    return true;
+  }
+  setFilesByRequest(requestId: string, files: GrantView["files"]) {
+    if (!this.active().some((g) => g.requestId === requestId)) return false;
+    this.save(this.rows.map((g) => (g.requestId === requestId ? { ...g, files } : g)));
+    return true;
+  }
 }
 function fileAction(b: Record<string, unknown>): FileAction | undefined {
   const { action, name, data } = b,
@@ -103,21 +133,34 @@ function fileAction(b: Record<string, unknown>): FileAction | undefined {
 }
 
 /** Mounted after room authentication, never on the operator command bridge. */
-export function delegation(store: Store, runtime: DelegatedRuntime, requireAdmin: express.RequestHandler) {
+export function delegation(
+  store: Store,
+  runtime: DelegatedRuntime,
+  requireAdmin: express.RequestHandler,
+  userHosts?: DelegatedRuntime,
+) {
   const router = express.Router(),
     grants = store.grants;
+  const allProfiles = () => [...runtime.profiles(), ...(userHosts?.profiles() ?? [])];
   function approved(p: Profile, userId: string, requestId?: string) {
     return (
       store.users.has(userId) &&
       (requestId === undefined ||
         store.hostRequests
           .list(userId)
-          .some((r) => r.status === "approved" && r.address === p.address && r.port === p.port && r.id === requestId))
+          .some(
+            (r) =>
+              r.status === "approved" &&
+              r.address === p.address &&
+              r.port === p.port &&
+              r.id === requestId &&
+              (!r.login || r.login === p.login),
+          ))
     );
   }
   function bindings(userId: string) {
     const mine = grants.active(userId);
-    const profiles = mine.length ? runtime.profiles() : [];
+    const profiles = mine.length ? allProfiles() : [];
     return mine.flatMap((g) => {
       const profile = profiles.find((p) => p.id === g.profile && p.fingerprint === g.fingerprint);
       return profile && approved(profile, userId, g.requestId) ? [{ g, profile }] : [];
@@ -139,7 +182,7 @@ export function delegation(store: Store, runtime: DelegatedRuntime, requireAdmin
   const busy = new Set<string>();
   router.get("/delegation", requireAdmin, (_req, res) => {
     res.json({
-      profiles: runtime.profiles().map(({ subject, ...profile }) => profile),
+      profiles: allProfiles().map(({ subject, ...profile }) => profile),
       grants: grants.active().map(({ subject, ...g }) => g),
     });
   });
@@ -168,7 +211,7 @@ export function delegation(store: Store, runtime: DelegatedRuntime, requireAdmin
       )
     )
       return res.sendStatus(400);
-    const p = runtime.profiles().find((q) => q.id === profile && q.fingerprint === fingerprint);
+    const p = allProfiles().find((q) => q.id === profile && q.fingerprint === fingerprint);
     if (!p || !approved(p, userId, requestId)) return res.sendStatus(403);
     if (action === "assign" && !fileRole(files)) return res.sendStatus(400);
     if (action !== "test" && !grants.available(p, userId)) return res.sendStatus(409);
@@ -189,7 +232,7 @@ export function delegation(store: Store, runtime: DelegatedRuntime, requireAdmin
       store.userForToken(token) === actor &&
       actor.role === "admin" &&
       approved(p, userId, requestId) &&
-      runtime.profiles().some((q) => q.id === p.id && q.fingerprint === p.fingerprint);
+      allProfiles().some((q) => q.id === p.id && q.fingerprint === p.fingerprint);
     jobs.set(job, current);
     busy.add(p.id);
     try {
@@ -204,7 +247,7 @@ export function delegation(store: Store, runtime: DelegatedRuntime, requireAdmin
         }
       } else {
         // Assignment never trusts an earlier browser test, nor a submitted address.
-        await runtime.test(p, job.signal);
+        await (userHosts && p.id.startsWith("user-") ? userHosts : runtime).test(p, job.signal);
         if (!current()) return res.sendStatus(409);
         if (action === "assign" && fileRole(files) && !grants.assign(p, userId, files, requestId))
           return res.sendStatus(409);

@@ -28,6 +28,7 @@ import { vaultRoutes } from "./vault.js";
 import { profileRoutes } from "./workspaceProfile.js";
 import { delegation } from "./delegation.js";
 import { delegatedSsh } from "./delegatedSsh.js";
+import { userHostRuntime } from "./userHosts.js";
 import type { DelegatedRuntime } from "./delegationTypes.js";
 import { isRecord } from "./validation.js";
 
@@ -123,7 +124,8 @@ export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRunti
   const running = new Map<string, { job: AbortController; current: () => boolean }>();
   const { workspaces } = store;
   const remote = runtime.delegated ?? delegatedSsh({});
-  const hosts = delegation(store, remote, requireAdmin);
+  const userHosts = userHostRuntime(store.dataDir);
+  const hosts = delegation(store, remote, requireAdmin, userHosts);
   const enabled = (owner: string, grantId: string) => !!hosts.resolve(owner, grantId);
   function invalidate() {
     for (const { job, current } of running.values()) if (!current()) job.abort();
@@ -172,9 +174,18 @@ export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRunti
   router.post("/host-requests", (req, res) => {
     const status = store.hostRequests.change(req.authUser!, req.body);
     if (status !== 200) return res.sendStatus(status);
-    if (req.body.action === "withdraw") {
-      store.grants.retire((g) => g.requestId === req.body.id);
+    const body = req.body as Record<string, unknown>;
+    if (body.action === "withdraw") {
+      store.grants.retire((g) => g.requestId === body.id);
       hosts.invalidate();
+    } else if (body.action === "approve") {
+      // Approval alone makes the host usable: create the requester's grant right away.
+      const row = store.hostRequests.byId(String(body.id));
+      if (row?.status === "approved") store.grants.assignUserHost(row);
+    } else if (body.action === "rename" && typeof body.name === "string") {
+      store.grants.renameByRequest(String(body.id), body.name.trim());
+    } else if (body.action === "configure-files" && ["none", "read", "write"].includes(body.files as string)) {
+      store.grants.setFilesByRequest(String(body.id), body.files as "none" | "read" | "write");
     }
     res.json({ ok: true });
   });

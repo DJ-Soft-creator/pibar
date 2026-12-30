@@ -118,6 +118,13 @@ export interface HostRequest {
   name: string;
   address: string;
   port: number;
+  /** Login the requesting user supplied; used only after approval. */
+  login: string;
+  authType: "password" | "key";
+  /** Linux UID, optional – probed once on first connection test when omitted. */
+  uid?: number;
+  /** Optional pinned ssh-ed25519 host key; without it the first test uses trust-on-first-use. */
+  hostKey?: string;
   status: "pending" | "approved" | "declined";
 }
 export interface AdminView extends Access {
