@@ -4,6 +4,7 @@ import {
   localAccountError,
   localAccountConflict,
   type AdminView,
+  type HostRequest,
   type Identity,
   type Policy,
   type Room,
@@ -65,6 +66,102 @@ function editor(dev: string, policy?: Policy) {
   }
   return { node, read };
 }
+const requests = base + "/host-requests";
+const reviewHint = () => t("Approval allows setup only. It does not grant SSH access. Do not enter credentials.");
+function endpoint(r: HostRequest) {
+  return r.name + " · " + (r.address.includes(":") ? "[" + r.address + "]" : r.address) + ":" + r.port;
+}
+export function hostRequestButton(rest: ChatRequest) {
+  const trigger = button(t("Host requests"), async () => {
+    const name = h("input", { required: true, maxlength: 80 });
+    const address = h("input", {
+      required: true,
+      maxlength: 253,
+      autocomplete: "off",
+      autocapitalize: "none",
+      placeholder: "pi.example.org",
+    });
+    const port = h("input", { type: "number", min: 1, max: 65535, value: "22", required: true });
+    const list = h("div", { class: "room-editor" });
+    async function refresh() {
+      const rows = await rest<HostRequest[]>("GET", requests);
+      list.replaceChildren(
+        ...rows.map((r) =>
+          h(
+            "div",
+            { class: "room-row" },
+            h("strong", {}, endpoint(r)),
+            h(
+              "span",
+              {},
+              r.status === "pending"
+                ? t("Awaiting review")
+                : r.status === "approved"
+                  ? t("Approved for setup")
+                  : t("Request declined"),
+            ),
+            button(t("Withdraw request"), async () => {
+              if (await confirmDialog(t("Withdraw request"), endpoint(r), t("Withdraw request")))
+                void change({ action: "withdraw", id: r.id });
+            }),
+          ),
+        ),
+      );
+    }
+    async function change(payload: { action: string; id?: string; name?: string; address?: string; port?: number }) {
+      if (!trigger.isConnected || save.disabled) return;
+      save.disabled = true;
+      try {
+        await rest("POST", requests, payload);
+        if (payload.action === "submit") {
+          name.value = address.value = "";
+          port.value = "22";
+        }
+        await refresh();
+      } catch (e) {
+        failure(e);
+      } finally {
+        save.disabled = false;
+      }
+    }
+    const save = button(
+      t("Propose host"),
+      () => {
+        if ([name, address, port].every((i) => i.reportValidity()))
+          void change({
+            action: "submit",
+            name: name.value.trim(),
+            address: address.value.trim(),
+            port: port.valueAsNumber,
+          });
+      },
+      "primary",
+    );
+    const close = openModal(
+      t("Host requests"),
+      h(
+        "div",
+        { class: "room-editor" },
+        h("small", {}, reviewHint()),
+        list,
+        field(t("Name"), name),
+        field(t("Host name or IP address"), address),
+        field(t("SSH port number"), port),
+      ),
+      [button(t("Close"), () => close()), save],
+    );
+    save.disabled = true;
+    try {
+      await refresh();
+      save.disabled = false;
+    } catch (e) {
+      close();
+      failure(e);
+    }
+  });
+  return trigger;
+}
+
 export async function accessPanel(rest: ChatRequest, refresh: () => void) {
   const data = await rest<AdminView>("GET", access);
   const { users } = data;
@@ -249,6 +346,27 @@ export async function accessPanel(rest: ChatRequest, refresh: () => void) {
   return h(
     "section",
     { class: "card stack" },
+    h("h2", {}, t("Host requests")),
+    h("small", {}, reviewHint()),
+    ...(data.hostRequests ?? []).map((r) => {
+      const label = userName(r.userId) + " → " + endpoint(r);
+      async function review(approve: boolean) {
+        const title = approve ? t("Approve for setup") : t("Decline");
+        if (await confirmDialog(title, label + " — " + reviewHint(), title))
+          void rest("POST", requests, { action: approve ? "approve" : "decline", id: r.id })
+            .then(refresh)
+            .catch(failure);
+      }
+      return h(
+        "div",
+        { class: "room-row" },
+        h("strong", {}, label),
+        r.status === "pending"
+          ? button(t("Approve for setup"), () => void review(true))
+          : h("span", {}, r.status === "approved" ? t("Approved for setup") : t("Request declined")),
+        r.status === "pending" ? button(t("Decline"), () => void review(false)) : null,
+      );
+    }),
     h("h2", {}, t("Protected sessions")),
     h("p", {}, t("Select members explicitly. The strictest permissions apply to everyone, including admins.")),
     ...data.requests.map((c) =>

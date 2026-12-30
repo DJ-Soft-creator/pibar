@@ -110,7 +110,16 @@ export interface RoomView extends VisibleRoom {
   threads: Topic[];
   todos: (Omit<Todo, "owner"> & { private?: boolean })[];
 }
+export interface HostRequest {
+  id: string;
+  userId: string;
+  name: string;
+  address: string;
+  port: number;
+  status: "pending" | "approved" | "declined";
+}
 export interface AdminView extends Access {
+  hostRequests?: HostRequest[];
   dev: string;
   pushoverAvailable: boolean;
   users: { id: string; username: string; pushover: boolean }[];

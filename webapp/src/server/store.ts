@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { PushoverKeys } from "./pushover.js";
+import { HostRequests } from "./hostRequests.js";
 import { Workspaces } from "./workspaces.js";
 import { Vault } from "./vault.js";
 import { WorkspaceProfiles } from "./workspaceProfile.js";
@@ -91,6 +92,7 @@ function writeJsonAtomic(file: string, data: unknown, mode: number): void {
 
 export class Store {
   readonly access: AccessStore;
+  readonly hostRequests: HostRequests;
   readonly workspaces: Workspaces;
   readonly vault: Vault;
   readonly profiles: WorkspaceProfiles;
@@ -110,6 +112,7 @@ export class Store {
   constructor(dataDir: string) {
     mkdirSync(dataDir, { recursive: true });
     this.access = new AccessStore(dataDir);
+    this.hostRequests = new HostRequests(dataDir);
     this.workspaces = new Workspaces(dataDir);
     this.workspaces.prune(this.access.state);
     this.vault = new Vault(dataDir);
@@ -210,6 +213,7 @@ export class Store {
   deleteUser(id: string): void {
     this.pushover.set(id);
     this.access.removeUser(id);
+    this.hostRequests.removeUser(id);
     this.workspaces.removeUser(id);
     this.profiles.removeUser(id);
     this.vault.removeUser(id);

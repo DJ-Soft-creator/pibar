@@ -9,7 +9,7 @@ import {
 import { h, openModal, toast, errMsg } from "./dom";
 import { button, confirmDialog, field } from "./forms";
 import { t } from "./i18n";
-import { base, check, failure, microphone, type ChatRequest } from "./roomAccess";
+import { base, check, failure, hostRequestButton, microphone, type ChatRequest } from "./roomAccess";
 import type { WorkspaceView } from "../../webapp/src/server/workspaceTypes";
 import { createWorkspace } from "./workspace";
 import { createProfile } from "./workspaceProfile";
@@ -91,7 +91,7 @@ export function renderChats(
     back.textContent = "← " + t("My workspace");
     back.hidden = !selected;
     header.replaceChildren(back, title, ...(admin ? [admin] : []), action);
-    workspace = createWorkspace(rest, open, [vaultButton(rest), profile.button]);
+    workspace = createWorkspace(rest, open, [vaultButton(rest), profile.button, hostRequestButton(rest)]);
     signature = "";
   }
   frame.addEventListener("workspace-language", () => {

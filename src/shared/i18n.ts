@@ -106,8 +106,19 @@ const de = {
   "Members see the full chat history": "Mitglieder sehen den gesamten Chatverlauf",
   "Select members explicitly. The strictest permissions apply to everyone, including admins.":
     "Mitglieder explizit auswählen. Die strengsten Rechte gelten für alle, auch für Admins.",
-  "Only admins can access hosts. Grant protected sessions separately.":
-    "Nur Admins haben Hostzugriff. Geschützte Sessions separat freigeben.",
+  "Review proposed hosts under Host requests. Operator credentials are not shared.":
+    "Vorgeschlagene Hosts unter Host-Anfragen prüfen. Betreiberzugänge werden nicht geteilt.",
+  "Host requests": "Host-Anfragen",
+  "Approval allows setup only. It does not grant SSH access. Do not enter credentials.":
+    "Die Zustimmung erlaubt nur die Einrichtung, nicht den SSH-Zugriff. Keine Zugangsdaten eingeben.",
+  "SSH port number": "SSH-Portnummer",
+  "Host name or IP address": "Hostname oder IP-Adresse",
+  "Propose host": "Host vorschlagen",
+  "Approve for setup": "Einrichtung erlauben",
+  "Approved for setup": "Einrichtung erlaubt",
+  "Awaiting review": "Wartet auf Prüfung",
+  "Request declined": "Anfrage abgelehnt",
+  "Withdraw request": "Anfrage zurückziehen",
   Permissions: "Rechte",
   "Public context not confirmed": "Öffentlicher Kontext nicht bestätigt",
   "Update the subsession extension before sending in public mode.":

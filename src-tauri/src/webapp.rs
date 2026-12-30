@@ -19,7 +19,9 @@ fn chat_method(path: &str, body: bool) -> Option<&'static str> {
         ["", "api", "rooms"] | ["", "api", "rooms", "access"] if !body => Some("GET"),
         ["", "api", "rooms", id] if !body && uuid(id) => Some("GET"),
         ["", "api", "rooms", "contacts"] if body => Some("POST"),
-        ["", "api", "rooms", "workspace" | "vault" | "profile"] => Some(if body { "POST" } else { "GET" }),
+        ["", "api", "rooms", "workspace" | "vault" | "profile" | "host-requests"] => {
+            Some(if body { "POST" } else { "GET" })
+        }
         ["", "api", "rooms", "access", "rooms" | "contacts"] if body => Some("POST"),
         ["", "api", "rooms", "access", "users", id] if body && uuid(id) => Some("PUT"),
         ["", "api", "rooms", "access", "pushover", id] if body && uuid(id) => Some("POST"),
@@ -179,7 +181,7 @@ mod tests {
         assert_eq!(chat_method(&format!("{room}/ai"), true), Some("POST"));
         assert_eq!(chat_method("/api/rooms/access/pushover/00000000-0000-4000-8000-000000000001", true), Some("POST"));
         assert_eq!(chat_method("/api/rooms/access/pushover/other", true), None);
-        for area in ["workspace", "vault", "profile"] {
+        for area in ["workspace", "vault", "profile", "host-requests"] {
             let path = format!("/api/rooms/{area}");
             assert_eq!(chat_method(&path, false), Some("GET"));
             assert_eq!(chat_method(&path, true), Some("POST"));

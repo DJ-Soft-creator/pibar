@@ -64,6 +64,46 @@ async function setup(t: TestContext, notify?: Notify) {
   return { api, create, store, calls, dir, runtime };
 }
 
+test("host proposals are private, require admin review and never grant operator access", async (t) => {
+  const { api, store, dir } = await setup(t);
+  const path = "/host-requests";
+  const proposal = { action: "submit", name: "My Mac", address: "mac.example", port: 22 };
+  await api("unknown", path, undefined, 401);
+  for (const patch of [
+    { userId: "two" },
+    { sshUser: "root" },
+    { address: "-bad" },
+    { address: "user@mac" },
+    { port: 0 },
+    { port: 1.5 },
+    { status: "approved" },
+  ])
+    await api("one", path, { ...proposal, ...patch }, 400);
+  await api("one", path, proposal);
+  await api("one", path, proposal, 409);
+  const row = store.hostRequests.list("one")[0]!;
+  assert.equal(row.status, "pending");
+  assert.deepEqual(await api("two", path), []);
+  assert.deepEqual((await api<AdminView>("admin", "/access")).hostRequests, [row]);
+  const decision = { id: row.id, action: "approve" };
+  await api("two", path, { ...decision, action: "withdraw" }, 404);
+  await api("one", path, decision, 403);
+  await api("admin", path, { ...decision, address: "other" }, 400);
+  await api("admin", path, decision);
+  await api("admin", path, decision, 409);
+  const saved = new Store(dir);
+  assert.equal(saved.hostRequests.list("one")[0]?.status, "approved");
+  assert.equal(saved.hosts.size, 0);
+  assert.deepEqual(saved.users.get("one")?.hostIds, []);
+  assert.equal(statSync(join(dir, "host-requests.json")).mode & 0o777, 0o600);
+  await api("one", path, { action: "withdraw", id: row.id });
+  await api("one", path, proposal);
+  await api("admin", path, { action: "decline", id: store.hostRequests.list()[0]?.id });
+  assert.equal(store.hostRequests.list()[0]?.status, "declined");
+  store.deleteUser("one");
+  assert.deepEqual(new Store(dir).hostRequests.list(), []);
+});
+
 test("personal sessions are not operator rooms; sharing rechecks access, audience, model limits and private records", async (t) => {
   const { api, create, store, calls, dir } = await setup(t);
   const ws = "/workspace";

@@ -148,10 +148,19 @@ export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRunti
     for (const { job, current } of running.values()) if (!current()) job.abort();
     res.json({ id: result.id });
   });
+  router.get("/host-requests", (req, res) => {
+    res.json(store.hostRequests.list(req.authUser!.id));
+  });
+  router.post("/host-requests", (req, res) => {
+    const status = store.hostRequests.change(req.authUser!, req.body);
+    if (status !== 200) return res.sendStatus(status);
+    res.json({ ok: true });
+  });
   router.get("/access", requireAdmin, (_req, res) => {
     res.json({
       ...access.state,
       dev: runtime.dev,
+      hostRequests: store.hostRequests.list(),
       pushoverAvailable: !!notify,
       users: [...store.users.values()].map(({ id, username }) => ({ id, username, pushover: store.pushover.has(id) })),
     });
