@@ -27,6 +27,14 @@ Create one directory per profile, e.g. `lab1/` (1–64 alphanumerics, `_` or `-`
 
 One invalid profile, duplicate client key, conflicting account or more than 256 profiles disables discovery. Each operation rereads the store. Changes to profile JSON, pin or key material invalidate the fingerprint; revoke, independently reverify and rebind after rotation.
 
+## Normal Pi host sessions in the webapp
+
+To let a regular account use the main **Sessions / Chat / Files** views, install a separately verified profile with `"native": true`, `"provision": false`, a UID of at least 1000 and a dedicated SSH login. This is a separate, explicit grant; existing host IDs, restricted workspace grants and ordinary host requests do **not** enable it.
+
+On the target, use an isolated non-admin account (preferably in a dedicated VM/container) with Bash and Pi configured. Authorize the profile's key with `restrict` but **without** the worker's forced command for this native account. Do not give the login sudo, shared homes, access to operator keys, Docker sockets, or network access it should not have. Native Pi tools can execute with all privileges of that account; a read-only Files switch would not sandbox Pi. The service verifies the pinned host key and the expected OS login/UID, and tests that Pi is available before assignment. Operator SSH keys are never used as a fallback.
+
+In the webapp, open **More → Users → Personal host access**, select the account and the profile marked **Native host sessions**, and assign it explicitly. Reopen or reload the webapp as that user. The normal host appears in **Sessions** and **Files**. Revoking the grant removes API and live-event access and closes the service's SSH connections. It cannot undo completed changes or stop arbitrary jobs that have detached on the host. For emergency revocation also disable the key/login on the target.
+
 ## Wire contract
 
 Each SSH invocation sends one JSON object then EOF. All include `login`, `uid`, `action`. `test` returns `{ok:true}`; `answer` adds `turn: HostTurn` and returns `{answer:string}`; `files` adds the server-generated `grantId` and `file: FileAction` and returns `FileResult` (see `webapp/src/server/delegationTypes.ts`). Only `plan` and `apply` use the provisioning identity; they add `publicKey` (normal public key without comment) and return `{plan:string}`. Emit only JSON on stdout. Transport limit 16 MiB per stream; connect timeout 10 s, total 60 s (answer 300 s). Cancellation kills local SSH, not necessarily remote work: inspect host state before retrying an interrupted apply. No fallback or forwarding of stderr.

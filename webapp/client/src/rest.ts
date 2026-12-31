@@ -1,7 +1,7 @@
 // REST calls of the webapp outside the command router: login, own account, hosts and users (admin).
 // Errors reject with the server's error text (like bridge.ts); 401 calls the handler (→ login screen).
 import type { HostRecord } from "../../src/server/hosts";
-import { setUnauthorizedHandler } from "./bridge";
+import { bindBridgeAccount, setUnauthorizedHandler } from "./bridge";
 
 export type { HostRecord };
 
@@ -33,7 +33,10 @@ export interface Me {
 
 // A cookie can be replaced by login in a different tab. Never submit the old account's drafts as the new one.
 let accountId = "";
-export function bindAccount(id: string) { accountId = id; }
+export function bindAccount(id: string) {
+  accountId = id;
+  bindBridgeAccount(id);
+}
 
 let unauthorized: (() => void) | null = null;
 
@@ -50,7 +53,7 @@ export async function rest<T>(method: string, path: string, body?: unknown): Pro
       method,
       credentials: "same-origin",
       headers: { ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
-        ...(accountId && path.startsWith("/api/rooms") ? { "X-PiBar-Account": encodeURIComponent(accountId) } : {}) },
+        ...(accountId && /^\/api\/(rooms|hosts|me)(\/|$)/.test(path) ? { "X-PiBar-Account": encodeURIComponent(accountId) } : {}) },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
   } catch {

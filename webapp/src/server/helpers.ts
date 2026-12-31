@@ -3,6 +3,7 @@
 import type { IncomingMessage } from "node:http";
 import type { NextFunction, Request, Response } from "express";
 import type { Store, UserRecord } from "./store.js";
+import { isNativeHost } from "./nativeHostId.js";
 
 /** Name of the HttpOnly session cookie the browser client uses */
 export const SESSION_COOKIE = "pibar_session";
@@ -99,6 +100,6 @@ export function createStoreUserHelpers(store: Store) {
 }
 
 /** Hosts run as the operator. Legacy hostIds are metadata, never a capability. */
-export function canUseHost(user: UserRecord, _hostId: string): boolean {
-  return user.role === "admin";
+export function canUseHost(user: UserRecord, hostId: string): boolean {
+  return user.role === "admin" && !isNativeHost(hostId);
 }

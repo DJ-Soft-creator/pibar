@@ -1,6 +1,8 @@
-# PiBar 2.6.0 · Persönliche Host-Zugänge / Personal host access
+# PiBar 2.6 · Persönliche Host-Zugänge / Personal host access
 
 ## Deutsch
+
+**Neu in 2.6.1 – normale Host-Sessions in der Webapp:** Admins und normale Konten nutzen dieselben Hauptansichten für **Sessions**, **Chat** und **Dateien**. Für normale Konten erscheinen dort ausschließlich explizit zugewiesene [Native-SSH-Profile](DELEGATED_SSH.md#normal-pi-host-sessions-in-the-webapp) (`"native": true`, separates unprivilegiertes SSH-Konto). Bestehende Betreiber-Hosts und bisherige Host-Anfragen werden dafür nicht automatisch freigeschaltet. Der persönliche Arbeitsbereich und gemeinsame Chats bleiben separat erreichbar.
 
 **Vor dem Upgrade:** Server stoppen und DATA_DIR einschließlich aller Zugangsdaten geschützt sichern. Server und Clients zusammen aktualisieren. Zuerst mit Testkonten und einem Testhost prüfen. Für einen Rollback Dienst stoppen, vorige Version und passende Sicherung wiederherstellen. Keine automatische Übernahme von hostIds, SSH-Schlüsseln, Host-Sessions oder optionalen lokalen 2.5-Linux-Zuordnungen. Der lokale 2.5-Runner ist kein Ersatz für eine Hostzuweisung.
 

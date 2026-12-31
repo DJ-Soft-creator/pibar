@@ -11,6 +11,8 @@
 //   refuses a session another live Pi holds unless `force` takes it over.
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { createInterface } from "node:readline";
+import { Transform } from "node:stream";
+import { isNativeHost } from "../nativeHostId.js";
 import { followScript } from "./bg.js";
 import type { HostExec, HostTarget } from "./hostexec.js";
 import { claimSession, lockMoveScript, lockPath, lockWritePrefix, newLockOwner, pendingLockPath } from "./lock.js";
@@ -19,6 +21,8 @@ import { claimSession, lockMoveScript, lockPath, lockWritePrefix, newLockOwner, 
 const RPC_TIMEOUT_MS = 60_000;
 /** Events kept per process for replays */
 const BUFFER_EVENTS = 5000;
+const NATIVE_RPC_LINE = 16 * 1024 ** 2;
+const NATIVE_REPLAY = 2 * 1024 ** 2;
 /** Characters of stderr kept (pi.rs keeps ~4000) */
 const STDERR_TAIL = 4000;
 
@@ -58,7 +62,8 @@ interface PiProc extends PiInfo {
   child: ChildProcessWithoutNullStreams;
   pending: Map<string, Pending>;
   stderr: string;
-  buffer: BufferedEvent[];
+  buffer: (BufferedEvent & { bytes: number })[];
+  bufferBytes: number;
   seq: number;
   lastActivity: number;
   /** An own get_state to learn the session file is under way */
@@ -231,6 +236,7 @@ export class PiManager {
       pending: new Map(),
       stderr: "",
       buffer: [],
+      bufferBytes: 0,
       seq: 0,
       lastActivity: Date.now(),
       asking: false,
@@ -257,7 +263,32 @@ export class PiManager {
   }
 
   private pump(p: PiProc) {
-    const lines = createInterface({ input: p.child.stdout });
+    const native = isNativeHost(p.hostId);
+    let input = p.child.stdout;
+    if (native) {
+      let size = 0;
+      let stopped = false;
+      input = input.pipe(new Transform({
+        transform(chunk: Buffer, _encoding, done) {
+          if (stopped) return done();
+          for (let from = 0; from < chunk.length;) {
+            const newline = chunk.indexOf(10, from);
+            size += (newline === -1 ? chunk.length : newline) - from;
+            if (size > NATIVE_RPC_LINE) {
+              stopped = true;
+              p.stderr = "Pi response too large";
+              p.child.kill("SIGKILL");
+              return done();
+            }
+            if (newline === -1) break;
+            size = 0;
+            from = newline + 1;
+          }
+          done(null, chunk);
+        },
+      }));
+    }
+    const lines = createInterface({ input });
     lines.on("line", (raw) => {
       const line = raw.trim();
       if (!line) return;
@@ -280,7 +311,7 @@ export class PiManager {
           return;
         }
       }
-      this.event(p, msg);
+      this.event(p, msg, native ? Buffer.byteLength(raw) : 0);
     });
     p.child.stderr.on("data", (d: Buffer) => {
       p.stderr = (p.stderr + d.toString("utf8")).slice(-STDERR_TAIL);
@@ -305,7 +336,7 @@ export class PiManager {
     });
   }
 
-  private event(p: PiProc, msg: Record<string, unknown>) {
+  private event(p: PiProc, msg: Record<string, unknown>, bytes = 0) {
     if (msg.type === "agent_start") {
       if (!p.streaming) p.since = Date.now();
       p.streaming = true;
@@ -317,8 +348,10 @@ export class PiManager {
     }
     p.lastActivity = Date.now();
     const seq = ++p.seq;
-    p.buffer.push({ seq, event: msg });
-    if (p.buffer.length > BUFFER_EVENTS) p.buffer.splice(0, p.buffer.length - BUFFER_EVENTS);
+    p.buffer.push({ seq, event: msg, bytes });
+    p.bufferBytes += bytes;
+    while (p.buffer.length > BUFFER_EVENTS || p.bufferBytes > NATIVE_REPLAY)
+      p.bufferBytes -= p.buffer.shift()!.bytes;
     this.listener?.onEvent(p.handle, seq, msg);
     for (const l of this.extra) l.onEvent(p.handle, seq, msg);
     // the session file: a new session gets it with its first message, a fork or switch changes it

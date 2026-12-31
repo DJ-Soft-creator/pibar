@@ -13,6 +13,8 @@ export interface BridgeEvent<T> {
 type Handler = (e: BridgeEvent<unknown>) => void;
 
 let base = "";
+let accountId = "";
+export function bindBridgeAccount(id: string) { accountId = id; }
 let fetchImpl: typeof fetch = (...a) => fetch(...a);
 let unauthorized: (() => void) | null = null;
 const handlers = new Map<string, Set<Handler>>();
@@ -39,7 +41,10 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {})
     res = await fetchImpl(`${base}/api/cmd/${encodeURIComponent(cmd)}`, {
       method: "POST",
       credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...(accountId && { "X-PiBar-Account": encodeURIComponent(accountId) }),
+      },
       body: JSON.stringify(args),
     });
   } catch {

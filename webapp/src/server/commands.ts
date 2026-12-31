@@ -12,6 +12,7 @@ export interface CommandContext {
   user: UserRecord;
   store: Store;
   exec: HostExec;
+  canUseHost(hostId: string): boolean;
   /** The host of a `host: true` command (checked: exists and the user may use it) */
   host: HostTarget;
 }
@@ -89,6 +90,14 @@ export function commandRouter(deps: CommandDeps): express.Router {
       res.status(403).json({ error: "Forbidden" });
       return;
     }
+    const tokenCurrent = () => !req.authToken || deps.store.userForToken(req.authToken) === user;
+    const granted = new Set<string>();
+    const canUseHost = (id: string) => {
+      if (!tokenCurrent() || !deps.canUseHost(user, id)) return false;
+      granted.add(id);
+      return true;
+    };
+    const authorized = () => tokenCurrent() && [...granted].every((id) => deps.canUseHost(user, id));
     let host: HostTarget | null = null;
     if (spec.host) {
       const hostId = body.hostId;
@@ -96,7 +105,7 @@ export function commandRouter(deps: CommandDeps): express.Router {
         res.status(400).json({ error: "hostId required" });
         return;
       }
-      if (!deps.canUseHost(user, hostId)) {
+      if (!canUseHost(hostId)) {
         res.status(403).json({ error: "No access to this host" });
         return;
       }
@@ -110,15 +119,24 @@ export function commandRouter(deps: CommandDeps): express.Router {
       user,
       store: deps.store,
       exec: deps.exec,
+      canUseHost,
       // only `host: true` commands read ctx.host; for the others it is an unusable placeholder
       host: host ?? NO_HOST,
     };
     Promise.resolve()
-      .then(() => spec.run(ctx, body))
+      .then(() => {
+        if (!authorized()) throw new CommandError(403, "Forbidden");
+        return spec.run(ctx, body);
+      })
       .then((result: unknown) => {
+        if (!authorized()) throw new CommandError(403, "Forbidden");
         res.json({ result: result ?? null });
       })
       .catch((e: unknown) => {
+        if (!authorized()) {
+          res.status(403).json({ error: "Forbidden" });
+          return;
+        }
         if (e instanceof CommandError) {
           res.status(e.status).json({ error: e.message });
           return;

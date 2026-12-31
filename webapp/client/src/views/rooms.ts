@@ -4,7 +4,7 @@ import { accessPanel as permissions, base } from "@shared/roomAccess";
 import { renderChats, roomList } from "@shared/roomChat";
 import type { VisibleRoom } from "../../../src/server/roomTypes";
 import { rest } from "../rest";
-import { go, isAdmin } from "../state";
+import { go } from "../state";
 import { button } from "../ui";
 
 export const accessPanel = (refresh: () => void) => permissions(rest, refresh);
@@ -42,5 +42,5 @@ export function sessionRooms() {
 export function renderRooms(root: HTMLElement, action: HTMLElement) {
   const initial = pending;
   pending = "";
-  renderChats(root, rest, initial ? button(t("Back"), () => go("sessions")) : action, undefined, initial, !isAdmin());
+  renderChats(root, rest, initial ? button(t("Back"), () => go("sessions")) : action, undefined, initial);
 }

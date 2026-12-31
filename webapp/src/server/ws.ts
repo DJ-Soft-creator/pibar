@@ -15,6 +15,8 @@ import { WebSocket, WebSocketServer } from "ws";
 import { canUseHost, userForRequest } from "./helpers.js";
 import type { PiManager } from "./host/pi.js";
 import type { Store, UserRecord } from "./store.js";
+import type { NativeHosts } from "./nativeHosts.js";
+import { isNativeHost } from "./nativeHostId.js";
 
 /** Heartbeat: ping every 30 s, terminate connections that missed a pong */
 const HEARTBEAT_MS = 30_000;
@@ -28,16 +30,19 @@ export interface SocketHub {
   close(): Promise<void>;
 }
 
-export function createSocketHub(server: Server, store: Store, pi?: PiManager): SocketHub {
+export function createSocketHub(server: Server, store: Store, pi?: PiManager, native?: NativeHosts): SocketHub {
+  const allowed = (user: UserRecord) => user.role === "admin" || !!native?.list(user).length;
+  const hostAllowed = (user: UserRecord, id: string) => isNativeHost(id) ? !!native?.canUse(user, id) : canUseHost(user, id);
   const users = new WeakMap<WebSocket, string>();
   const subs = new Map<WebSocket, Set<number>>();
   const pending = new WeakMap<IncomingMessage, string>();
   const wss = new WebSocketServer({
     server,
     path: "/ws",
+    maxPayload: 16 * 1024,
     verifyClient: (info: { req: IncomingMessage }) => {
       const auth = userForRequest(store, info.req, false);
-      if (auth?.user.role !== "admin") return false;
+      if (!auth || !allowed(auth.user)) return false;
       pending.set(info.req, auth.token);
       return true;
     },
@@ -47,17 +52,19 @@ export function createSocketHub(server: Server, store: Store, pi?: PiManager): S
   const userOf = (ws: WebSocket): UserRecord | null => {
     const token = users.get(ws);
     const user = token ? store.userForToken(token) : undefined;
-    return user?.role === "admin" ? user : null;
+    return user && allowed(user) ? user : null;
   };
 
   const send = (ws: WebSocket, msg: unknown) => {
-    if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
+    if (ws.readyState !== WebSocket.OPEN) return;
+    if (ws.bufferedAmount > 16 * 1024 ** 2) ws.terminate();
+    else ws.send(JSON.stringify(msg));
   };
 
   function subscribe(ws: WebSocket, handle: number, since: number) {
     const user = userOf(ws);
     const info = pi?.info(handle);
-    if (!pi || !user || !info || !canUseHost(user, info.hostId)) {
+    if (!pi || !user || !info || !hostAllowed(user, info.hostId)) {
       send(ws, { type: "pi/denied", handle });
       return;
     }
@@ -108,7 +115,7 @@ export function createSocketHub(server: Server, store: Store, pi?: PiManager): S
     const msg = { type: "activity", handle, hostId: info.hostId, sessionPath: info.sessionPath, streaming: info.streaming, since: info.since, alive };
     wss.clients.forEach((ws) => {
       const user = userOf(ws);
-      if (user && canUseHost(user, info.hostId)) send(ws, msg);
+      if (user && hostAllowed(user, info.hostId)) send(ws, msg);
     });
   }
 
@@ -122,7 +129,7 @@ export function createSocketHub(server: Server, store: Store, pi?: PiManager): S
           // rights can change while a socket is open (admin removes a host): check on every event
           const user = userOf(ws);
           const info = pi.info(handle);
-          if (!user || !info || !canUseHost(user, info.hostId)) continue;
+          if (!user || !info || !hostAllowed(user, info.hostId)) continue;
           send(ws, { type: "event", event: "pi-event", payload: { handle, event }, seq });
         }
       },
@@ -131,8 +138,11 @@ export function createSocketHub(server: Server, store: Store, pi?: PiManager): S
       },
       onExit(handle, stderr) {
         activity(handle, false);
+        const info = pi.info(handle);
         for (const [ws, set] of subs) {
-          if (set.has(handle) && userOf(ws)) send(ws, { type: "event", event: "pi-exit", payload: { handle, stderr } });
+          const user = set.has(handle) ? userOf(ws) : null;
+          if (user && info && hostAllowed(user, info.hostId))
+            send(ws, { type: "event", event: "pi-exit", payload: { handle, stderr } });
         }
       },
     });
@@ -157,12 +167,17 @@ export function createSocketHub(server: Server, store: Store, pi?: PiManager): S
         const user = userOf(ws);
         // a deleted user must not receive anything any more
         if (!user) return;
-        if (filter && !filter(user)) return;
+        if (filter ? !filter(user) : user.role !== "admin") return;
         send(ws, message);
       });
     },
     isWatched(handle) {
-      for (const [ws, set] of subs) if (set.has(handle) && userOf(ws)) return true;
+      const info = pi?.info(handle);
+      if (!info) return false;
+      for (const [ws, set] of subs) {
+        const user = set.has(handle) ? userOf(ws) : null;
+        if (user && hostAllowed(user, info.hostId)) return true;
+      }
       return false;
     },
     close() {

@@ -238,7 +238,7 @@ function fill() {
     const id = `h:${host.id}`;
     // a collapsed host with hits is shown open while a filter is set; the saved state stays
     const closed = effectiveCollapsed(isCollapsed(id), own.length > 0, p.filter, p.colors);
-    const where = `SSH · ${host.sshUser ? `${host.sshUser}@` : ""}${host.sshTarget}`;
+    const where = host.sshTarget ? `SSH · ${host.sshUser ? `${host.sshUser}@` : ""}${host.sshTarget}` : "SSH";
     const box = h("section", { class: `sl-block sl-host ${closed ? "collapsed" : ""}` });
     const folder = data.meta.places.find((x) => x.id === host.id)?.folder ?? "";
     box.append(

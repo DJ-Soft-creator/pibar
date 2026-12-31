@@ -226,7 +226,7 @@ test("bg: start a detached run, follow its log through PiManager, running and st
 
   const registry = new CommandRegistry();
   registerBgCommands(registry, pi);
-  const ctx = { user: {} as UserRecord, store: {} as never, exec: f.exec, host: f.host };
+  const ctx = { user: {} as UserRecord, store: {} as never, exec: f.exec, host: f.host, canUseHost: () => true };
   const start = registry.get("bg_start");
   assert.ok(start);
   const handle = (await start.run(ctx, { hostId: "fake", cwd: f.home, session, prompt: "Hallo" })) as number;

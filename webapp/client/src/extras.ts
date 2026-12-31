@@ -6,11 +6,11 @@ import { wirePush } from "./push";
 import { loadSharedConfig, wireSharedConfig } from "./sharedConfig";
 import { wireShortcuts } from "./shortcuts";
 
-export function initExtras() {
+export function initExtras(operator: boolean) {
   wireSharedConfig();
   // fresh settings for the user who just logged in (voice buttons and colours follow via onSharedConfig)
   void loadSharedConfig();
   wireChatColors();
-  wirePush();
+  if (operator) wirePush();
   wireShortcuts();
 }

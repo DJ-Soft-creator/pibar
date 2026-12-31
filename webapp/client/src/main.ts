@@ -19,7 +19,6 @@ import { renderFiles } from "./views/files";
 import { renderTokens } from "./views/tokens";
 import { renderLogin } from "./views/login";
 import { renderRooms } from "./views/rooms";
-import {personalShell} from "./views/personal";
 import { button } from "./ui";
 import { renderMore } from "./views/more";
 import { renderSessions } from "./views/sessions";
@@ -77,7 +76,7 @@ function renderTabs() {
 }
 
 function renderPage() {
-  if (!page || !isAdmin()) return;
+  if (!page) return;
   page.scrollTop = 0;
   const route = currentRoute();
   renderTabs();
@@ -117,7 +116,8 @@ function renderPage() {
       else go("more");
       break;
     case "desktops":
-      void renderTokens(page);
+      if (isAdmin()) void renderTokens(page);
+      else go("more");
       break;
   }
 }
@@ -141,19 +141,14 @@ async function boot() {
     return;
   }
   applySettings();
-  if (!isAdmin()) {
-    personalShell(app,showLogin);
-    return;
+  state.hosts = await hosts.list().catch(() => []);
+  if (isAdmin()) {
+    void rest<{ dev: string }>("GET", "/api/rooms/access").then(({ dev }) => setDevModel(dev)).catch(() => {});
   }
-  try {
-    state.hosts = await hosts.list();
-    setDevModel((await rest<{dev:string}>("GET","/api/rooms/access")).dev);
-  } catch {
-    state.hosts = [];
-  }
+  if (!state.me) return;
   restoreChat();
   socket?.close();
-  socket = connectSocket({
+  socket = isAdmin() || state.hosts.length ? connectSocket({
     onState: (open) => {
       state.online = open;
       if (offline) offline.hidden = open;
@@ -163,10 +158,10 @@ async function boot() {
       }
     },
     onMessage: notifySocketMessage,
-  });
+  }) : null;
   setSocket(socket);
   shell();
-  initExtras();
+  initExtras(isAdmin());
 }
 
 onUnauthorized(showLogin);

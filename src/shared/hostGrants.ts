@@ -11,7 +11,7 @@ type Result = { ok: true; plan?: string; confirmation?: string };
 
 function describe(p: Profile) {
   const host = p.address.includes(":") ? `[${p.address}]` : p.address;
-  return `${p.name} · ${p.login}@${host}:${p.port} · UID ${p.uid}`;
+  return `${p.name} · ${p.login}@${host}:${p.port} · UID ${p.uid}${p.native ? ` · ${t("Native host sessions")}` : ""}`;
 }
 
 export async function hostGrantsPanel(rest: ChatRequest, data: AdminView, refresh: () => void): Promise<HTMLElement> {
@@ -61,7 +61,7 @@ export async function hostGrantsPanel(rest: ChatRequest, data: AdminView, refres
     });
   }
   const matches = (userId: string, p: Profile) =>
-    (data.hostRequests ?? []).filter(
+    (p.native ? [] : data.hostRequests ?? []).filter(
       (r) => r.status === "approved" && r.userId === userId && r.address === p.address && r.port === p.port && !r.login,
     );
 
@@ -132,6 +132,8 @@ export async function hostGrantsPanel(rest: ChatRequest, data: AdminView, refres
     const proposals = matches(user.id, p);
     const request = h("select", {}, option("", t("No linked request")), ...proposals.map((r) => option(r.id, r.name)));
     const files = h("select", {}, ...Object.entries(roles).map(([id, label]) => option(id, label)));
+    if (p.native) files.value = "write";
+    const nativeWarning = p.native ? t("Native sessions grant full access as this dedicated SSH login. Never use an operator login.") : "";
     const actions = h("div", { class: "room-row" });
     const controls = () => {
       preview.replaceChildren();
@@ -169,7 +171,7 @@ export async function hostGrantsPanel(rest: ChatRequest, data: AdminView, refres
           t("Assign host"),
           async () => {
             if (
-              (await confirmDialog(t("Assign host"), `${summary} · ${roles[role]}`, t("Assign host"))) &&
+              (await confirmDialog(t("Assign host"), `${summary} · ${nativeWarning || roles[role]}`, t("Assign host"))) &&
               actions.isConnected
             ) {
               preview.replaceChildren();
@@ -184,7 +186,7 @@ export async function hostGrantsPanel(rest: ChatRequest, data: AdminView, refres
     request.onchange = files.onchange = controls;
     details.append(h("strong", {}, summary));
     if (proposals.length) details.append(field(t("Approved request (optional)"), request));
-    details.append(field(t("File access"), files), actions);
+    details.append(p.native ? h("p", {}, nativeWarning) : field(t("File access"), files), actions);
     controls();
   }
   account.onchange = profile.onchange = selection;

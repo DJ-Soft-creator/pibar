@@ -57,7 +57,7 @@ else console.log(JSON.stringify({ok:true,plan:JSON.stringify(req),answer:JSON.st
   const runtime = delegatedSsh({ PATH: bin, PIBAR_DELEGATED_DIR: root, SSH_AUTH_SOCK: "unsafe" });
   const p = runtime.profiles()[0];
   assert.ok(p);
-  return { runtime, p, dir, put, signal: new AbortController().signal };
+  return { runtime, p, dir, bin, put, signal: new AbortController().signal };
 }
 const turn = {
   roomId: "r",
@@ -115,6 +115,30 @@ test("existing account never provisions or falls back to another identity", asyn
   assert.deepEqual(r.profiles(), []);
   await assert.rejects(r.test(p, signal));
 });
+test("native SSH needs an explicit non-provisioning profile and runs only with its dedicated identity", async (t) => {
+  const { runtime, p: worker, dir, bin, put, signal } = fixture(t);
+  assert.throws(() => runtime.spawnNative(worker, "true"));
+  put("profile.json", JSON.stringify({ ...profile, native: true }));
+  assert.deepEqual(runtime.profiles(), []);
+  rmSync(join(dir, "provision_key"));
+  put("profile.json", JSON.stringify({ ...profile, provision: false, native: true }));
+  const [native] = runtime.profiles();
+  assert.ok(native?.native);
+  writeFileSync(join(bin, "ssh"), `#!${process.execPath}
+const a=process.argv.slice(2), script=a.at(-1);
+if(process.env.SSH_AUTH_SOCK || !a.includes('IdentityFile=none') || !a.includes('StrictHostKeyChecking=yes') ||
+ !a.includes('UserKnownHostsFile=${dir}/known_hosts') || !a.includes('${dir}/id_ed25519') ||
+ a[a.indexOf('-l')+1]!=='alice' || a.at(-2)!=='example.invalid' || !script.startsWith('bash -lc ') ||
+ !script.includes('/usr/bin/id -u') || !script.includes('/usr/bin/id -un') || !script.includes('1800')) process.exit(1);
+if(script.includes('command -v pi')) process.stdout.write('pibar-native-ok');
+`, { mode: 0o700 });
+  await runtime.test(native, signal);
+  await assert.rejects(runtime.answer(native, turn, signal));
+  put("profile.json", JSON.stringify({ ...profile, provision: false, native: true, uid: 0 }));
+  assert.deepEqual(runtime.profiles(), []);
+  assert.throws(() => runtime.spawnNative(native, "true"));
+});
+
 test("redact failures and cancel ssh", async (t) => {
   const { runtime: r, p, signal } = fixture(t);
   await assert.rejects(r.answer(p, { ...turn, prompt: "error" }, signal), /^Error: Delegated SSH failed$/);

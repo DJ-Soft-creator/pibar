@@ -122,12 +122,12 @@ export function delegation(
     return (
       store.users.has(userId) &&
       (requestId === undefined ||
-        store.hostRequests
+        (!p.native && store.hostRequests
           .list(userId)
           .some(
             (r) =>
               r.status === "approved" && r.address === p.address && r.port === p.port && r.id === requestId && !r.login,
-          ))
+          )))
     );
   }
   function bindings(userId: string) {
@@ -144,7 +144,7 @@ export function delegation(
           ? [{ g, profile, runtime: userHosts, request }]
           : [];
       }
-      const profile = profiles.find((p) => p.id === g.profile && p.fingerprint === g.fingerprint);
+      const profile = profiles.find((p) => !p.native && p.id === g.profile && p.fingerprint === g.fingerprint);
       return profile && approved(profile, userId, g.requestId) ? [{ g, profile, runtime, request: undefined }] : [];
     });
   }
@@ -198,7 +198,7 @@ export function delegation(
       return res.sendStatus(400);
     const p = runtime.profiles().find((q) => q.id === profile && q.fingerprint === fingerprint);
     if (!p || !approved(p, userId, requestId)) return res.sendStatus(403);
-    if (action === "assign" && !fileRole(files)) return res.sendStatus(400);
+    if (action === "assign" && (!fileRole(files) || (p.native && files !== "write"))) return res.sendStatus(400);
     if (action !== "test" && !grants.available(p, userId)) return res.sendStatus(409);
     if ((action === "plan" || action === "apply") && !p.provision) return res.sendStatus(403);
     if (busy.has(p.id)) return res.sendStatus(409);

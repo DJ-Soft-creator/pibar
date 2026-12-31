@@ -257,8 +257,9 @@ export class UserMetaStores {
     dataDir: string,
     /** The old shared store (meta.json); null = start empty */
     private readonly legacy: MetaStore | null = null,
+    namespace: "meta" | "native-meta" = "meta",
   ) {
-    this.dir = join(dataDir, "meta");
+    this.dir = join(dataDir, namespace);
     mkdirSync(this.dir, { recursive: true });
   }
 

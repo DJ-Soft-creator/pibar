@@ -21,6 +21,7 @@ export interface Profile {
   uid: number;
   fingerprint: string; // digest of profile, pinned host key and dedicated public key
   provision: boolean; // separate, fixed restricted provisioning identity is configured
+  native?: true; // explicit full Pi/SSH access as this dedicated OS account, not the workspace worker
 }
 export interface AdminGrants {
   profiles: Profile[];

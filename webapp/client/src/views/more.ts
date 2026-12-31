@@ -2,7 +2,8 @@
 // admins – the way to the host and user management.
 import { errMsg, h, openModal, toast } from "@shared/dom";
 import { LANGUAGES, t } from "@shared/i18n";
-import { account } from "../rest";
+import { account, rest } from "../rest";
+import { hostRequestButton } from "@shared/roomAccess";
 import { go, isAdmin, saveSettings, settings, state } from "../state";
 import { button, field, header } from "../ui";
 
@@ -85,7 +86,9 @@ export function renderMore(root: HTMLElement, onLogout: () => void, rerender: ()
       "div",
       { class: "stack" },
       button(t("Change password"), passwordDialog),
-      button(t("Desktop apps"), () => go("desktops")),
+      button(t("Workspace and chats"), () => go("rooms")),
+      hostRequestButton(rest),
+      isAdmin() && button(t("Desktop apps"), () => go("desktops")),
       button(t("Log out"), () => {
         account
           .logout()
@@ -115,7 +118,6 @@ export function renderMore(root: HTMLElement, onLogout: () => void, rerender: ()
             "div",
             { class: "stack" },
             button(t("Hosts"), () => go("admin/hosts")),
-            button(t("Workspace and chats"), () => go("rooms")),
             button(t("Users"), () => go("admin/users")),
             button(t("Model presets"), () => go("admin/presets")),
             button(t("Quick actions"), () => go("admin/quick-actions")),

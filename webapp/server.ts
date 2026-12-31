@@ -7,6 +7,9 @@ import { createApp } from "./src/server/app.js";
 import { bootstrapAdmin } from "./src/server/auth.js";
 import { createRegistry } from "./src/server/cmd/index.js";
 import { canUseHost } from "./src/server/helpers.js";
+import { delegatedSsh } from "./src/server/delegatedSsh.js";
+import { NativeHosts } from "./src/server/nativeHosts.js";
+import { roomRuntime } from "./src/server/rooms.js";
 import { HostExec, LocalRunner, SshRunner } from "./src/server/host/hostexec.js";
 import { toTarget } from "./src/server/hosts.js";
 import { PiManager } from "./src/server/host/pi.js";
@@ -47,7 +50,9 @@ await bootstrapAdmin(
 );
 
 let hub: SocketHub | null = null;
-const exec = new HostExec(devLocalHome ? new LocalRunner(devLocalHome) : new SshRunner({ dir: sshDir }));
+const delegated = delegatedSsh(process.env);
+const nativeHosts = new NativeHosts(store, delegated);
+const exec = new HostExec(nativeHosts.runner(devLocalHome ? new LocalRunner(devLocalHome) : new SshRunner({ dir: sshDir })));
 // Pi processes belong to the server: they keep running while a phone is locked or offline
 const pi = new PiManager(exec);
 // organisation of the session list, one per user (synced with that user's desktops); the old shared meta.json (and
@@ -57,6 +62,7 @@ if (!legacyMeta.exists && store.legacyConfig) {
   importLegacyConfig(legacyMeta, store.legacyConfig.payload, store.legacyConfig.receivedAt, store.sortedHosts());
 }
 const metas = new UserMetaStores(dataDir, legacyMeta);
+const nativeMetas = new UserMetaStores(dataDir, null, "native-meta");
 const appConfig = new AppConfigStore(dataDir);
 // LLM limits (prompts at the same time per provider and user): the queue in front of Pi's prompts
 const llmGate = new LlmGate(pi);
@@ -69,8 +75,10 @@ const app = createApp(store, {
   notify: pushover(process.env.PIBAR_PUSHOVER_TOKEN?.trim()),
   cookieSecure,
   appConfig,
+  rooms: { ...roomRuntime(process.env), delegated },
+  nativeHosts,
   commands: {
-    registry: createRegistry({ pi, metas, appConfig, llmGate }),
+    registry: createRegistry({ pi, metas, nativeMetas, appConfig, llmGate }),
     exec,
     resolveHost: (id) => {
       const h = store.hosts.get(id);
@@ -83,8 +91,9 @@ const app = createApp(store, {
 });
 
 const server = createServer(app);
-hub = createSocketHub(server, store, pi);
-metas.onChange((userId) => hub?.broadcast({ type: "meta/updated" }, (u) => u.id === userId));
+hub = createSocketHub(server, store, pi, nativeHosts);
+metas.onChange((userId) => hub?.broadcast({ type: "meta/updated" }, (u) => u.id === userId && u.role === "admin"));
+nativeMetas.onChange((userId) => hub?.broadcast({ type: "meta/updated" }, (u) => u.id === userId && u.role === "user"));
 appConfig.onChange(() => hub?.broadcast({ type: "config/app-updated" }));
 const watched = hub;
 startWebPush({ dataDir, store, pi, metas, subject: process.env.VAPID_SUBJECT });

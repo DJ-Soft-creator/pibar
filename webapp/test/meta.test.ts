@@ -131,10 +131,10 @@ test("meta commands: host rights on session keys and projects; every user has an
   const dir = tmp(t);
   const metas = new UserMetaStores(dir);
   const reg = new CommandRegistry();
-  registerMetaCommands(reg, metas, new AppConfigStore(dir));
+  registerMetaCommands(reg, metas, new AppConfigStore(dir), new UserMetaStores(dir, null, "native-meta"));
   const user = { id: "u1", role: "admin", hostIds: ["h1"] } as unknown as UserRecord;
   const other = { id: "u2", role: "user", hostIds: ["h1"] } as unknown as UserRecord;
-  const ctx = { user } as never;
+  const ctx = { user, canUseHost: () => user.role === "admin" } as never;
   const run = (name: string, args: Record<string, unknown>) => reg.get(name)?.run(ctx, args);
   await run("meta_set_session", { key: "h1|/s/a.jsonl", meta: { color: "red" } });
   user.role = "user";
@@ -145,7 +145,7 @@ test("meta commands: host rights on session keys and projects; every user has an
   const view = (await run("meta_get", {})) as { sessionMeta: object; groups: unknown[] };
   assert.deepEqual(Object.keys(view.sessionMeta), ["h1|/s/a.jsonl"]);
   assert.equal(view.groups.length, 1);
-  const otherView = (await reg.get("meta_get")?.run({ user: other } as never, {})) as { sessionMeta: object; groups: unknown[] };
+  const otherView = (await reg.get("meta_get")?.run({ user: other, canUseHost: () => false } as never, {})) as { sessionMeta: object; groups: unknown[] };
   assert.deepEqual(otherView, { sessionMeta: {}, groups: [], projects: [], folders: [], places: [] });
   // folders belong to no host, the place of a host needs the right to it
   await run("meta_save_folder", { folder: { id: "h:Lab", color: "red" } });

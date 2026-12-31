@@ -68,10 +68,12 @@ function startDownload(exec: HostExec, host: HostTarget, path: string, roots: st
     }
     child.stdin.end();
     let buf = Buffer.alloc(0);
-    const err: Buffer[] = [];
+    let err = Buffer.alloc(0);
     let done = false;
     const mark = Buffer.from(DL_MARK);
-    const onErr = (d: Buffer) => err.push(d);
+    const onErr = (d: Buffer) => {
+      err = Buffer.concat([err, d]).subarray(-MAX_NOISE);
+    };
     const onData = (d: Buffer) => {
       if (done) return;
       buf = Buffer.concat([buf, d]);
@@ -82,7 +84,7 @@ function startDownload(exec: HostExec, host: HostTarget, path: string, roots: st
         child.stdout.off("data", onData);
         child.stdout.pause();
         const size = Number(buf.subarray(at + mark.length, nl).toString("latin1"));
-        resolve({ child, head: buf.subarray(nl + 1), size: Number.isFinite(size) ? size : -1 });
+        resolve({ child, head: buf.subarray(nl + 1), size: Number.isSafeInteger(size) && size >= 0 ? size : -1 });
       } else if (buf.length > MAX_NOISE) {
         done = true;
         child.kill("SIGKILL");
@@ -99,7 +101,7 @@ function startDownload(exec: HostExec, host: HostTarget, path: string, roots: st
     child.on("close", (code) => {
       if (done) return;
       done = true;
-      const msg = Buffer.concat(err).toString("utf8").trim();
+      const msg = err.toString("utf8").trim();
       reject(new Error(msg || `Exit code ${code ?? "?"}`));
     });
   });
@@ -144,6 +146,11 @@ export function fileRoutes(deps: FileRouteDeps): express.Router {
     sessionRoots(deps.exec)
       .run(host, extra ? [extra] : [], (roots) => startDownload(deps.exec, host, path, roots))
       .then(({ child, head, size }) => {
+        if ((req.authToken && deps.store.userForToken(req.authToken) !== user) || !deps.canUseHost(user, hostId)) {
+          child.kill("SIGKILL");
+          res.status(403).json({ error: "No access to this host" });
+          return;
+        }
         res.status(200);
         res.setHeader("Content-Type", TYPES[e] ?? "application/octet-stream");
         res.setHeader("Content-Disposition", disposition(inline ? "inline" : "attachment", name));

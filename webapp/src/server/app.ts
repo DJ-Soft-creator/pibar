@@ -8,7 +8,7 @@ import cors from "cors";
 import helmet from "helmet";
 import { validateSettings, type AppConfigStore } from "./appConfig.js";
 import { commandRouter, type CommandDeps } from "./commands.js";
-import { canUseHost, createStoreUserHelpers, isSameOrigin, SESSION_COOKIE } from "./helpers.js";
+import { canUseHost, createStoreUserHelpers, isSameOrigin, SESSION_COOKIE, tokenFromRequest } from "./helpers.js";
 import { createToken, createUser, hashPassword, verifyPassword } from "./auth.js";
 import { createLoginRateLimiter } from "./rateLimit.js";
 import type { Notify } from "./pushover.js";
@@ -16,6 +16,8 @@ import { roomRoutes, roomRuntime, type RoomRuntime } from "./rooms.js";
 import { fileRoutes, uploadJson } from "./routes/files.js";
 import { TOKEN_TTL_MS, type Store, type UserRecord } from "./store.js";
 import { validateHostInput, type HostRecord } from "./hosts.js";
+import { isNativeCommand, type NativeHosts } from "./nativeHosts.js";
+import { isNativeHost } from "./nativeHostId.js";
 import { tokenRoutes, type TokenRouteDeps } from "./routes/tokens.js";
 import type { PublicUser } from "./types.js";
 import { isRecord, isRole, isString } from "./validation.js";
@@ -31,6 +33,7 @@ export interface AppOptions {
   /** Absolute path of the static client directory (the Vite build, webapp/dist/client). */
   clientDir: string;
   rooms?: RoomRuntime;
+  nativeHosts?: NativeHosts;
   notify?: Notify;
   /** Secure flag of the session cookie: auto = when the request came over HTTPS (also behind the proxy) */
   cookieSecure?: "auto" | "always" | "never";
@@ -129,6 +132,16 @@ export function createApp(store: Store, opts: AppOptions): express.Express {
   app.use(express.json({ limit: "10mb" }));
 
   const { requireAuth, requireAdmin } = createStoreUserHelpers(store);
+  // Refuse drafts/settings from a stale browser tab after another account replaced its cookie.
+  app.use(["/api/cmd", "/api/files", "/api/me", "/api/hosts"], (req, res, next) => {
+    const expected = req.get("X-PiBar-Account");
+    if (expected !== undefined) {
+      const token = tokenFromRequest(req);
+      const user = token && store.userForToken(token.token);
+      if (!user || expected !== encodeURIComponent(user.id)) return res.sendStatus(401);
+    }
+    next();
+  });
   const loginLimiter = createLoginRateLimiter();
   /** A user's desktop sign-ins end with their password (changed, reset) and with the user */
   const revokeDesktops = (userId: string) => opts.sync?.apiTokens.revokeUser(userId);
@@ -155,10 +168,33 @@ export function createApp(store: Store, opts: AppOptions): express.Express {
 
   // ---------------------------------------------------------------- commands
   app.use("/api/rooms", roomRoutes(store, store.access, opts.rooms ?? roomRuntime(process.env), opts.notify));
-  // No exceptions for reads, new commands, handles, or commands without hostId.
-  app.use(["/api/cmd", "/api/files", "/api/me/settings", "/api/me/tokens"], requireAuth, requireAdmin);
-  if (opts.commands) app.use("/api/cmd", commandRouter({ ...opts.commands, store, requireAuth }));
-  if (opts.commands) app.use("/api/files", fileRoutes({ ...opts.commands, store, requireAuth }));
+  const native = opts.nativeHosts;
+  app.use("/api/me/tokens", requireAuth, requireAdmin);
+  app.use("/api/cmd", requireAuth, (req, res, next) => {
+    const user = req.authUser!;
+    if (user.role === "admin") return next();
+    const command = /^\/([a-z][a-z0-9_]*)\/?$/.exec(req.path)?.[1];
+    if (!command || !isNativeCommand(command) || !native?.list(user).length)
+      return res.status(403).json({ error: "Forbidden" });
+    next();
+  });
+  app.use("/api/files", requireAuth, (req, res, next) => {
+    const user = req.authUser!;
+    if (user.role !== "admin" && !native?.list(user).length) return res.status(403).json({ error: "Forbidden" });
+    next();
+  });
+  if (opts.commands) {
+    const operator = opts.commands;
+    const deps: CommandDeps = {
+      ...operator, store, requireAuth,
+      resolveHost: (id) => isNativeHost(id) ? native?.target(id) ?? null : operator.resolveHost(id),
+      canUseHost: (user, id) => isNativeHost(id)
+        ? !!native?.canUse(user, id)
+        : user.role === "admin" && operator.canUseHost(user, id),
+    };
+    app.use("/api/cmd", commandRouter(deps));
+    app.use("/api/files", fileRoutes(deps));
+  }
   if (opts.sync) app.use("/api", tokenRoutes({ ...opts.sync, store, requireAuth, requireAdmin }));
 
   // ---------------------------------------------------------------- auth
@@ -208,7 +244,7 @@ export function createApp(store: Store, opts: AppOptions): express.Express {
     const user = req.authUser as UserRecord;
     res.set("Cache-Control", "no-store").json(user.role === "admin"
       ? { user: publicUser(user), settings: user.settings }
-      : { user: { ...publicUser(user), hostIds: [] }, settings: {} });
+      : { user: { ...publicUser(user), hostIds: [] }, settings: user.settings });
   });
 
   /** Own UI settings, replaced as a whole (the client merges) */
@@ -386,7 +422,9 @@ export function createApp(store: Store, opts: AppOptions): express.Express {
   // ------------------------------------------- hosts (admin CRUD; users see the hosts they may use)
   app.get("/api/hosts", requireAuth, (req: Request, res: Response) => {
     const user = req.authUser as UserRecord;
-    res.json(store.sortedHosts().filter((h) => canUseHost(user, h.id)));
+    res.set("Cache-Control", "no-store").json(user.role === "admin"
+      ? store.sortedHosts().filter((h) => canUseHost(user, h.id))
+      : native?.list(user) ?? []);
   });
 
   app.post("/api/hosts", requireAuth, requireAdmin, (req: Request, res: Response) => {

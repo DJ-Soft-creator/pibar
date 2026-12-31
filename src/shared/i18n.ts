@@ -111,6 +111,9 @@ const de = {
   "Assign verified logins under Personal host access. Operator credentials are never shared.":
     "Geprüfte Zugänge unter „Persönlicher Host-Zugriff“ zuweisen. Betreiberzugänge werden nie geteilt.",
   "Host requests": "Host-Anfragen",
+  "Native host sessions": "Normale Host-Sessions",
+  "Native sessions grant full access as this dedicated SSH login. Never use an operator login.":
+    "Normale Host-Sessions erlauben den Zugriff mit allen Rechten dieses separaten SSH-Kontos. Nie ein Betreiberkonto verwenden.",
   "Approval allows setup only. It does not grant SSH access. Do not enter credentials.":
     "Die Zustimmung erlaubt nur die Einrichtung, nicht den SSH-Zugriff. Keine Zugangsdaten eingeben.",
   "SSH port number": "SSH-Portnummer",

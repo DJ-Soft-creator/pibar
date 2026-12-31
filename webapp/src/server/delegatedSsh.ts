@@ -1,4 +1,5 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { PATH_PREAMBLE, sq } from "./host/hostexec.js";
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { isIP } from "node:net";
@@ -58,9 +59,10 @@ function load(root: string, id: string, service?: string) {
   const entries = directory(dir);
   const raw = read(join(dir, "profile.json"));
   const fields = JSON.parse(raw);
-  const { name, address, port, login, uid, provision } = fields;
+  const { name, address, port, login, uid, provision, native } = fields;
   check(
-    Object.keys(fields).length === 6 &&
+    Object.keys(fields).length === (native === undefined ? 6 : 7) &&
+      (native === undefined || (native === true && provision === false && uid >= 1000)) &&
       typeof name === "string" &&
       name.trim() &&
       name.length <= 100 &&
@@ -111,6 +113,7 @@ function load(root: string, id: string, service?: string) {
     login,
     uid,
     provision,
+    ...(native === true ? { native: true as const } : {}),
     fingerprint,
   };
   return { profile, dir, keys, pin, publicKey: `ssh-ed25519 ${keys[0]}` };
@@ -150,7 +153,9 @@ function cleanFile(f: FileAction): FileAction {
   return { action, name };
 }
 
-export function delegatedSsh(env: NodeJS.ProcessEnv): DelegatedRuntime {
+export function delegatedSsh(env: NodeJS.ProcessEnv): DelegatedRuntime & {
+  spawnNative(p: Profile, script: string, signal?: AbortSignal): ChildProcessWithoutNullStreams;
+} {
   const root = env.PIBAR_DELEGATED_DIR;
   function profiles() {
     try {
@@ -170,64 +175,53 @@ export function delegatedSsh(env: NodeJS.ProcessEnv): DelegatedRuntime {
       return [];
     }
   }
+  function sshArgs(row: ReturnType<typeof load>, admin: boolean, command: string) {
+    const { dir, profile: { login, address, port } } = row;
+    return [
+      "-F", "/dev/null", "-T", "-S", "none", "-a", "-x",
+      ...[
+        "BatchMode=yes", "ControlMaster=no", "IdentityAgent=none", "IdentitiesOnly=yes",
+        "IdentityFile=none", "CertificateFile=none", "PreferredAuthentications=publickey",
+        "ClearAllForwardings=yes", "StrictHostKeyChecking=yes", "GlobalKnownHostsFile=/dev/null",
+        `UserKnownHostsFile=${dir}/known_hosts`, "HostKeyAlgorithms=ssh-ed25519", "UpdateHostKeys=no",
+        "CheckHostIP=no", "ConnectTimeout=10", "ServerAliveInterval=30", "PermitLocalCommand=no",
+      ].flatMap((o) => ["-o", o]),
+      "-i", join(dir, admin ? "provision_key" : "id_ed25519"),
+      "-p", String(port), "-l", admin ? "pibar_provision" : login, "--", address, command,
+    ];
+  }
+  const sshEnv = { PATH: env.PATH ?? "/usr/bin:/bin" };
+  function find(p: Profile) {
+    return profiles().find(({ profile: q }) => q.id === p.id && q.fingerprint === p.fingerprint);
+  }
+  function spawnNative(p: Profile, script: string, signal?: AbortSignal): ChildProcessWithoutNullStreams {
+    const row = find(p);
+    check(row?.profile.native && !signal?.aborted);
+    const identity = `[ "$(/usr/bin/id -u)" = ${row.profile.uid} ] && [ "$(/usr/bin/id -un)" = ${sq(row.profile.login)} ] || exit 77; `;
+    const command = `bash -lc ${sq(identity + PATH_PREAMBLE + script)}`;
+    return spawn("ssh", sshArgs(row, false, command), { env: sshEnv, signal, stdio: ["pipe", "pipe", "pipe"] });
+  }
   async function run(
     p: Profile,
     signal: AbortSignal,
     action: "test" | "answer" | "files" | "plan" | "apply",
     payload = {},
   ) {
-    const row = profiles().find(({ profile: q }) => q.id === p.id && q.fingerprint === p.fingerprint);
-    check(row && !signal.aborted);
-    const {
-      dir,
-      profile: { login, uid, address, port, provision },
-    } = row;
+    const row = find(p);
+    check(row && !row.profile.native && !signal.aborted);
+    const { profile: { login, uid, provision } } = row;
     const admin = action === "plan" || action === "apply";
     check(!admin || provision);
     const input = JSON.stringify({ login, uid, action, ...(admin ? { publicKey: row.publicKey } : payload) });
     check(Buffer.byteLength(input) <= limit);
-    const args = [
-      "-F",
-      "/dev/null",
-      "-T",
-      "-S",
-      "none",
-      "-a",
-      "-x",
-      ...[
-        "BatchMode=yes",
-        "ControlMaster=no",
-        "IdentityAgent=none",
-        "IdentitiesOnly=yes",
-        // Suppress default identity paths even if -i becomes unreadable.
-        "IdentityFile=none",
-        "CertificateFile=none",
-        "PreferredAuthentications=publickey",
-        "ClearAllForwardings=yes",
-        "StrictHostKeyChecking=yes",
-        "GlobalKnownHostsFile=/dev/null",
-        `UserKnownHostsFile=${dir}/known_hosts`,
-        "HostKeyAlgorithms=ssh-ed25519",
-        "UpdateHostKeys=no",
-        "CheckHostIP=no",
-        "ConnectTimeout=10",
-      ].flatMap((o) => ["-o", o]),
-      "-i",
-      join(dir, admin ? "provision_key" : "id_ed25519"),
-      "-p",
-      String(port),
-      "-l",
-      admin ? "pibar_provision" : login,
-      address,
-      admin ? "/usr/local/libexec/pibar-provision" : "/usr/local/libexec/pibar-host",
-    ];
+    const args = sshArgs(row, admin, admin ? "/usr/local/libexec/pibar-provision" : "/usr/local/libexec/pibar-host");
     const out = await new Promise<string>((resolve, reject) => {
       const fail = () => reject(Error("Delegated SSH failed"));
       const child = execFile(
         "ssh",
         args,
         {
-          env: { PATH: env.PATH ?? "/usr/bin:/bin" },
+          env: sshEnv,
           timeout: action === "answer" ? 300000 : 60000,
           maxBuffer: limit,
           signal,
@@ -253,8 +247,27 @@ export function delegatedSsh(env: NodeJS.ProcessEnv): DelegatedRuntime {
   }
   return {
     profiles: () => profiles().map((r) => r.profile),
-    async test(p, s) {
-      check((await run(p, s, "test")).ok === true);
+    spawnNative,
+    async test(p: Profile, s: AbortSignal) {
+      if (!p.native) return check((await run(p, s, "test")).ok === true);
+      // A forced worker must not be mistaken for a native login, even if it exits successfully.
+      await new Promise<void>((resolve, reject) => {
+        const child = spawnNative(p, "command -v pi >/dev/null && printf pibar-native-ok", s);
+        let output = "";
+        const timer = setTimeout(() => child.kill("SIGKILL"), 15000);
+        child.stdin.end();
+        child.stderr.resume();
+        child.stdout.setEncoding("utf8").on("data", (part: string) => {
+          output += part;
+          if (output.length > 1024) child.kill("SIGKILL");
+        });
+        child.on("error", reject);
+        child.on("close", (code) => {
+          clearTimeout(timer);
+          if (code === 0 && output === "pibar-native-ok" && !s.aborted) resolve();
+          else reject(Error("Native Pi login unavailable"));
+        });
+      });
     },
     async provision(p, apply, s) {
       const { plan } = await run(p, s, apply ? "apply" : "plan");

@@ -5,6 +5,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { isNativeHost } from "../nativeHostId.js";
 
 /** What the webapp needs to reach a host (subset of HostCfg in src/shared/api.ts, kind is always ssh) */
 export interface HostTarget {
@@ -147,18 +148,35 @@ export class HostExec {
       const out: Buffer[] = [];
       const err: Buffer[] = [];
       let timedOut = false;
+      let exceeded = false;
+      let size = 0;
+      const limit = isNativeHost(host.id) ? 32 * 1024 ** 2 : Infinity;
       const timer = setTimeout(() => {
         timedOut = true;
         child.kill("SIGKILL");
       }, opts.timeoutMs ?? 60_000);
-      child.stdout.on("data", (d: Buffer) => out.push(d));
-      child.stderr.on("data", (d: Buffer) => err.push(d));
+      const collect = (chunks: Buffer[]) => (bytes: Buffer) => {
+        if (exceeded) return;
+        size += bytes.length;
+        if (size > limit) {
+          exceeded = true;
+          child.kill("SIGKILL");
+          return;
+        }
+        chunks.push(bytes);
+      };
+      child.stdout.on("data", collect(out));
+      child.stderr.on("data", collect(err));
       child.on("error", (e) => {
         clearTimeout(timer);
         reject(spawnError(e));
       });
       child.on("close", (code, signal) => {
         clearTimeout(timer);
+        if (exceeded) {
+          reject(new Error("Host response too large"));
+          return;
+        }
         if (timedOut) {
           reject(new Error("Timeout on the host"));
           return;

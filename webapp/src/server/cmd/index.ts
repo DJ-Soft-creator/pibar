@@ -30,6 +30,7 @@ export interface RegistryDeps {
   pi?: PiManager;
   /** Organisation of the session list and shared settings; without them meta_* / app_config_get are missing */
   metas?: UserMetaStores;
+  nativeMetas?: UserMetaStores;
   appConfig?: AppConfigStore;
   /** The queue behind the LLM limits; without it prompts go straight to Pi */
   llmGate?: LlmGate;
@@ -51,6 +52,6 @@ export function createRegistry(deps: RegistryDeps = {}): CommandRegistry {
     registerPiCommands(registry, deps.pi, deps.llmGate);
     registerBgCommands(registry, deps.pi);
   }
-  if (deps.metas && deps.appConfig) registerMetaCommands(registry, deps.metas, deps.appConfig);
+  if (deps.metas && deps.appConfig) registerMetaCommands(registry, deps.metas, deps.appConfig, deps.nativeMetas);
   return registry;
 }

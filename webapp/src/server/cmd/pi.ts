@@ -3,7 +3,6 @@
 // webapp instead of starting it twice (see host/pi.ts); a session another Pi holds (desktop app, lock file on the
 // host, host/lock.ts) fails with "session-locked:…" (409) unless `force: true` takes it over.
 import { argOptBool, argOptString, argOptStringArray, argString, CommandError, type CommandContext, type CommandRegistry } from "../commands.js";
-import { canUseHost } from "../helpers.js";
 import type { PiManager } from "../host/pi.js";
 import { watchSession } from "../host/watch.js";
 import type { LlmGate } from "../llmGate.js";
@@ -15,7 +14,7 @@ function handleOf(ctx: CommandContext, pi: PiManager, args: Record<string, unkno
   if (typeof handle !== "number" || !Number.isInteger(handle)) throw new CommandError(400, "handle must be a number");
   const info = pi.info(handle);
   // an unknown handle and one of a foreign host look the same
-  if (!info || !canUseHost(ctx.user, info.hostId)) throw new CommandError(404, "Pi process not found");
+  if (!info || !ctx.canUseHost(info.hostId)) throw new CommandError(404, "Pi process not found");
   return handle;
 }
 
@@ -60,7 +59,7 @@ export function registerPiCommands(registry: CommandRegistry, pi: PiManager, gat
   });
   /** Webapp only: the Pi processes running on the user's hosts (session list marks, "working" badges) */
   registry.register("pi_list", {
-    run: (ctx) => pi.list().filter((p) => canUseHost(ctx.user, p.hostId)),
+    run: (ctx) => pi.list().filter((p) => ctx.canUseHost(p.hostId)),
   });
   registry.register("pi_send", {
     run: async (ctx, args) => {
@@ -71,7 +70,7 @@ export function registerPiCommands(registry: CommandRegistry, pi: PiManager, gat
       const own = pi.info(handle);
       const others = pi
         .list()
-        .filter((p) => p.handle !== handle && canUseHost(ctx.user, p.hostId))
+        .filter((p) => p.handle !== handle && ctx.canUseHost(p.hostId))
         .filter((p) => !(p.hostId === own?.hostId && p.sessionPath && p.sessionPath === own.sessionPath))
         .filter((p) => (p.alive && p.streaming) || gate?.waiting(p.handle));
       // a prompt that starts a turn waits for a free slot of its provider (llmGate.ts)
