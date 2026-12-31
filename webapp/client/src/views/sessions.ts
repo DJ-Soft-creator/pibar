@@ -7,14 +7,15 @@ import "./sessions.css";
 import type { Project } from "@shared/api";
 import { h } from "@shared/dom";
 import { icon } from "@shared/icons";
+import { hostRequestButton } from "@shared/roomAccess";
 import { t } from "@shared/i18n";
 import { colorLabel } from "@shared/sessionColors";
 import { isSearching, matchesQuery } from "@shared/search";
 import { effectiveCollapsed, filterSet, passesFilter, scopedHosts } from "@shared/listFilter";
 import { go, isAdmin, state } from "../state";
-import type { HostRecord } from "../rest";
+import { rest, type HostRecord } from "../rest";
 import { button, empty, header } from "../ui";
-import { sessionRooms } from "./rooms";
+import { sessionRooms, workspaceHostStatus } from "./rooms";
 import { startNewSession } from "./newSession";
 import { journalButtons } from "./journal";
 import {
@@ -92,10 +93,11 @@ export function renderSessions(root: HTMLElement) {
     setRenderer(null);
     root.replaceChildren(
       header(t("Sessions")),
-      sessionRooms(),
       isAdmin()
         ? empty(t("No hosts yet."), button(t("Add host"), () => go("admin/hosts"), "primary"))
-        : empty(t("No host has been assigned to you yet. Ask the admin.")),
+        : empty(t("No host enabled for Pi sessions yet."), hostRequestButton(rest), button(t("Reload"), () => location.reload())),
+      ...(isAdmin() ? [] : [workspaceHostStatus()]),
+      sessionRooms(),
     );
     return;
   }
@@ -136,7 +138,8 @@ export function renderSessions(root: HTMLElement) {
     iconBtn(t("Reload"), icon("refresh", 20), reloadAll, "sl-head-btn"),
     iconBtn(t("New session"), icon("plus", 20), newSession),
   ]);
-  const container = h("div", { class: "sl" }, head, sessionRooms(), h("div", { class: "toolbar" }, input, view.host), view.body, view.bar);
+  const container = h("div", { class: "sl" }, head, h("div", { class: "toolbar" }, input, view.host), view.body,
+    isAdmin() ? null : workspaceHostStatus(), sessionRooms(), view.bar);
   root.replaceChildren(container);
   view.root = container;
   pullToRefresh(root, container);

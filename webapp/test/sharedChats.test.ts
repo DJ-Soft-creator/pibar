@@ -12,6 +12,9 @@ import type { RoomRuntime } from "../src/server/rooms.js";
 import type { DelegatedRuntime, Profile, GrantView } from "../src/server/delegationTypes.js";
 import type { WorkspaceView } from "../src/server/workspaceTypes.js";
 import { conversation } from "../src/server/conversation.js";
+import { NativeHosts } from "../src/server/nativeHosts.js";
+import { HostExec } from "../src/server/host/hostexec.js";
+import { userHostRuntime } from "../src/server/userHosts.js";
 
 import { pushover, type Notify } from "../src/server/pushover.js";
 
@@ -63,7 +66,11 @@ async function setup(t: TestContext, notify?: Notify) {
       ),
   };
   runtime.delegated = delegated;
-  const server = createServer(createApp(store, { clientDir: join(dir, "client"), rooms: runtime, notify }));
+  const nativeHosts = new NativeHosts(store, {
+    profiles: delegated.profiles,
+    spawnNative: () => { throw Error("No static native hosts in this fixture"); },
+  }, userHostRuntime(store.hostRequests, dir));
+  const server = createServer(createApp(store, { clientDir: join(dir, "client"), rooms: runtime, notify, nativeHosts }));
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   t.after(() => server.close());
@@ -90,7 +97,12 @@ async function setup(t: TestContext, notify?: Notify) {
     await api("admin", "/delegation", { action: "assign", userId, profile: p.id, fingerprint: p.fingerprint, files });
     return store.grants.active(userId)[0]!.id;
   }
-  return { api, create, store, calls, dir, runtime, assign, profile, second, delegated };
+  const hosts = async (user: string) => {
+    const result = await fetch(`http://127.0.0.1:${port}/api/hosts`, { headers: { authorization: `Bearer ${user}` } });
+    assert.equal(result.status, 200);
+    return await result.json() as { id: string; name: string }[];
+  };
+  return { api, create, store, calls, dir, runtime, assign, profile, second, delegated, hosts, nativeHosts };
 }
 
 test("host setup is admin-only and binds a one-use plan to user, profile and approval", async (t) => {
@@ -359,6 +371,66 @@ console.log(JSON.stringify({ok:true, answer:'personal worker reply', files:[{nam
     if (action === "delete") store.deleteUser("one");
     assert.doesNotMatch(readFileSync(join(dir, "host-requests.json"), "utf8"), /sealed/);
   }
+});
+
+test("an approved workspace request can be verified and enabled for native Pi without submitting another request", async (t) => {
+  const { api, store, dir, hosts, nativeHosts } = await setup(t);
+  const permit = join(dir, "native-pi-installed");
+  writeFileSync(join(dir, "ssh"), `#!${process.execPath}
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+const command = args.at(-1);
+const pin = args.find(arg => arg.startsWith('UserKnownHostsFile=')).split('=')[1];
+if (fs.readFileSync(pin, 'utf8') !== ${JSON.stringify(`[host.example]:2222 ${pin}\n`)} ||
+    !args.includes('IdentityAgent=none') || args[args.indexOf('-l')+1] !== 'alice' ||
+    require('node:child_process').execFileSync(process.env.SSH_ASKPASS, [], {encoding:'utf8'}) !== 'test credential') process.exit(1);
+if(command === '/usr/local/libexec/pibar-host') {
+  JSON.parse(fs.readFileSync(0,'utf8'));
+  console.log('{"ok":true}');
+} else if (fs.existsSync(${JSON.stringify(permit)}) && command.startsWith('bash -lc ') &&
+    command.includes('/usr/bin/id -u') && command.includes('/usr/bin/id -un') && command.includes('1701')) {
+  if(command.includes('command -v pi')) process.stdout.write('pibar-native-ok');
+  else process.stdout.write('native Pi');
+} else process.exit(2);`, { mode: 0o700 });
+  const path = "/host-requests";
+  const proposal = {
+    action: "submit", name: "My host", address: "host.example", port: 2222, login: "alice",
+    uid: 1701, hostKey: pin, authType: "password", secret: "test credential",
+  };
+  await api("one", path, { ...proposal, native: true }, 400);
+  await api("one", path, proposal);
+  const { id } = store.hostRequests.list("one")[0]!;
+  await api("admin", path, { action: "approve", id });
+  const [grant] = store.grants.active("one");
+  assert.ok(grant);
+  const legacySession = await api<{ id: string }>("one", "/workspace", { action: "create", grantId: grant.id, kind: "session", name: "Old data" });
+  assert.deepEqual(await hosts("one"), []);
+  await api("one", path, { action: "approve-native", id }, 403);
+  await api("admin", path, { action: "approve-native", id }, 503);
+  assert.deepEqual(await hosts("one"), []);
+  assert.equal(store.hostRequests.byId(id)?.status, "approved");
+  writeFileSync(permit, "");
+  await api("admin", path, { action: "approve-native", id });
+  await api("one", path, { action: "test", id });
+  assert.equal(new Store(dir).hostRequests.byId(id)?.native, true);
+  const [host] = await hosts("one");
+  assert.ok(host);
+  assert.equal(host.name, "My host");
+  assert.equal(host.id, `native:${grant.id}`);
+  assert.deepEqual(await hosts("two"), []);
+  const exec = new HostExec(nativeHosts.runner({ spawnShell: () => { throw Error("operator fallback"); } }));
+  const target = nativeHosts.target(host.id);
+  assert.ok(target);
+  assert.equal(await exec.runShell(target, "pi --version"), "native Pi");
+  assert.deepEqual((await api<WorkspaceView>("one", "/workspace")).grants, []);
+  assert.equal((await api<RoomView>("one", `/${legacySession.id}`)).workspace?.readOnly, true);
+  await api("one", path, { action: "withdraw", id });
+  assert.deepEqual(await hosts("one"), []);
+  assert.equal(nativeHosts.target(host.id), null);
+  await api("one", path, proposal);
+  const next = store.hostRequests.list("one")[0]!;
+  await api("admin", path, { action: "approve-native", id: next.id });
+  assert.equal((await hosts("one"))[0]?.name, "My host");
 });
 
 test("startup preserves legacy proposals and discards obsolete plaintext credential records", (t) => {

@@ -24,6 +24,7 @@ export interface Settings {
   textScale?: number;
   /** Session list: order, sections, filters, collapsed blocks (checked in views/sessionsData.ts) */
   sessionList?: Record<string, unknown>;
+  chatLayout?: unknown; // validated on read; stored with the account's own UI preferences
 }
 
 export interface Me {

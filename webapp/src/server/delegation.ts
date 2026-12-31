@@ -138,7 +138,7 @@ export function delegation(
       if (request?.login && userHosts) {
         const profile = userProfile(request);
         return request.userId === userId &&
-          request.status === "approved" &&
+          request.status === "approved" && !request.native &&
           profile?.id === g.profile &&
           profile.fingerprint === g.fingerprint
           ? [{ g, profile, runtime: userHosts, request }]

@@ -1,5 +1,5 @@
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { PATH_PREAMBLE, sq } from "./host/hostexec.js";
+import { nativePiCommand, nativePiProbe, verifyPiProcess } from "./nativeSsh.js";
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { isIP } from "node:net";
@@ -197,8 +197,7 @@ export function delegatedSsh(env: NodeJS.ProcessEnv): DelegatedRuntime & {
   function spawnNative(p: Profile, script: string, signal?: AbortSignal): ChildProcessWithoutNullStreams {
     const row = find(p);
     check(row?.profile.native && !signal?.aborted);
-    const identity = `[ "$(/usr/bin/id -u)" = ${row.profile.uid} ] && [ "$(/usr/bin/id -un)" = ${sq(row.profile.login)} ] || exit 77; `;
-    const command = `bash -lc ${sq(identity + PATH_PREAMBLE + script)}`;
+    const command = nativePiCommand(row.profile.login, row.profile.uid, script);
     return spawn("ssh", sshArgs(row, false, command), { env: sshEnv, signal, stdio: ["pipe", "pipe", "pipe"] });
   }
   async function run(
@@ -251,23 +250,7 @@ export function delegatedSsh(env: NodeJS.ProcessEnv): DelegatedRuntime & {
     async test(p: Profile, s: AbortSignal) {
       if (!p.native) return check((await run(p, s, "test")).ok === true);
       // A forced worker must not be mistaken for a native login, even if it exits successfully.
-      await new Promise<void>((resolve, reject) => {
-        const child = spawnNative(p, "command -v pi >/dev/null && printf pibar-native-ok", s);
-        let output = "";
-        const timer = setTimeout(() => child.kill("SIGKILL"), 15000);
-        child.stdin.end();
-        child.stderr.resume();
-        child.stdout.setEncoding("utf8").on("data", (part: string) => {
-          output += part;
-          if (output.length > 1024) child.kill("SIGKILL");
-        });
-        child.on("error", reject);
-        child.on("close", (code) => {
-          clearTimeout(timer);
-          if (code === 0 && output === "pibar-native-ok" && !s.aborted) resolve();
-          else reject(Error("Native Pi login unavailable"));
-        });
-      });
+      await verifyPiProcess(spawnNative(p, nativePiProbe, s), s);
     },
     async provision(p, apply, s) {
       const { plan } = await run(p, s, apply ? "apply" : "plan");

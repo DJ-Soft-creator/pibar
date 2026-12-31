@@ -37,7 +37,7 @@ function ask(title: string, fields: HTMLElement[], submit: () => Promise<unknown
     save,
   ]);
 }
-function contact(rest: ChatRequest) {
+export function requestContact(rest: ChatRequest) {
   const username = h("input", { maxlength: 128, autocomplete: "off" });
   ask(
     t("Request contact"),
@@ -54,7 +54,7 @@ export function roomList(rooms: VisibleRoom[], open: (id: string) => void) {
   for (const direct of [true, false]) {
     const group = rooms.filter((room) => !!room.dm === direct);
     if (!group.length) continue;
-    list.append(h("strong", {}, direct ? t("Direct messages") : t("Protected sessions")));
+    list.append(h("strong", {}, direct ? t("Direct messages") : t("Shared chats")));
     for (const room of group) {
       const label = button((room.folder ? room.folder + " / " : "") + (room.dm ? "DM · " : "") + room.name, () =>
         open(room.id),
@@ -72,8 +72,7 @@ export function renderChats(
   action: HTMLElement,
   admin?: HTMLElement,
   initial = "",
-  personalLanguage = false,
-  onSession?: (id: string) => void,
+  options: { closeConversation?: () => void; workspaceOnly?: boolean } = {},
 ) {
   const title = h("strong");
   const back = button("←", () => open(""));
@@ -81,18 +80,18 @@ export function renderChats(
   const header = row();
   const frame = h("section", { class: "room-chat" }, header, body);
   root.replaceChildren(frame);
-  const profile = createProfile(rest, frame, personalLanguage);
+  const profile = createProfile(rest, frame, false);
   let workspace: ReturnType<typeof createWorkspace>;
   let selected = initial,
     signature = "",
     version = 0;
   let active: ReturnType<typeof session> | undefined;
   function reset() {
-    if (personalLanguage) action.textContent = t("Log out");
-    back.textContent = "← " + t("My workspace");
-    back.hidden = !selected;
+    back.textContent = "← " + t(options.workspaceOnly ? "Legacy workspace" : "My workspace");
+    back.hidden = !selected || !!options.closeConversation;
     header.replaceChildren(back, title, ...(admin ? [admin] : []), action);
-    workspace = createWorkspace(rest, open, [vaultButton(rest), profile.button, hostRequestButton(rest)]);
+    if (!options.closeConversation)
+      workspace = createWorkspace(rest, open, [vaultButton(rest), profile.button, hostRequestButton(rest)], !options.workspaceOnly);
     signature = "";
   }
   frame.addEventListener("workspace-language", () => {
@@ -100,8 +99,8 @@ export function renderChats(
     void load();
   });
   function open(id: string) {
+    if (!id && options.closeConversation) return options.closeConversation();
     selected = id;
-    onSession?.(id);
     active = undefined;
     signature = "";
     body.replaceChildren();
@@ -110,13 +109,14 @@ export function renderChats(
   async function load() {
     const serial = ++version;
     const current = () => serial === version && frame.isConnected;
-    back.hidden = !selected;
+    back.hidden = !selected || !!options.closeConversation;
     try {
       if (!selected) {
-        title.textContent = t("Workspace and chats");
+        if (options.closeConversation) return options.closeConversation();
+        title.textContent = options.workspaceOnly ? t("Legacy workspace") : t("Workspace and chats");
         const [view, list] = await Promise.all([
           rest<WorkspaceView>("GET", base + "/workspace"),
-          rest<VisibleRoom[]>("GET", base),
+          options.workspaceOnly ? [] : rest<VisibleRoom[]>("GET", base),
         ]);
         if (!current()) return;
         if (!Array.isArray(view.items) || !Array.isArray(view.grants))
@@ -127,7 +127,7 @@ export function renderChats(
           rows.prepend(
             row(
               h("strong", {}, t("Shared chats")),
-              button(t("Request contact"), () => contact(rest)),
+              button(t("Request contact"), () => requestContact(rest)),
             ),
           );
           if (!list.length) rows.append(h("small", {}, t("Only sessions you belong to appear here.")));
@@ -158,7 +158,7 @@ export function renderChats(
       if (current()) {
         active = undefined;
         signature = "";
-        title.textContent = t("Workspace and chats");
+        title.textContent = options.closeConversation ? t("Shared chats") : options.workspaceOnly ? t("Legacy workspace") : t("Workspace and chats");
         body.replaceChildren(
           h("p", {}, errMsg(e)),
           button(t("Reload"), () => void load()),

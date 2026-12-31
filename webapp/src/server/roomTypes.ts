@@ -126,6 +126,7 @@ export interface HostRequest {
   /** Pinned ssh-ed25519 host key for credential-backed requests. */
   hostKey?: string;
   status: "pending" | "approved" | "declined";
+  native?: true; // Admin verified and explicitly approved normal Pi access using this dedicated SSH login.
 }
 export interface AdminView extends Access {
   hostRequests?: HostRequest[];

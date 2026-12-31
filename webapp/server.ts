@@ -10,6 +10,7 @@ import { canUseHost } from "./src/server/helpers.js";
 import { delegatedSsh } from "./src/server/delegatedSsh.js";
 import { NativeHosts } from "./src/server/nativeHosts.js";
 import { roomRuntime } from "./src/server/rooms.js";
+import { userHostRuntime } from "./src/server/userHosts.js";
 import { HostExec, LocalRunner, SshRunner } from "./src/server/host/hostexec.js";
 import { toTarget } from "./src/server/hosts.js";
 import { PiManager } from "./src/server/host/pi.js";
@@ -51,7 +52,7 @@ await bootstrapAdmin(
 
 let hub: SocketHub | null = null;
 const delegated = delegatedSsh(process.env);
-const nativeHosts = new NativeHosts(store, delegated);
+const nativeHosts = new NativeHosts(store, delegated, userHostRuntime(store.hostRequests, process.env.PATH));
 const exec = new HostExec(nativeHosts.runner(devLocalHome ? new LocalRunner(devLocalHome) : new SshRunner({ dir: sshDir })));
 // Pi processes belong to the server: they keep running while a phone is locked or offline
 const pi = new PiManager(exec);

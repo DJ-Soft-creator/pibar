@@ -38,7 +38,7 @@ function dialog(title: string, contents: HTMLElement[], label?: string, submit?:
   return close;
 }
 
-export function createWorkspace(rest: ChatRequest, open: (sessionId: string) => void, extra: HTMLElement[]) {
+export function createWorkspace(rest: ChatRequest, open: (sessionId: string) => void, extra: HTMLElement[], includeChats = true) {
   let items = new Map<string, WorkspaceItem>();
   let busy = false;
   const folded = new Set<string>();
@@ -72,28 +72,17 @@ export function createWorkspace(rest: ChatRequest, open: (sessionId: string) => 
   const hostRow = h("div", { class: "ws-row ws-search" }, h("strong", {}, t("Host")), picker);
   const hint = note("");
   const controls = h("div", { class: "ws-row ws-controls" });
+  const personal = h("section", { class: "ws-personal" }, hostRow, hint, controls,
+    h("div", { class: "ws-row ws-search" }, search, filter), tree);
   const node = h(
     "div",
     { class: "ws" },
-    h("div", { class: "ws-row ws-head" }, account, ...extra, jump),
-    h(
-      "div",
-      { class: "ws-columns" },
-      h(
-        "section",
-        { class: "ws-personal" },
-        hostRow,
-        hint,
-        controls,
-        h("div", { class: "ws-row ws-search" }, search, filter),
-        tree,
-      ),
-      chats,
-    ),
+    h("div", { class: "ws-row ws-head" }, account, ...extra, includeChats && jump),
+    includeChats ? h("div", { class: "ws-columns" }, personal, chats) : personal,
   );
 
   function refresh(view: WorkspaceView) {
-    account.textContent = `${t("My workspace")} · ${view.username}`;
+    account.textContent = `${t(includeChats ? "My workspace" : "Legacy workspace")} · ${view.username}`;
     items = new Map(view.items.map((item) => [item.id, item]));
     const previous = grants.length ? picker.value : undefined;
     grants = view.grants;
@@ -311,7 +300,7 @@ export function createWorkspace(rest: ChatRequest, open: (sessionId: string) => 
       );
     }
     const available = !owner || grants.some((g) => g.id === item.grantId);
-    if (available && owner && item.kind !== "session")
+    if (includeChats && available && owner && item.kind !== "session")
       for (const kind of ["session", "folder", "project"] as const)
         action(`+ ${t(kinds[kind])}`, () => create(kind, item));
     if (available && item.role !== "write" && item.role !== "read") action(t("Rename"), () => rename(item));
@@ -378,14 +367,14 @@ export function createWorkspace(rest: ChatRequest, open: (sessionId: string) => 
 
   function render() {
     const host = selected();
-    hint.textContent = !grants.length
+    hint.textContent = !includeChats ? "" : !grants.length
       ? t("No assigned host. Open Host requests → Propose host to request one.")
       : host
         ? ""
         : t("Read only. Use ••• to migrate one legacy item at a time.");
     controls.replaceChildren();
     if (host) {
-      controls.append(
+      if (includeChats) controls.append(
         button(`+ ${t("Session")}`, () => create("session"), "primary"),
         button(`+ ${t("Folder")}`, () => create("folder")),
         button(`+ ${t("Project")}`, () => create("project")),
@@ -490,7 +479,7 @@ export function createWorkspace(rest: ChatRequest, open: (sessionId: string) => 
     }
     if (!roots.length)
       fragment.append(
-        note(!host || flat || archive ? t("No matching items.") : t("Start a session or open your daily journal.")),
+        note(!includeChats || !host || flat || archive ? t("No matching items.") : t("Start a session or open your daily journal.")),
       );
     tree.replaceChildren(fragment);
   }

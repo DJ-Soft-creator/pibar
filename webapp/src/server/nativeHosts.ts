@@ -1,5 +1,7 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
-import type { Profile } from "./delegationTypes.js";
+import type { Grant, Profile } from "./delegationTypes.js";
+import type { HostRequest } from "./roomTypes.js";
+import { userProfile, type userHostRuntime } from "./userHosts.js";
 import type { HostTarget, ShellRunner } from "./host/hostexec.js";
 import type { HostRecord } from "./hosts.js";
 import type { Store, UserRecord } from "./store.js";
@@ -28,15 +30,26 @@ interface NativeRuntime {
 
 /** A grant is a separate, pinned SSH identity. It never falls back to operator credentials or old hostIds. */
 export class NativeHosts {
-  constructor(private readonly store: Store, private readonly runtime: NativeRuntime) {}
+  constructor(
+    private readonly store: Store,
+    private readonly runtime: NativeRuntime,
+    private readonly requested?: Pick<ReturnType<typeof userHostRuntime>, "spawnNative">,
+  ) {}
 
   private bindings(userId?: string) {
-    const grants = this.store.grants.active(userId).filter((g) => !g.requestId && g.files === "write" && this.store.users.has(g.userId));
-    if (!grants.length) return [];
-    const profiles = this.runtime.profiles().filter((p) => p.native);
-    return grants.flatMap((grant) => {
+    const grants = this.store.grants.active(userId).filter((g) => this.store.users.has(g.userId));
+    const profiles = grants.some((g) => !g.requestId && g.files === "write") ? this.runtime.profiles().filter((p) => p.native) : [];
+    return grants.flatMap<{ id: string; grant: Grant; profile: Profile; request?: HostRequest }>((grant) => {
+      const id = NATIVE_HOST_PREFIX + grant.id;
+      if (grant.requestId) {
+        const request = this.store.hostRequests.byId(grant.requestId);
+        if (!this.requested || !request?.native || request.status !== "approved" || request.userId !== grant.userId) return [];
+        const profile = userProfile(request);
+        return profile?.id === grant.profile && profile.fingerprint === grant.fingerprint ? [{ id, grant, profile, request }] : [];
+      }
+      if (grant.files !== "write") return [];
       const profile = profiles.find((p) => p.id === grant.profile && p.fingerprint === grant.fingerprint);
-      return profile ? [{ id: NATIVE_HOST_PREFIX + grant.id, grant, profile }] : [];
+      return profile ? [{ id, grant, profile }] : [];
     });
   }
 
@@ -76,7 +89,9 @@ export class NativeHosts {
         if (!binding) throw Error("No access to this host");
         const children = jobs.get(host.id) ?? new Set<ChildProcessWithoutNullStreams>();
         if (children.size >= 24) throw Error("Too many active connections to this host");
-        const child = this.runtime.spawnNative(binding.profile, script);
+        const child = binding.request
+          ? this.requested!.spawnNative(binding.request, script)
+          : this.runtime.spawnNative(binding.profile, script);
         jobs.set(host.id, children);
         children.add(child);
         child.once("close", () => {

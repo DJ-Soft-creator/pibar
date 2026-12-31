@@ -112,6 +112,26 @@ const de = {
     "Geprüfte Zugänge unter „Persönlicher Host-Zugriff“ zuweisen. Betreiberzugänge werden nie geteilt.",
   "Host requests": "Host-Anfragen",
   "Native host sessions": "Normale Host-Sessions",
+  "Enable Pi sessions": "Pi-Sessions freigeben",
+  "Existing workspace conversations on this grant will remain readable but cannot be continued as Pi sessions.":
+    "Bisherige Gespräche dieser Freigabe bleiben lesbar, können aber nicht als Pi-Sessions fortgesetzt werden.",
+  "Manage shared chats": "Gemeinsame Chats verwalten",
+  "Legacy workspace only": "Nur bisheriger Arbeitsbereich",
+  "Legacy workspace": "Bisheriger Arbeitsbereich",
+  "Use a dedicated, unprivileged SSH login on a host with Pi installed. Verify the SSH host key independently.":
+    "Verwende ein separates, unprivilegiertes SSH-Konto auf einem Host mit Pi. Prüfe den SSH-Hostschlüssel unabhängig.",
+  "No host enabled for Pi sessions yet.": "Noch kein Host für Pi-Sessions freigegeben.",
+  "These hosts are already assigned for the previous workspace. An admin must enable Pi sessions separately; do not submit the same request again.":
+    "Diese Hosts sind bereits dem bisherigen Arbeitsbereich zugewiesen. Ein Admin muss Pi-Sessions gesondert freigeben; stelle nicht dieselbe Anfrage erneut.",
+  "New group chat": "Neuer Gruppenchat",
+  "New subfolder": "Neuer Unterordner",
+  "Move chat to folder": "Chat in Ordner verschieben",
+  "Remove from folder": "Aus Ordner entfernen",
+  "Choose a shorter folder name without a slash.": "Wähle einen kürzeren Ordnernamen ohne Schrägstrich.",
+  "This chat folder already exists.": "Diesen Chat-Ordner gibt es bereits.",
+  "Chat folder limit reached.": "Das Limit für Chat-Ordner ist erreicht.",
+  "Chat folder options": "Chat-Ordneroptionen",
+  "Only chats you belong to appear here.": "Hier erscheinen nur Chats, in denen du Mitglied bist.",
   "Native sessions grant full access as this dedicated SSH login. Never use an operator login.":
     "Normale Host-Sessions erlauben den Zugriff mit allen Rechten dieses separaten SSH-Kontos. Nie ein Betreiberkonto verwenden.",
   "Approval allows setup only. It does not grant SSH access. Do not enter credentials.":

@@ -18,7 +18,7 @@ import { renderChat } from "./views/chat";
 import { renderFiles } from "./views/files";
 import { renderTokens } from "./views/tokens";
 import { renderLogin } from "./views/login";
-import { renderRooms } from "./views/rooms";
+import { renderRooms, renderSharedChat } from "./views/rooms";
 import { button } from "./ui";
 import { renderMore } from "./views/more";
 import { renderSessions } from "./views/sessions";
@@ -58,7 +58,7 @@ function showLogin() {
 function renderTabs() {
   if (!tabs) return;
   const route = currentRoute();
-  const active: Route = route.startsWith("admin/") ? "more" : route;
+  const active: Route = route === "shared-chat" ? "chat" : route === "rooms" || route.startsWith("admin/") ? "more" : route;
   tabs.replaceChildren(
     ...TABS.map((tab) =>
       h(
@@ -66,7 +66,7 @@ function renderTabs() {
         {
           class: tab.route === active ? "tab active" : "tab",
           "aria-current": tab.route === active ? "page" : undefined,
-          onclick: () => go(tab.route),
+          onclick: () => { if (route !== "shared-chat" || tab.route !== "chat") go(tab.route); },
         },
         icon(tab.icon, 22, "tab-icon"),
         h("span", { class: "tab-label" }, tab.label()),
@@ -82,10 +82,14 @@ function renderPage() {
   renderTabs();
   // the chat brings its own scrolling area and input at the bottom
   page.classList.toggle("chat-page", route === "chat");
-  document.body.classList.toggle("in-chat", route === "chat");
+  page.classList.toggle("shared-chat-page", route === "shared-chat");
+  document.body.classList.toggle("in-chat", route === "chat" || route === "shared-chat");
   switch (route) {
     case "rooms":
       void renderRooms(page, button(t("Back"), () => go("more")));
+      break;
+    case "shared-chat":
+      renderSharedChat(page);
       break;
     case "sessions":
       renderSessions(page);

@@ -509,7 +509,7 @@ function renderPicker(root: HTMLElement, tg: Target | null) {
 export function renderFiles(root: HTMLElement) {
   page = root;
   if (!state.hosts.length) {
-    root.replaceChildren(header(t("Files")), empty(t("No host has been assigned to you yet. Ask the admin.")));
+    root.replaceChildren(header(t("Files")), empty(t("No host enabled for Pi sessions yet.")));
     return;
   }
   const tg = target();

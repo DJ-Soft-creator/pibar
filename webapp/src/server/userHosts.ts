@@ -1,4 +1,5 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { nativePiCommand, nativePiProbe, verifyPiProcess } from "./nativeSsh.js";
 import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -58,12 +59,13 @@ function check(ok: unknown): asserts ok {
 }
 
 export function userHostRuntime(requests: HostRequests, path = process.env.PATH ?? "/usr/bin:/bin") {
-  async function run(r: HostRequest, signal: AbortSignal, action: "test" | "answer" | "files", payload = {}) {
+  function connection(r: HostRequest, command: (p: Profile) => string) {
     const p = userProfile(r);
-    check(p && r.authType && !signal.aborted);
+    check(p && r.authType);
     const secret = requests.secretFor(r);
     check(secret);
     const dir = mkdtempSync("/tmp/pibar-ssh-");
+    const dispose = () => rmSync(dir, { recursive: true, force: true });
     try {
       const target = p.port === 22 ? p.address : `[${p.address}]:${p.port}`;
       writeFileSync(join(dir, "known_hosts"), `${target} ${r.hostKey}\n`, { mode: 0o600 });
@@ -104,6 +106,8 @@ export function userHostRuntime(requests: HostRequests, path = process.env.PATH 
           "UpdateHostKeys=no",
           "CheckHostIP=no",
           "ConnectTimeout=10",
+          "ServerAliveInterval=30",
+          "PermitLocalCommand=no",
         ].flatMap((o) => ["-o", o]),
         ...(key ? ["-i", credential] : []),
         "-p",
@@ -112,8 +116,30 @@ export function userHostRuntime(requests: HostRequests, path = process.env.PATH 
         p.login,
         "--",
         p.address,
-        "/usr/local/libexec/pibar-host",
+        command(p),
       ];
+      return { p, args, env, dispose };
+    } catch (e) {
+      dispose();
+      throw e;
+    }
+  }
+  function nativeChild(r: HostRequest, script: string, signal?: AbortSignal): ChildProcessWithoutNullStreams {
+    check(!signal?.aborted && r.uid !== undefined && r.uid >= 1000);
+    const { args, env, dispose } = connection(r, (p) => nativePiCommand(p.login, p.uid, script));
+    try {
+      const child = spawn("ssh", args, { env, signal, stdio: ["pipe", "pipe", "pipe"] });
+      child.once("close", dispose);
+      return child;
+    } catch (e) {
+      dispose();
+      throw e;
+    }
+  }
+  async function run(r: HostRequest, signal: AbortSignal, action: "test" | "answer" | "files", payload = {}) {
+    check(!signal.aborted);
+    const { p, args, env, dispose } = connection(r, () => "/usr/local/libexec/pibar-host");
+    try {
       const input = JSON.stringify({ login: p.login, uid: p.uid, action, ...payload });
       const out = await new Promise<string>((resolve, reject) => {
         const fail = () => reject(Error("Personal host SSH failed"));
@@ -141,7 +167,7 @@ export function userHostRuntime(requests: HostRequests, path = process.env.PATH 
       check(isRecord(result));
       return result;
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      dispose();
     }
   }
   function resolve(p: Profile) {
@@ -154,6 +180,11 @@ export function userHostRuntime(requests: HostRequests, path = process.env.PATH 
   }
   return {
     verify,
+    verifyNative: (r: HostRequest, signal: AbortSignal) => verifyPiProcess(nativeChild(r, nativePiProbe, signal), signal),
+    spawnNative(r: HostRequest, script: string) {
+      check(r.native && r.status === "approved" && requests.byId(r.id) === r);
+      return nativeChild(r, script);
+    },
     profiles: () => [], // User profiles resolve only through their owner request, never via administrative assignment.
     test: (p, signal) => verify(resolve(p), signal),
     async provision() {
@@ -199,5 +230,9 @@ export function userHostRuntime(requests: HostRequests, path = process.env.PATH 
       check(ok === true);
       return { ok };
     },
-  } satisfies DelegatedRuntime & { verify(r: HostRequest, signal: AbortSignal): Promise<void> };
+  } satisfies DelegatedRuntime & {
+    verify(r: HostRequest, signal: AbortSignal): Promise<void>;
+    verifyNative(r: HostRequest, signal: AbortSignal): Promise<void>;
+    spawnNative(r: HostRequest, script: string): ChildProcessWithoutNullStreams;
+  };
 }

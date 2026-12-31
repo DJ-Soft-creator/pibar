@@ -1,0 +1,34 @@
+.shared-chat-tree {
+  margin-top: 12px;
+}
+.shared-chat-tree .sl-block-name {
+  overflow-wrap: anywhere;
+}
+.shared-chat-items {
+  border-top: 1px solid var(--border);
+}
+.shared-chat-folder > .shared-chat-items {
+  margin-inline-start: clamp(5px, 1.8vw, 14px);
+  border-inline-start: 1px solid var(--border);
+}
+.shared-chat-items > :is(.shared-chat-folder, .shared-chat-row) + * {
+  border-top: 1px solid var(--border);
+}
+.shared-chat-row > .sl-block-head,
+.shared-chat-folder > .sl-block-row > .sl-block-head {
+  min-height: 44px;
+}
+.shared-chat-row .muted {
+  flex: 0 0 auto;
+}
+.workspace-host-hint,
+.shared-chat-items > .sl-hint {
+  margin: 0;
+}
+.page.shared-chat-page {
+  min-height: 0;
+  overflow: hidden;
+}
+.page.shared-chat-page .room-chat {
+  min-height: 0;
+}

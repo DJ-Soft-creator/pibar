@@ -86,7 +86,7 @@ export function renderMore(root: HTMLElement, onLogout: () => void, rerender: ()
       "div",
       { class: "stack" },
       button(t("Change password"), passwordDialog),
-      button(t("Workspace and chats"), () => go("rooms")),
+      button(t("Legacy workspace"), () => go("rooms")),
       hostRequestButton(rest),
       isAdmin() && button(t("Desktop apps"), () => go("desktops")),
       button(t("Log out"), () => {

@@ -36,7 +36,8 @@ function valid(b: unknown): b is HostRequest {
     !!b.id &&
     typeof b.userId === "string" &&
     !!b.userId &&
-    ["pending", "approved", "declined"].some((s) => s === b.status)
+    ["pending", "approved", "declined"].some((s) => s === b.status) &&
+    (b.native === undefined || (b.native === true && b.status === "approved" && validLogin(b.login) && validUid(b.uid) && b.uid >= 1000))
   );
 }
 
@@ -136,9 +137,16 @@ export class HostRequests {
       .setAuthTag(data.subarray(12, 28));
     return Buffer.concat([cipher.update(data.subarray(28)), cipher.final()]).toString("utf8");
   }
+  enableNative(actor: { role: string }, expected: HostRequest) {
+    const row = this.rows.find((r) => r.request === expected);
+    if (actor.role !== "admin" || !row?.sealed || expected.status === "declined" || expected.native || (expected.uid ?? 0) < 1000)
+      return false;
+    this.save(this.rows.map((r) => r === row ? { ...r, request: { ...expected, status: "approved", native: true } } : r));
+    return true;
+  }
   revoke(id: string) {
     if (this.rows.some((r) => r.request.id === id && r.request.login))
-      this.save(this.rows.map((r) => (r.request.id === id ? { request: { ...r.request, status: "declined" } } : r)));
+      this.save(this.rows.map((r) => (r.request.id === id ? { request: { ...r.request, status: "declined", native: undefined } } : r)));
   }
   removeUser(id: string) {
     if (this.rows.some((r) => r.request.userId === id)) this.save(this.rows.filter((r) => r.request.userId !== id));

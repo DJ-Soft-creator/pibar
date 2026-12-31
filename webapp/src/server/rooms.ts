@@ -200,13 +200,17 @@ export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRunti
       store.grants
         .active(row.userId)
         .find((g) => g.requestId === row.id && g.profile === p.id && g.fingerprint === p.fingerprint);
+    const nativeApproval = body.action === "approve-native";
     try {
-      if ((body.action === "approve" && p) || body.action === "test") {
-        const approve = body.action === "approve";
+      if (nativeApproval || (body.action === "approve" && p) || body.action === "test") {
+        const approve = nativeApproval || body.action === "approve";
         if (Object.keys(body).length !== 2) return res.sendStatus(400);
         if (approve && actor.role !== "admin") return res.sendStatus(403);
         if (!row || !p || (!approve && row.userId !== actor.id)) return res.sendStatus(404);
-        if (approve ? row.status !== "pending" : row.status !== "approved" || !grant) return res.sendStatus(409);
+        if (nativeApproval ? row.status === "declined" || row.native : approve ? row.status !== "pending" : row.status !== "approved" || !grant)
+          return res.sendStatus(409);
+        if ((nativeApproval || row.native) && p.uid < 1000)
+          return res.status(400).json({ error: "Normal Pi sessions require a dedicated unprivileged SSH login (UID 1000 or higher)." });
         if (!store.users.has(row.userId) || (approve && !grant && !store.grants.available(p, row.userId)))
           return res.sendStatus(409);
         if (hostChecks.has(row.id)) return res.sendStatus(409);
@@ -217,14 +221,21 @@ export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRunti
           store.userForToken(req.authToken!) === actor &&
           store.users.has(row.userId) &&
           store.hostRequests.byId(row.id) === row &&
-          (approve ? actor.role === "admin" : !!hosts.resolve(actor.id, grant?.id));
+          (!grant || store.grants.active(row.userId).some((g) => g.id === grant.id)) &&
+          (approve ? actor.role === "admin" : row.native || !!hosts.resolve(actor.id, grant?.id));
         hostChecks.set(row.id, { job, current });
         try {
-          await userHosts.verify(row, job.signal);
+          if (nativeApproval || row.native) await userHosts.verifyNative(row, job.signal);
+          else await userHosts.verify(row, job.signal);
           if (!current()) return res.sendStatus(409);
           if (!approve) return res.json({ ok: true });
           // Until approved, even a persisted grant cannot be resolved. A failed second write can be retried.
           if (!grant && !store.grants.assign(p, row.userId, "none", row.id)) return res.sendStatus(409);
+          if (nativeApproval) {
+            if (!store.hostRequests.enableNative(actor, row)) return res.sendStatus(409);
+            invalidateHosts();
+            return res.json({ ok: true });
+          }
         } finally {
           hostChecks.delete(row.id);
         }
@@ -245,7 +256,9 @@ export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRunti
     } catch {
       res
         .status(503)
-        .json({ error: "Host operation failed. Check the SSH credentials, verified host key, UID and PiBar worker." });
+        .json({ error: nativeApproval || row?.native
+          ? "Pi host verification failed. Check the SSH credentials, verified host key, UID and the Pi installation. A worker-only login cannot start normal Pi sessions."
+          : "Host operation failed. Check the SSH credentials, verified host key, UID and PiBar worker." });
     }
   });
   router.get("/access", requireAdmin, (_req, res) => {

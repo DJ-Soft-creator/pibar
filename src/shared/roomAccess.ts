@@ -69,7 +69,7 @@ function editor(dev: string, policy?: Policy) {
 }
 const requests = base + "/host-requests";
 const reviewHint = () =>
-  t("Use a dedicated login on a host with the PiBar worker. Verify the SSH host key independently.");
+  t("Use a dedicated, unprivileged SSH login on a host with Pi installed. Verify the SSH host key independently.");
 function endpoint(r: HostRequest) {
   const host = r.address.includes(":") ? `[${r.address}]` : r.address;
   return `${r.name} · ${r.login ? r.login + "@" : ""}${host}:${r.port}`;
@@ -108,7 +108,7 @@ export function hostRequestButton(rest: ChatRequest) {
     const address = h("input", { required: true, maxlength: 253, autocomplete: "off", autocapitalize: "none" });
     const port = h("input", { type: "number", min: 1, max: 65535, value: "22", required: true });
     const login = h("input", { required: true, maxlength: 32, autocapitalize: "none" });
-    const uid = h("input", { type: "number", min: 501, max: 59999, required: true });
+    const uid = h("input", { type: "number", min: 1000, max: 59999, required: true });
     const pin = h("input", { required: true, maxlength: 200, spellcheck: "false", placeholder: "ssh-ed25519 AAAA…" });
     const credential = credentialFields();
     const list = h("div", { class: "room-editor" });
@@ -155,9 +155,9 @@ export function hostRequestButton(rest: ChatRequest) {
       list.replaceChildren(
         ...rows.map((r) => {
           const actions: HTMLElement[] = [];
-          if (r.files !== undefined) {
+          if (r.native || r.files !== undefined) {
             actions.push(button(t("Test connection"), () => void change({ action: "test", id: r.id })));
-            actions.push(
+            if (!r.native) actions.push(
               button(t("Configure host"), () => {
                 const files = h(
                   "select",
@@ -183,7 +183,7 @@ export function hostRequestButton(rest: ChatRequest) {
               }),
             );
           }
-          if (r.login && (r.status === "pending" || r.files !== undefined))
+          if (r.login && (r.status === "pending" || r.native || r.files !== undefined))
             actions.push(
               button(t("Replace credential"), () => {
                 const fields = credentialFields(r.authType);
@@ -213,8 +213,10 @@ export function hostRequestButton(rest: ChatRequest) {
               {},
               r.status === "pending"
                 ? t("Awaiting review")
-                : r.files !== undefined
-                  ? t("Approved")
+                : r.native
+                  ? t("Native host sessions")
+                  : r.files !== undefined
+                    ? t("Legacy workspace only")
                   : r.status === "declined"
                     ? t("Request declined")
                     : r.login
@@ -449,7 +451,7 @@ export async function accessPanel(rest: ChatRequest, refresh: () => void) {
       ...members.map((m) => m.row),
       policy.node,
     );
-    edit(t("Protected sessions"), body, () =>
+    edit(dm ? t("Direct messages") : t("Shared chats"), body, () =>
       rest("POST", `${access}/rooms`, {
         id: room?.id,
         name: dm ? "DM" : name.value.trim(),
@@ -471,17 +473,27 @@ export async function accessPanel(rest: ChatRequest, refresh: () => void) {
     ...(data.hostRequests ?? []).map((r) => {
       const label = userName(r.userId) + " → " + endpoint(r);
       async function review(approve: boolean) {
-        const title = approve ? (r.login ? t("Approve") : t("Approve for setup")) : t("Decline");
+        const native = approve && !!r.login;
+        const title = native ? t("Enable Pi sessions") : approve ? t("Approve for setup") : t("Decline");
         if (
           await confirmDialog(
             title,
-            [label, r.uid === undefined ? undefined : `UID ${r.uid}`, r.hostKey, r.login ? reviewHint() : undefined]
+            [
+              label,
+              r.uid === undefined ? undefined : `UID ${r.uid}`,
+              r.hostKey,
+              native ? t("Native sessions grant full access as this dedicated SSH login. Never use an operator login.") : undefined,
+              native ? reviewHint() : undefined,
+              native && r.status === "approved"
+                ? t("Existing workspace conversations on this grant will remain readable but cannot be continued as Pi sessions.")
+                : undefined,
+            ]
               .filter(Boolean)
               .join(" — "),
             title,
           )
         )
-          void rest("POST", requests, { action: approve ? "approve" : "decline", id: r.id })
+          void rest("POST", requests, { action: native ? "approve-native" : approve ? "approve" : "decline", id: r.id })
             .then(refresh)
             .catch(failure);
       }
@@ -489,17 +501,13 @@ export async function accessPanel(rest: ChatRequest, refresh: () => void) {
         "div",
         { class: "room-row" },
         h("strong", {}, label),
-        r.status === "pending"
-          ? button(r.login ? t("Approve") : t("Approve for setup"), () => void review(true))
-          : h(
-              "span",
-              {},
-              r.status === "approved" ? (r.login ? t("Approved") : t("Approved for setup")) : t("Request declined"),
-            ),
+        r.status === "pending" || (r.status === "approved" && r.login && !r.native)
+          ? button(r.login ? t("Enable Pi sessions") : t("Approve for setup"), () => void review(true))
+          : h("span", {}, r.native ? t("Native host sessions") : r.status === "approved" ? t("Approved for setup") : t("Request declined")),
         r.status === "pending" ? button(t("Decline"), () => void review(false)) : null,
       );
     }),
-    h("h2", {}, t("Protected sessions")),
+    h("h2", {}, t("Shared chats")),
     h("p", {}, t("Select members explicitly. The strictest permissions apply to everyone, including admins.")),
     ...data.requests.map((c) =>
       h(
@@ -539,7 +547,7 @@ export async function accessPanel(rest: ChatRequest, refresh: () => void) {
       ),
     ),
     button(t("New DM"), () => session(undefined, true)),
-    button(t("New session"), () => session(), "primary"),
+    button(t("New group chat"), () => session(), "primary"),
   );
 }
 
