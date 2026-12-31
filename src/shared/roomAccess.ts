@@ -69,67 +69,96 @@ function editor(dev: string, policy?: Policy) {
 }
 const requests = base + "/host-requests";
 const reviewHint = () =>
-  t(
-    "Send the host, login and password or SSH private key. The admin only approves or declines – approval makes the host usable for you immediately. The credential is stored server-side (0600) and never shown again.",
-  );
+  t("Use a dedicated login on a host with the PiBar worker. Verify the SSH host key independently.");
 function endpoint(r: HostRequest) {
-  return r.name + " · " + r.login + "@" + (r.address.includes(":") ? "[" + r.address + "]" : r.address) + ":" + r.port;
+  const host = r.address.includes(":") ? `[${r.address}]` : r.address;
+  return `${r.name} · ${r.login ? r.login + "@" : ""}${host}:${r.port}`;
+}
+function credentialFields(initial?: HostRequest["authType"]) {
+  const type = h(
+    "select",
+    {},
+    h("option", { value: "key" }, t("SSH private key")),
+    h("option", { value: "password" }, t("Password")),
+  );
+  type.value = initial ?? "key";
+  const password = h("input", { type: "password", maxlength: 256, required: true, autocomplete: "new-password" });
+  const key = h("textarea", { rows: 5, maxlength: 16384, required: true, autocomplete: "off", spellcheck: "false" });
+  const passwords = field(t("Password"), password),
+    keys = field(t("SSH private key"), key);
+  const update = () => {
+    passwords.style.display = (password.disabled = type.value !== "password") ? "none" : "";
+    keys.style.display = (key.disabled = type.value !== "key") ? "none" : "";
+    password.value = key.value = "";
+  };
+  type.onchange = update;
+  update();
+  return {
+    nodes: [field(t("Credential type"), type), passwords, keys],
+    clear: update,
+    read() {
+      const input = type.value === "key" ? key : password;
+      return input.reportValidity() ? { authType: type.value, secret: input.value } : undefined;
+    },
+  };
 }
 export function hostRequestButton(rest: ChatRequest) {
-  const trigger = button(t("Host requests"), async () => {
+  return button(t("Host requests"), async () => {
     const name = h("input", { required: true, maxlength: 80 });
-    const address = h("input", {
-      required: true,
-      maxlength: 253,
-      autocomplete: "off",
-      autocapitalize: "none",
-      placeholder: "pi.example.org",
-    });
+    const address = h("input", { required: true, maxlength: 253, autocomplete: "off", autocapitalize: "none" });
     const port = h("input", { type: "number", min: 1, max: 65535, value: "22", required: true });
-    const login = h("input", { required: true, maxlength: 32, autocomplete: "off", autocapitalize: "none" });
-    const authType = h(
-      "select",
-      {},
-      h("option", { value: "key" }, t("SSH private key")),
-      h("option", { value: "password" }, t("Password")),
-    );
-    const secret = h("textarea", {
-      required: true,
-      rows: 5,
-      autocomplete: "off",
-      autocapitalize: "none",
-      spellcheck: "false",
-      placeholder: t("Private key or password"),
-    });
-    const uid = h("input", { type: "number", min: 501, max: 59999, placeholder: t("Optional"), autocomplete: "off" });
-    const hostKey = h("input", {
-      maxlength: 200,
-      autocomplete: "off",
-      autocapitalize: "none",
-      spellcheck: "false",
-      placeholder: "ssh-ed25519 AAAA…",
-    });
+    const login = h("input", { required: true, maxlength: 32, autocapitalize: "none" });
+    const uid = h("input", { type: "number", min: 501, max: 59999, required: true });
+    const pin = h("input", { required: true, maxlength: 200, spellcheck: "false", placeholder: "ssh-ed25519 AAAA…" });
+    const credential = credentialFields();
     const list = h("div", { class: "room-editor" });
+    let busy = false;
+    async function change(payload: Record<string, unknown>, done?: () => void) {
+      if (busy) return;
+      busy = save.disabled = true;
+      try {
+        await rest("POST", requests, payload);
+        done?.();
+        if (payload.action === "test") toast(t("Host connection verified."));
+        await refresh();
+      } catch (e) {
+        failure(e);
+      } finally {
+        busy = save.disabled = false;
+      }
+    }
+    function dialog(
+      title: string,
+      controls: HTMLElement[],
+      read: () => Record<string, unknown> | undefined,
+      clear?: () => void,
+    ) {
+      const close = openModal(
+        title,
+        h("div", { class: "room-editor" }, ...controls),
+        [
+          button(t("Cancel"), () => close()),
+          button(
+            t("Save"),
+            () => {
+              const data = read();
+              if (data) void change(data, close);
+            },
+            "primary",
+          ),
+        ],
+        clear,
+      );
+    }
     async function refresh() {
-      const rows = await rest<HostRequest[]>("GET", requests);
+      const rows = await rest<(HostRequest & { files?: "none" | "read" | "write" })[]>("GET", requests);
       list.replaceChildren(
         ...rows.map((r) => {
-          const children: (HTMLElement | string)[] = [
-            h("strong", {}, endpoint(r)),
-            h(
-              "span",
-              {},
-              r.status === "pending"
-                ? t("Awaiting review")
-                : r.status === "approved"
-                  ? t("Approved – host is yours")
-                  : t("Request declined"),
-            ),
-            h("span", {}, r.authType === "key" ? t("SSH key") : t("Password")),
-          ];
-          if (r.status === "approved") {
-            children.push(
-              button(t("Configure files"), async () => {
+          const actions: HTMLElement[] = [];
+          if (r.files !== undefined) {
+            actions.push(button(t("Test connection"), () => void change({ action: "test", id: r.id })));
+            actions.push(
+              button(t("Configure host"), () => {
                 const files = h(
                   "select",
                   {},
@@ -137,74 +166,89 @@ export function hostRequestButton(rest: ChatRequest) {
                   h("option", { value: "read" }, t("Read only")),
                   h("option", { value: "write" }, t("Read and write")),
                 );
-                const close = openModal(t("Configure host") + " · " + r.name, field(t("File access"), files), [
-                  button(t("Close"), () => close()),
-                  button(t("Save"), () => void change({ action: "configure-files", id: r.id, files: files.value }), "primary"),
-                ]);
-                void close;
+                files.value = r.files!;
+                dialog(t("Configure host"), [field(t("File access"), files)], () => ({
+                  action: "configure-files",
+                  id: r.id,
+                  files: files.value,
+                }));
               }),
-              button(t("Replace credential"), async () => {
-                const type = h("select", {}, h("option", { value: "key" }, t("SSH private key")), h("option", { value: "password" }, t("Password")));
-                const value = h("textarea", { rows: 5, required: true, autocomplete: "off", spellcheck: "false" });
-                const close = openModal(
-                  t("Replace credential") + " · " + r.name,
-                  h("div", { class: "form" }, field(t("Credential type"), type), field(t("Private key or password"), value)),
-                  [
-                    button(t("Cancel"), () => close()),
-                    button(
-                      t("Save"),
-                      () => {
-                        if (value.reportValidity()) void change({ action: "replace-secret", id: r.id, authType: type.value, secret: value.value });
-                      },
-                      "primary",
-                    ),
-                  ],
+            );
+            actions.push(
+              button(t("Rename"), () => {
+                const label = h("input", { value: r.name, required: true, maxlength: 80 });
+                dialog(t("Rename"), [field(t("Name"), label)], () =>
+                  label.reportValidity() ? { action: "rename", id: r.id, name: label.value.trim() } : undefined,
                 );
-                void close;
               }),
             );
           }
-          children.push(
+          if (r.login && (r.status === "pending" || r.files !== undefined))
+            actions.push(
+              button(t("Replace credential"), () => {
+                const fields = credentialFields(r.authType);
+                dialog(
+                  t("Replace credential"),
+                  fields.nodes,
+                  () => {
+                    const data = fields.read();
+                    return data && { action: "replace-secret", id: r.id, ...data };
+                  },
+                  fields.clear,
+                );
+              }),
+            );
+          actions.push(
             button(t("Withdraw request"), async () => {
               if (await confirmDialog(t("Withdraw request"), endpoint(r), t("Withdraw request")))
                 void change({ action: "withdraw", id: r.id });
             }),
           );
-          return h("div", { class: "room-row" }, ...children);
+          return h(
+            "div",
+            { class: "room-row" },
+            h("strong", {}, endpoint(r)),
+            h(
+              "span",
+              {},
+              r.status === "pending"
+                ? t("Awaiting review")
+                : r.files !== undefined
+                  ? t("Approved")
+                  : r.status === "declined"
+                    ? t("Request declined")
+                    : r.login
+                      ? t("Host unavailable")
+                      : t("Approved for setup"),
+            ),
+            ...actions,
+          );
         }),
       );
-    }
-    async function change(payload: Record<string, unknown>) {
-      if (!trigger.isConnected || save.disabled) return;
-      save.disabled = true;
-      try {
-        await rest("POST", requests, payload);
-        if (payload.action === "submit") {
-          name.value = address.value = login.value = secret.value = "";
-          port.value = "22";
-        }
-        await refresh();
-      } catch (e) {
-        failure(e);
-      } finally {
-        save.disabled = false;
-      }
     }
     const save = button(
       t("Submit host"),
       () => {
-        if ([name, address, port, login, secret].every((i) => i.reportValidity()))
-          void change({
-            action: "submit",
-            name: name.value.trim(),
-            address: address.value.trim(),
-            port: port.valueAsNumber,
-            login: login.value.trim(),
-            authType: authType.value,
-            secret: secret.value,
-            ...(uid.valueAsNumber ? { uid: uid.valueAsNumber } : {}),
-            ...(hostKey.value.trim() ? { hostKey: hostKey.value.trim() } : {}),
-          });
+        if (![name, address, port, login, uid, pin].every((i) => i.reportValidity())) return;
+        const data = credential.read();
+        if (data)
+          void change(
+            {
+              action: "submit",
+              name: name.value.trim(),
+              address: address.value.trim(),
+              port: port.valueAsNumber,
+              login: login.value.trim(),
+              uid: uid.valueAsNumber,
+              hostKey: pin.value.trim(),
+              ...data,
+            },
+            () => {
+              name.value = address.value = login.value = uid.value = pin.value = "";
+              port.value = "22";
+              credential.clear();
+            },
+          );
       },
       "primary",
     );
@@ -219,23 +263,22 @@ export function hostRequestButton(rest: ChatRequest) {
         field(t("Host name or IP address"), address),
         field(t("SSH port number"), port),
         field(t("SSH login"), login),
-        field(t("Credential type"), authType),
-        field(t("Private key or password"), secret),
-        field(t("Linux UID (optional)"), uid),
-        field(t("Host key (optional)"), hostKey),
+        field(t("Account UID"), uid),
+        field(t("Verified SSH host key"), pin),
+        ...credential.nodes,
       ),
       [button(t("Close"), () => close()), save],
+      credential.clear,
     );
     save.disabled = true;
     try {
       await refresh();
-      save.disabled = false;
     } catch (e) {
-      close();
       failure(e);
+    } finally {
+      save.disabled = false;
     }
   });
-  return trigger;
 }
 
 export async function accessPanel(rest: ChatRequest, refresh: () => void) {
@@ -428,8 +471,16 @@ export async function accessPanel(rest: ChatRequest, refresh: () => void) {
     ...(data.hostRequests ?? []).map((r) => {
       const label = userName(r.userId) + " → " + endpoint(r);
       async function review(approve: boolean) {
-        const title = approve ? t("Approve") : t("Decline");
-        if (await confirmDialog(title, label + " — " + reviewHint(), title))
+        const title = approve ? (r.login ? t("Approve") : t("Approve for setup")) : t("Decline");
+        if (
+          await confirmDialog(
+            title,
+            [label, r.uid === undefined ? undefined : `UID ${r.uid}`, r.hostKey, r.login ? reviewHint() : undefined]
+              .filter(Boolean)
+              .join(" — "),
+            title,
+          )
+        )
           void rest("POST", requests, { action: approve ? "approve" : "decline", id: r.id })
             .then(refresh)
             .catch(failure);
@@ -439,8 +490,12 @@ export async function accessPanel(rest: ChatRequest, refresh: () => void) {
         { class: "room-row" },
         h("strong", {}, label),
         r.status === "pending"
-          ? button(t("Approve"), () => void review(true))
-          : h("span", {}, r.status === "approved" ? t("Approved – host is usable") : t("Request declined")),
+          ? button(r.login ? t("Approve") : t("Approve for setup"), () => void review(true))
+          : h(
+              "span",
+              {},
+              r.status === "approved" ? (r.login ? t("Approved") : t("Approved for setup")) : t("Request declined"),
+            ),
         r.status === "pending" ? button(t("Decline"), () => void review(false)) : null,
       );
     }),

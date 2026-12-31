@@ -119,11 +119,11 @@ export interface HostRequest {
   address: string;
   port: number;
   /** Login the requesting user supplied; used only after approval. */
-  login: string;
-  authType: "password" | "key";
-  /** Linux UID, optional – probed once on first connection test when omitted. */
+  login?: string;
+  authType?: "password" | "key";
+  /** Verified OS identity for credential-backed requests. */
   uid?: number;
-  /** Optional pinned ssh-ed25519 host key; without it the first test uses trust-on-first-use. */
+  /** Pinned ssh-ed25519 host key for credential-backed requests. */
   hostKey?: string;
   status: "pending" | "approved" | "declined";
 }

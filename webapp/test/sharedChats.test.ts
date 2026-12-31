@@ -2,7 +2,7 @@ import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../src/server/app.js";
@@ -34,6 +34,7 @@ async function setup(t: TestContext, notify?: Notify) {
   const calls: Parameters<RoomRuntime["answer"]>[0][] = [];
   const runtime: RoomRuntime = {
     dev: "code3-test",
+    userHostPath: dir,
     answer: async (turn) => {
       calls.push(turn);
       return `reply-${calls.length}`;
@@ -112,9 +113,6 @@ test("host setup is admin-only and binds a one-use plan to user, profile and app
     name: "My server",
     address: profile.address,
     port: profile.port,
-    login: profile.login,
-    authType: "key",
-    secret: "-----BEGIN OPENSSH PRIVATE KEY-----\nZm9v\n-----END OPENSSH PRIVATE KEY-----",
   });
   const id = store.hostRequests.list()[0]!.id;
   const link = { ...target, requestId: id };
@@ -127,14 +125,13 @@ test("host setup is admin-only and binds a one-use plan to user, profile and app
   await api("admin", path, apply);
   await api("admin", path, apply, 409);
   assert.equal(changes, 1);
-  // Approval already created the user-host grant; provisioning does not add another.
-  assert.equal(store.grants.active().length, 1);
+  assert.equal(store.grants.active().length, 0);
   const assign = { action: "assign", ...link, files: "read" };
   delegated.test = async () => {
     throw Error();
   };
   await api("admin", path, assign, 503);
-  assert.equal(store.grants.active().length, 1);
+  assert.equal(store.grants.active().length, 0);
   delegated.test = async () => {};
   await api("admin", path, assign);
   await api("one", request, { action: "withdraw", id });
@@ -231,13 +228,11 @@ test("host proposals are private, require admin review and never grant operator 
     name: "My Mac",
     address: "mac.example",
     port: 22,
-    login: "alice",
-    authType: "password",
-    secret: "s3cret",
   };
   await api("unknown", path, undefined, 401);
   for (const patch of [
     { userId: "two" },
+    { login: "root" },
     { sshUser: "root" },
     { address: "-bad" },
     { address: "user@mac" },
@@ -271,43 +266,114 @@ test("host proposals are private, require admin review and never grant operator 
   assert.deepEqual(new Store(dir).hostRequests.list(), []);
 });
 
-test("user-supplied host: approval creates a usable grant, owner configures it, secret never leaks", async (t) => {
-  const { api, store, dir } = await setup(t);
+const pin =
+  "ssh-ed25519 " +
+  Buffer.concat([Buffer.from("0000000b7373682d6564323535313900000020", "hex"), Buffer.alloc(32, 7)]).toString("base64");
+
+test("personal host: approval verifies SSH, owner chat and files use it, edits preserve the grant", async (t) => {
+  const { api, store, dir, calls } = await setup(t);
+  writeFileSync(
+    join(dir, "ssh"),
+    `#!${process.execPath}
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+const pin = args.find(arg => arg.startsWith('UserKnownHostsFile=')).split('=')[1];
+const req = JSON.parse(fs.readFileSync(0, 'utf8'));
+if (fs.readFileSync(pin, 'utf8') !== ${JSON.stringify(`[host.example]:2222 ${pin}\n`)} ||
+    !args.includes('StrictHostKeyChecking=yes') || !args.includes('IdentityAgent=none') ||
+    !args.includes('ClearAllForwardings=yes') || args.at(-1) !== '/usr/local/libexec/pibar-host' ||
+    req.login !== 'alice' || req.uid !== 1701) process.exit(1);
+const key = args.indexOf('-i');
+const credential = key >= 0 ? fs.readFileSync(args[key+1], 'utf8').trim() :
+  require('node:child_process').execFileSync(process.env.SSH_ASKPASS, [], {encoding:'utf8'});
+fs.appendFileSync(${JSON.stringify(join(dir, "ssh-calls"))}, req.action + (key >= 0 ? ':key' : ':password') + '\\n');
+if (!credential.includes('Zm9v') && credential !== "new-'pass") process.exit(2);
+console.log(JSON.stringify({ok:true, answer:'personal worker reply', files:[{name:'note.txt', size:5}]}));`,
+    { mode: 0o700 },
+  );
   const path = "/host-requests";
-  const secret = "-----BEGIN OPENSSH PRIVATE KEY-----\nZm9v\n-----END OPENSSH PRIVATE KEY-----";
-  await api("one", path, {
+  const proposal = {
     action: "submit",
     name: "My host",
     address: "host.example",
     port: 2222,
     login: "alice",
-    authType: "key",
-    secret,
-  });
-  const row = store.hostRequests.list("one")[0]!;
-  const listed = await api<typeof row[]>( "one", path);
-  assert.equal((listed[0] as unknown as Record<string, unknown>)?.secret, undefined);
-  assert.equal(listed[0]?.login, "alice");
-  assert.equal(store.grants.active("one").length, 0);
-  await api("admin", path, { action: "approve", id: row.id });
-  const grant = store.grants.active("one")[0]!;
-  assert.equal(grant.requestId, row.id);
-  assert.equal(grant.files, "none");
-  assert.deepEqual((await api<WorkspaceView>("one", "/workspace")).grants, [
-    { id: grant.id, name: "My host", files: "none" },
-  ]);
-  const keyFile = join(dir, "user-hosts", row.id, "id_ed25519");
-  assert.equal(statSync(keyFile).mode & 0o777, 0o600);
-  assert.equal(readFileSync(keyFile, "utf8").includes("Zm9v"), true);
-  await api("two", path, { action: "configure-files", id: row.id, files: "write" }, 404);
-  await api("one", path, { action: "configure-files", id: row.id, files: "write" });
-  assert.equal(store.grants.active("one")[0]!.files, "write");
-  await api("one", path, { action: "rename", id: row.id, name: "Renamed" });
-  assert.equal(store.grants.active("one")[0]!.name, "Renamed");
-  await api("one", path, { action: "replace-secret", id: row.id, authType: "password", secret: "new-pass" });
-  assert.equal(statSync(join(dir, "user-hosts", row.id, "secret.txt")).mode & 0o777, 0o600);
-  await api("one", path, { action: "withdraw", id: row.id });
+    uid: 1701,
+    hostKey: pin,
+    authType: "password",
+    secret: "bad password",
+  };
+  await api("one", path, { ...proposal, hostKey: "" }, 400);
+  await api("one", path, proposal);
+  const { id } = store.hostRequests.list("one")[0]!;
+  const log = join(dir, "ssh-calls");
+  assert.equal(existsSync(log), false);
+  assert.doesNotMatch(JSON.stringify(await api("admin", "/access")), /bad password|sealed/);
+  assert.doesNotMatch(readFileSync(join(dir, "host-requests.json"), "utf8"), /bad password/);
+  await api("one", path, { action: "approve", id }, 403);
+  await api("admin", path, { action: "approve", id }, 503);
+  assert.equal(store.hostRequests.byId(id)?.status, "pending");
   assert.deepEqual(store.grants.active(), []);
+  const key = "-----BEGIN OPENSSH PRIVATE KEY-----\nZm9v\n-----END OPENSSH PRIVATE KEY-----";
+  await api("one", path, { action: "replace-secret", id, authType: "key", secret: key });
+  await api("admin", path, { action: "approve", id });
+  const grantId = (await api<WorkspaceView>("one", "/workspace")).grants[0]!.id;
+  assert.deepEqual((await api<WorkspaceView>("two", "/workspace")).grants, []);
+  const session = await api<{ id: string }>("one", "/workspace", {
+    action: "create",
+    kind: "session",
+    name: "Session",
+    grantId,
+  });
+  const chat = `/${session.id}`;
+  const { workspace } = await api<RoomView>("one", chat);
+  await api("one", chat + "/send", { audience: workspace!.audience, text: "hello" });
+  assert.match(JSON.stringify(await api("one", chat)), /personal worker reply/);
+  assert.equal(calls.length, 0);
+  await api("two", path, { action: "configure-files", id, files: "write" }, 404);
+  await api("one", path, { action: "configure-files", id, files: "write" });
+  assert.deepEqual(await api("one", "/host-files", { action: "list", grantId }), {
+    files: [{ name: "note.txt", size: 5 }],
+  });
+  await api("one", path, { action: "rename", id, name: "Renamed" });
+  await api("one", path, { action: "replace-secret", id, authType: "password", secret: "new-'pass" });
+  await api("one", path, { action: "test", id });
+  assert.match(readFileSync(log, "utf8"), /answer:key\nfiles:key\ntest:password/);
+  assert.deepEqual((await api<WorkspaceView>("one", "/workspace")).grants, [
+    { id: grantId, name: "Renamed", files: "write" },
+  ]);
+  const restarted = new Store(dir);
+  assert.equal(restarted.hostRequests.secretFor(restarted.hostRequests.byId(id)!), "new-'pass");
+  await api("one", path, { action: "withdraw", id });
+  assert.deepEqual(store.grants.active(), []);
+  assert.doesNotMatch(readFileSync(join(dir, "host-requests.json"), "utf8"), /sealed/);
+  await api("one", "/host-files", { action: "list", grantId }, 403);
+  for (const action of ["decline", "revoke", "delete"]) {
+    await api("one", path, { ...proposal, secret: "new-'pass" });
+    const request = store.hostRequests.list("one").at(-1)!;
+    if (action === "decline") await api("admin", path, { action, id: request.id });
+    if (action === "revoke") {
+      await api("admin", path, { action: "approve", id: request.id });
+      await api("admin", "/delegation", { action: "revoke", id: store.grants.active("one")[0]!.id });
+    }
+    if (action === "delete") store.deleteUser("one");
+    assert.doesNotMatch(readFileSync(join(dir, "host-requests.json"), "utf8"), /sealed/);
+  }
+});
+
+test("startup preserves legacy proposals and discards obsolete plaintext credential records", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pibar-host-upgrade-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const old = { id: "old", userId: "one", address: "host.example", port: 22, name: "Legacy", status: "approved" };
+  writeFileSync(
+    join(dir, "host-requests.json"),
+    JSON.stringify([old, { ...old, id: "unsafe", login: "alice", authType: "password" }]),
+  );
+  writeFileSync(join(dir, "host-secrets.json"), JSON.stringify({ unsafe: "old password" }));
+  const store = new Store(dir);
+  assert.deepEqual(store.hostRequests.byId("old"), old);
+  assert.equal(store.hostRequests.byId("unsafe")?.status, "declined");
+  assert.equal(existsSync(join(dir, "host-secrets.json")), false);
 });
 
 test("personal sessions are not operator rooms; sharing rechecks access, audience, model limits and private records", async (t) => {

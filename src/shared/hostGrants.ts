@@ -62,18 +62,17 @@ export async function hostGrantsPanel(rest: ChatRequest, data: AdminView, refres
   }
   const matches = (userId: string, p: Profile) =>
     (data.hostRequests ?? []).filter(
-      (r) =>
-        r.status === "approved" && r.userId === userId && r.address === p.address && r.port === p.port && (!r.login || r.login === p.login),
+      (r) => r.status === "approved" && r.userId === userId && r.address === p.address && r.port === p.port && !r.login,
     );
 
-  panel.append(
-    h("small", {}, t("Approval allows setup only. It does not grant SSH access. Do not enter credentials.")),
-  );
   for (const grant of grants) {
     const user = data.users.find((u) => u.id === grant.userId);
     const p = profiles.find((p) => p.id === grant.profile && p.fingerprint === grant.fingerprint);
     const current = user && p && (!grant.requestId || matches(user.id, p).some((r) => r.id === grant.requestId));
-    const summary = `${user?.username ?? grant.userId} → ${p ? describe(p) : `${grant.name} · ${grant.profile}`} · ${roles[grant.files]}`;
+    const personal = data.hostRequests?.find(
+      (r) => r.id === grant.requestId && r.login && grant.profile === `user-${r.id}`,
+    );
+    const summary = `${user?.username ?? grant.userId} → ${p ? describe(p) : personal ? `${personal.name} · ${personal.login}@${personal.address}:${personal.port}` : `${grant.name} · ${grant.profile}`} · ${roles[grant.files]}`;
     const revoke = action(
       t("Revoke"),
       async () => {
@@ -90,7 +89,11 @@ export async function hostGrantsPanel(rest: ChatRequest, data: AdminView, refres
         "div",
         { class: "room-row" },
         h("strong", {}, summary),
-        current && p ? test(target(grant.userId, p, grant.requestId)) : h("span", {}, t("Outdated grant")),
+        current && p
+          ? test(target(grant.userId, p, grant.requestId))
+          : personal?.status === "approved"
+            ? h("span", {}, t("Approved"))
+            : h("span", {}, t("Outdated grant")),
         revoke,
       ),
     );

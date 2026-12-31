@@ -92,7 +92,6 @@ function writeJsonAtomic(file: string, data: unknown, mode: number): void {
 }
 
 export class Store {
-  readonly dataDir: string;
   readonly access: AccessStore;
   private listeners = new Set<() => void>();
   onAuthChange(fn: () => void) {
@@ -120,7 +119,6 @@ export class Store {
   private readonly hostsFile: string;
 
   constructor(dataDir: string) {
-    this.dataDir = dataDir;
     mkdirSync(dataDir, { recursive: true });
     this.access = new AccessStore(dataDir);
     this.grants = new HostGrants(dataDir);

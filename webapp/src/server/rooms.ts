@@ -28,7 +28,7 @@ import { vaultRoutes } from "./vault.js";
 import { profileRoutes } from "./workspaceProfile.js";
 import { delegation } from "./delegation.js";
 import { delegatedSsh } from "./delegatedSsh.js";
-import { userHostRuntime } from "./userHosts.js";
+import { userHostRuntime, userProfile } from "./userHosts.js";
 import type { DelegatedRuntime } from "./delegationTypes.js";
 import { isRecord } from "./validation.js";
 
@@ -45,6 +45,7 @@ interface Turn {
 export interface RoomRuntime {
   configured?: boolean;
   delegated?: DelegatedRuntime;
+  userHostPath?: string;
   dev: string;
   answer(turn: Turn, signal: AbortSignal): Promise<string>;
   transcribe?(audio: string, signal: AbortSignal): Promise<string>;
@@ -68,6 +69,7 @@ export function roomRuntime(env: NodeJS.ProcessEnv): RoomRuntime {
     dev,
     configured: !!sdk && isAbsolute(sdk) && !!baseUrl,
     delegated: delegatedSsh(env),
+    userHostPath: env.PATH,
     lookup,
     transcribe: stt
       ? async (audio, signal) => {
@@ -124,7 +126,7 @@ export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRunti
   const running = new Map<string, { job: AbortController; current: () => boolean }>();
   const { workspaces } = store;
   const remote = runtime.delegated ?? delegatedSsh({});
-  const userHosts = userHostRuntime(store.dataDir);
+  const userHosts = userHostRuntime(store.hostRequests, runtime.userHostPath);
   const hosts = delegation(store, remote, requireAdmin, userHosts);
   const enabled = (owner: string, grantId: string) => !!hosts.resolve(owner, grantId);
   function invalidate() {
@@ -168,26 +170,83 @@ export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRunti
     for (const { job, current } of running.values()) if (!current()) job.abort();
     res.json({ id: result.id });
   });
+  const hostChecks = new Map<string, { job: AbortController; current: () => boolean }>();
+  const invalidateHosts = () => {
+    hosts.invalidate();
+    invalidate();
+    for (const { job, current } of hostChecks.values()) if (!current()) job.abort();
+  };
+  store.onAuthChange(invalidateHosts);
+  store.grants.onChange(invalidateHosts);
   router.get("/host-requests", (req, res) => {
-    res.json(store.hostRequests.list(req.authUser!.id));
+    const user = req.authUser!.id;
+    res.json(
+      store.hostRequests.list(user).map((r) => {
+        const grant = store.grants.active(user).find((g) => g.requestId === r.id);
+        const binding = grant && hosts.resolve(user, grant.id);
+        return { ...r, files: r.login ? binding?.g.files : undefined };
+      }),
+    );
   });
-  router.post("/host-requests", (req, res) => {
-    const status = store.hostRequests.change(req.authUser!, req.body);
-    if (status !== 200) return res.sendStatus(status);
-    const body = req.body as Record<string, unknown>;
-    if (body.action === "withdraw") {
-      store.grants.retire((g) => g.requestId === body.id);
-      hosts.invalidate();
-    } else if (body.action === "approve") {
-      // Approval alone makes the host usable: create the requester's grant right away.
-      const row = store.hostRequests.byId(String(body.id));
-      if (row?.status === "approved") store.grants.assignUserHost(row);
-    } else if (body.action === "rename" && typeof body.name === "string") {
-      store.grants.renameByRequest(String(body.id), body.name.trim());
-    } else if (body.action === "configure-files" && ["none", "read", "write"].includes(body.files as string)) {
-      store.grants.setFilesByRequest(String(body.id), body.files as "none" | "read" | "write");
+  router.post("/host-requests", async (req, res) => {
+    const body: unknown = req.body;
+    if (!isRecord(body)) return res.sendStatus(400);
+    const actor = req.authUser!;
+    const row = typeof body.id === "string" ? store.hostRequests.byId(body.id) : undefined;
+    const p = row && userProfile(row);
+    const grant =
+      row &&
+      p &&
+      store.grants
+        .active(row.userId)
+        .find((g) => g.requestId === row.id && g.profile === p.id && g.fingerprint === p.fingerprint);
+    try {
+      if ((body.action === "approve" && p) || body.action === "test") {
+        const approve = body.action === "approve";
+        if (Object.keys(body).length !== 2) return res.sendStatus(400);
+        if (approve && actor.role !== "admin") return res.sendStatus(403);
+        if (!row || !p || (!approve && row.userId !== actor.id)) return res.sendStatus(404);
+        if (approve ? row.status !== "pending" : row.status !== "approved" || !grant) return res.sendStatus(409);
+        if (!store.users.has(row.userId) || (approve && !grant && !store.grants.available(p, row.userId)))
+          return res.sendStatus(409);
+        if (hostChecks.has(row.id)) return res.sendStatus(409);
+        if (hostChecks.size >= 4) return res.sendStatus(429);
+        const job = new AbortController();
+        const current = () =>
+          !job.signal.aborted &&
+          store.userForToken(req.authToken!) === actor &&
+          store.users.has(row.userId) &&
+          store.hostRequests.byId(row.id) === row &&
+          (approve ? actor.role === "admin" : !!hosts.resolve(actor.id, grant?.id));
+        hostChecks.set(row.id, { job, current });
+        try {
+          await userHosts.verify(row, job.signal);
+          if (!current()) return res.sendStatus(409);
+          if (!approve) return res.json({ ok: true });
+          // Until approved, even a persisted grant cannot be resolved. A failed second write can be retried.
+          if (!grant && !store.grants.assign(p, row.userId, "none", row.id)) return res.sendStatus(409);
+        } finally {
+          hostChecks.delete(row.id);
+        }
+      }
+      if (body.action === "configure-files") {
+        const { files } = body;
+        if (Object.keys(body).length !== 3 || (files !== "none" && files !== "read" && files !== "write"))
+          return res.sendStatus(400);
+        if (!grant || row?.userId !== actor.id || !hosts.resolve(actor.id, grant.id)) return res.sendStatus(404);
+        store.grants.configureFiles(grant.id, actor.id, files);
+        return res.json({ ok: true });
+      }
+      const status = store.hostRequests.change(actor, body);
+      if (status !== 200) return res.sendStatus(status);
+      if (body.action === "withdraw" || body.action === "decline") store.grants.retire((g) => g.requestId === body.id);
+      invalidateHosts();
+      res.json({ ok: true });
+    } catch {
+      res
+        .status(503)
+        .json({ error: "Host operation failed. Check the SSH credentials, verified host key, UID and PiBar worker." });
     }
-    res.json({ ok: true });
   });
   router.get("/access", requireAdmin, (_req, res) => {
     res.json({
@@ -381,12 +440,14 @@ export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRunti
       if (job.signal.aborted || store.userForToken(req.authToken!) !== user) return false;
       if (!ws) return access.state.rooms.includes(room);
       const fresh = workspaces.resolve(user.id, room.id, access.state);
+      const currentBinding = fresh && hosts.resolve(fresh.owner, fresh.grantId);
       return (
         !!fresh &&
         fresh.role !== "read" &&
         audience(fresh.room, fresh.grantId) === body.audience &&
         fresh.grantId === ws.grantId &&
-        !!hosts.resolve(fresh.owner, fresh.grantId)
+        !!currentBinding &&
+        currentBinding.request === binding?.request
       );
     };
     running.set(room.id, { job, current });
@@ -465,7 +526,7 @@ export function roomRoutes(store: Store, access: AccessStore, runtime: RoomRunti
         if (personal) turn.instructions = store.profiles.instructions(user.id);
         // Private turns only run on the immutable grant. No operator/service fallback.
         const answer = personal
-          ? await remote.answer(
+          ? await binding!.runtime.answer(
               binding!.profile,
               {
                 roomId: turn.roomId,

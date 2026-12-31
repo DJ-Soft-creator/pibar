@@ -1,293 +1,203 @@
 import { execFile } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { isIP } from "node:net";
+import { createHash } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { DelegatedRuntime, FileAction, FileResult, HostTurn, Profile } from "./delegationTypes.js";
+import type { DelegatedRuntime, FileResult, Profile } from "./delegationTypes.js";
+import type { HostRequests } from "./hostRequests.js";
 import type { HostRequest } from "./roomTypes.js";
 import { isRecord } from "./validation.js";
 
-export function userHostId(requestId: string) {
-  return `user-${requestId}`;
-}
-
 export function validLogin(v: unknown): v is string {
-  return typeof v === "string" && /^[a-z_][a-z0-9_-]{0,31}$/.test(v) && v !== "root";
-}
-
-export function validHostKey(v: unknown): v is string {
   return (
     typeof v === "string" &&
-    /^ssh-ed25519 [A-Za-z0-9+/]{68}(?: [^\r\n\0]*)?$/.test(v.trim()) &&
-    Buffer.from(v.trim().split(" ")[1]!, "base64").length === 32
+    /^[a-z_][a-z0-9_-]{0,31}$/.test(v) &&
+    !/^(root|nobody|daemon|www-data|service|pibar(?:[-_](?:web|webapp|service|provision))?)$/.test(v)
   );
 }
 
-export function validSecret(authType: unknown, secret: unknown): boolean {
-  if (typeof secret !== "string" || !secret || secret.length > 8192) return false;
-  if (authType === "password") return secret.length <= 256 && !/[\r\n\0]/.test(secret);
-  if (authType === "key")
-    return /^-----BEGIN (OPENSSH|RSA|EC|DSA) PRIVATE KEY-----[\s\S]+-----END (OPENSSH|RSA|EC|DSA) PRIVATE KEY-----$/.test(
+const prefix = Buffer.from("0000000b7373682d6564323535313900000020", "hex");
+export function hostPin(v: unknown): string | undefined {
+  if (typeof v !== "string") return;
+  const blob = /^ssh-ed25519 ([A-Za-z0-9+/]{68})(?: [^\r\n\0]*)?$/.exec(v)?.[1];
+  if (blob && Buffer.from(blob, "base64").subarray(0, prefix.length).equals(prefix)) return `ssh-ed25519 ${blob}`;
+}
+
+export function validSecret(type: unknown, secret: unknown): secret is string {
+  if (typeof secret !== "string" || !secret || secret.length > 16384) return false;
+  if (type === "password") return secret.length <= 256 && !/[\r\n\0]/.test(secret);
+  return (
+    type === "key" &&
+    /^-----BEGIN (OPENSSH|RSA|EC) PRIVATE KEY-----\r?\n[A-Za-z0-9+/=\r\n]+\r?\n-----END \1 PRIVATE KEY-----$/.test(
       secret.trim(),
-    );
-  return false;
-}
-
-function fingerprintOf(id: string, name: string, address: string, port: number, login: string, authType: string, uid: number | null, hostKey: string | undefined) {
-  return createHash("sha256").update(JSON.stringify([id, name, address, port, login, authType, uid, hostKey ?? null])).digest("hex");
-}
-
-export function userHostFingerprint(r: HostRequest) {
-  return fingerprintOf(userHostId(r.id), r.name, r.address, r.port, r.login, r.authType, r.uid ?? null, r.hostKey);
-}
-
-interface StoredProfile {
-  name: string;
-  address: string;
-  port: number;
-  login: string;
-  uid: number;
-  authType: "password" | "key";
-  hostKey?: string;
-}
-
-/** Write (or refresh the credential file of) a user-host profile under <dataDir>/user-hosts/<id>/. Mode 0600. */
-export function materializeUserHost(dataDir: string, r: HostRequest, secret: string) {
-  const dir = join(dataDir, "user-hosts", r.id);
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  chmodSync(dir, 0o700);
-  const profile: StoredProfile = {
-    name: r.name,
-    address: r.address,
-    port: r.port,
-    login: r.login,
-    uid: r.uid ?? 0,
-    authType: r.authType,
-    ...(r.hostKey ? { hostKey: r.hostKey } : {}),
-  };
-  writeFileSync(join(dir, "profile.json"), JSON.stringify(profile), { mode: 0o600, flag: "w" });
-  if (r.authType === "key") {
-    writeFileSync(join(dir, "id_ed25519"), secret.endsWith("\n") ? secret : secret + "\n", { mode: 0o600, flag: "w" });
-    rmSync(join(dir, "secret.txt"), { force: true });
-  } else {
-    writeFileSync(join(dir, "secret.txt"), secret, { mode: 0o600, flag: "w" });
-    rmSync(join(dir, "id_ed25519"), { force: true });
-  }
-  if (r.hostKey) writeFileSync(join(dir, "known_hosts"), r.hostKey.trim() + "\n", { mode: 0o600, flag: "w" });
-  else rmSync(join(dir, "known_hosts"), { force: true });
-}
-
-function loadStored(dir: string): { profile: Profile; stored: StoredProfile; dir: string } | null {
-  try {
-    const file = join(dir, "profile.json");
-    const s = lstatSync(file);
-    if (!s.isFile() || s.nlink !== 1 || (s.mode & 0o077) !== 0) return null;
-    const stored = JSON.parse(readFileSync(file, "utf8")) as unknown;
-    if (!isRecord(stored)) return null;
-    const { name, address, port, login, uid, authType, hostKey } = stored as Record<string, unknown>;
-    if (
-      Object.keys(stored).length !== (hostKey === undefined ? 6 : 7) ||
-      typeof name !== "string" ||
-      !name.trim() ||
-      typeof address !== "string" ||
-      (isIP(address) === 0 && !/^[a-z0-9.-]+$/i.test(address)) ||
-      !Number.isInteger(port) ||
-      (port as number) < 1 ||
-      (port as number) > 65535 ||
-      !validLogin(login) ||
-      !Number.isInteger(uid) ||
-      (uid as number) < 0 ||
-      (uid as number) >= 60000 ||
-      (authType !== "password" && authType !== "key") ||
-      (hostKey !== undefined && !validHostKey(hostKey))
     )
-      return null;
-    const id = `user-${dir.split("/").at(-1)}`;
-    return {
-      profile: {
-        id,
-        name: name as string,
-        address: address as string,
-        port: port as number,
-        login: login as string,
-        uid: uid as number,
-        fingerprint: fingerprintOf(id, name as string, address as string, port as number, login as string, authType as "password" | "key", (uid as number) || null, hostKey as string | undefined),
-        provision: false,
-      },
-      stored: stored as unknown as StoredProfile,
-      dir,
-    };
-  } catch {
-    return null;
-  }
+  );
+}
+
+export function userProfile(r: HostRequest): Profile | undefined {
+  const { address, port, login, uid, hostKey } = r;
+  if (!login || uid === undefined || !hostKey) return;
+  return {
+    id: `user-${r.id}`,
+    name: r.name,
+    address,
+    port,
+    login,
+    uid,
+    provision: false,
+    fingerprint: createHash("sha256")
+      .update(JSON.stringify([r.id, r.userId, address, port, login, uid, hostKey]))
+      .digest("hex"),
+    subject: createHash("sha256")
+      .update(hostKey.slice("ssh-ed25519 ".length) + ":" + uid)
+      .digest("hex"),
+  };
 }
 
 function check(ok: unknown): asserts ok {
-  if (!ok) throw Error("User host unavailable");
+  if (!ok) throw Error("Personal host unavailable");
 }
 
-function sshRun(args: string[], input: string, env: NodeJS.ProcessEnv, timeout = 60000): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const child = execFile(
-      "ssh",
-      args,
-      { env, timeout, maxBuffer: 16 * 1024 * 1024, killSignal: "SIGKILL" },
-      (err, stdout) => (err ? reject(Error("User host SSH failed")) : resolve(stdout)),
-    );
-    child.stdin?.on("error", () => child.kill("SIGKILL")).end(input);
-  });
-}
-
-/**
- * Runtime for hosts whose login and credential were supplied by the requesting user.
- * The admin only approves; the server keeps the secret (0600) and uses it via SSH.
- * Pi turns/files go to the same forced-command host worker as delegated logins
- * (uid is probed once with `id -u` when not supplied, then cached in profile.json).
- */
-export function userHostRuntime(dataDir: string): DelegatedRuntime {
-  const root = join(dataDir, "user-hosts");
-  const all = () => {
+export function userHostRuntime(requests: HostRequests, path = process.env.PATH ?? "/usr/bin:/bin") {
+  async function run(r: HostRequest, signal: AbortSignal, action: "test" | "answer" | "files", payload = {}) {
+    const p = userProfile(r);
+    check(p && r.authType && !signal.aborted);
+    const secret = requests.secretFor(r);
+    check(secret);
+    const dir = mkdtempSync("/tmp/pibar-ssh-");
     try {
-      if (!existsSync(root) || !lstatSync(root).isDirectory()) return [];
-      return readdirSync(root).flatMap((name) => {
-        const loaded = loadStored(join(root, name));
-        return loaded ? [loaded] : [];
+      const target = p.port === 22 ? p.address : `[${p.address}]:${p.port}`;
+      writeFileSync(join(dir, "known_hosts"), `${target} ${r.hostKey}\n`, { mode: 0o600 });
+      const key = r.authType === "key";
+      const credential = join(dir, "credential");
+      writeFileSync(credential, key ? secret.trim().replace(/\r\n/g, "\n") + "\n" : secret, { mode: 0o600 });
+      const env: NodeJS.ProcessEnv = { PATH: path };
+      if (!key) {
+        const script = join(dir, "askpass");
+        writeFileSync(script, '#!/bin/sh\nexec /bin/cat "${0%/*}/credential"\n', { mode: 0o700 });
+        Object.assign(env, { SSH_ASKPASS: script, SSH_ASKPASS_REQUIRE: "force", DISPLAY: ":0" });
+      }
+      const args = [
+        "-F",
+        "/dev/null",
+        "-T",
+        "-S",
+        "none",
+        "-a",
+        "-x",
+        ...[
+          `BatchMode=${key ? "yes" : "no"}`,
+          "ControlMaster=no",
+          "IdentityAgent=none",
+          "IdentitiesOnly=yes",
+          "IdentityFile=none",
+          "CertificateFile=none",
+          `PreferredAuthentications=${key ? "publickey" : "password"}`,
+          `PubkeyAuthentication=${key ? "yes" : "no"}`,
+          `PasswordAuthentication=${key ? "no" : "yes"}`,
+          "KbdInteractiveAuthentication=no",
+          "NumberOfPasswordPrompts=1",
+          "ClearAllForwardings=yes",
+          "StrictHostKeyChecking=yes",
+          "GlobalKnownHostsFile=/dev/null",
+          `UserKnownHostsFile=${dir}/known_hosts`,
+          "HostKeyAlgorithms=ssh-ed25519",
+          "UpdateHostKeys=no",
+          "CheckHostIP=no",
+          "ConnectTimeout=10",
+        ].flatMap((o) => ["-o", o]),
+        ...(key ? ["-i", credential] : []),
+        "-p",
+        String(p.port),
+        "-l",
+        p.login,
+        "--",
+        p.address,
+        "/usr/local/libexec/pibar-host",
+      ];
+      const input = JSON.stringify({ login: p.login, uid: p.uid, action, ...payload });
+      const out = await new Promise<string>((resolve, reject) => {
+        const fail = () => reject(Error("Personal host SSH failed"));
+        const child = execFile(
+          "ssh",
+          args,
+          {
+            env,
+            signal,
+            timeout: action === "answer" ? 120000 : 15000,
+            maxBuffer: 4 * 1024 ** 2,
+            killSignal: "SIGKILL",
+          },
+          (err, stdout) => (err ? fail() : resolve(stdout)),
+        );
+        child.stdin
+          ?.on("error", () => {
+            child.kill("SIGKILL");
+            fail();
+          })
+          .end(input);
       });
-    } catch {
-      return [];
-    }
-  };
-  async function baseArgs(
-    loaded: { profile: Profile; stored: StoredProfile; dir: string },
-    signal: AbortSignal,
-    command?: string,
-  ) {
-    check(!signal.aborted);
-    const { profile, stored, dir } = loaded;
-    const common = [
-      "-F",
-      "/dev/null",
-      "-T",
-      "-S",
-      "none",
-      "-a",
-      "-x",
-      ...[
-        "BatchMode=no",
-        "ControlMaster=no",
-        "IdentityAgent=none",
-        "IdentitiesOnly=yes",
-        "IdentityFile=none",
-        "CertificateFile=none",
-        "PreferredAuthentications=publickey,password",
-        "ClearAllForwardings=yes",
-        "StrictHostKeyChecking=" + (stored.hostKey ? "yes" : "accept-new"),
-        "GlobalKnownHostsFile=/dev/null",
-        ...(stored.hostKey ? [`UserKnownHostsFile=${dir}/known_hosts`] : []),
-        "HostKeyAlgorithms=ssh-ed25519",
-        "UpdateHostKeys=no",
-        "CheckHostIP=no",
-        "ConnectTimeout=10",
-      ].flatMap((o) => ["-o", o]),
-      "-p",
-      String(profile.port),
-      "-l",
-      profile.login,
-    ];
-    let env: NodeJS.ProcessEnv = { PATH: process.env.PATH ?? "/usr/bin:/bin" };
-    let cleanup: () => void = () => {};
-    if (stored.authType === "key") {
-      common.push("-i", join(dir, "id_ed25519"), "-o", "PreferredAuthentications=publickey");
-    } else {
-      const secret = readFileSync(join(dir, "secret.txt"), "utf8");
-      const tmp = mkdtempSync(join(dataDir, ".askpass-"));
-      const script = join(tmp, "askpass.sh");
-      writeFileSync(script, `#!/bin/sh\nprintf '%s' '${secret.replace(/'/g, "'\\''")}'\n`, { mode: 0o700 });
-      env = { ...env, DISPLAY: ":0", SSH_ASKPASS: script, SSH_ASKPASS_REQUIRE: "force" };
-      cleanup = () => rmSync(tmp, { recursive: true, force: true });
-    }
-    return { args: [...common, profile.address, ...(command ? [command] : [])], env, cleanup };
-  }
-  async function run(
-    p: Profile,
-    signal: AbortSignal,
-    action: "test" | "answer" | "files",
-    payload: Record<string, unknown> = {},
-  ) {
-    const loaded = all().find((x) => x.profile.id === p.id && x.profile.fingerprint === p.fingerprint);
-    check(loaded);
-    const { stored } = loaded!;
-    const { args, env, cleanup } = await baseArgs(loaded!, signal, "/usr/local/libexec/pibar-host");
-    try {
-      if (stored.uid === 0) throw Error("User host UID unknown – run a connection test first");
-      const input = JSON.stringify({ login: stored.login, uid: stored.uid, action, ...payload });
-      const out = await sshRun(args, input, env, action === "answer" ? 300000 : 60000);
-      const result = JSON.parse(out) as Record<string, unknown>;
-      check(result && typeof result === "object" && !Array.isArray(result));
+      check(!signal.aborted);
+      const result: unknown = JSON.parse(out);
+      check(isRecord(result));
       return result;
     } finally {
-      cleanup();
+      rmSync(dir, { recursive: true, force: true });
     }
   }
+  function resolve(p: Profile) {
+    const r = requests.byId(p.id.slice(5));
+    check(r?.status === "approved" && userProfile(r)?.fingerprint === p.fingerprint);
+    return r;
+  }
+  async function verify(r: HostRequest, signal: AbortSignal) {
+    check((await run(r, signal, "test")).ok === true);
+  }
   return {
-    profiles: () => all().map((x) => x.profile),
-    async test(p, signal) {
-      const loaded = all().find((x) => x.profile.id === p.id && x.profile.fingerprint === p.fingerprint);
-      check(loaded);
-      if (loaded!.stored.uid !== 0) {
-        check((await run(p, signal, "test")).ok === true);
-        return;
-      }
-      // First contact: probe the UID with a plain command, cache it, then verify via the worker.
-      const { args, env, cleanup } = await baseArgs(loaded!, signal, "id -u");
-      try {
-        const out = await sshRun(args, "", env);
-        const uid = Number(out.trim());
-        check(Number.isInteger(uid) && uid >= 501 && uid < 60000);
-        const file = join(loaded!.dir, "profile.json");
-        const stored = { ...loaded!.stored, uid };
-        writeFileSync(file, JSON.stringify(stored), { mode: 0o600, flag: "w" });
-        loaded!.stored.uid = uid;
-        loaded!.profile = {
-          ...loaded!.profile,
-          uid,
-          fingerprint: fingerprintOf(
-            loaded!.profile.id,
-            stored.name,
-            stored.address,
-            stored.port,
-            stored.login,
-            stored.authType,
-            uid,
-            stored.hostKey,
-          ),
-        };
-        check((await run(loaded!.profile, signal, "test")).ok === true);
-      } finally {
-        cleanup();
-      }
-    },
+    verify,
+    profiles: () => [], // User profiles resolve only through their owner request, never via administrative assignment.
+    test: (p, signal) => verify(resolve(p), signal),
     async provision() {
-      throw Error("User-supplied hosts do not provision accounts");
+      throw Error("Personal host provisioning is disabled");
     },
     async answer(p, turn, signal) {
-      const { answer } = await run(p, signal, "answer", { turn });
+      const { answer } = await run(resolve(p), signal, "answer", { turn });
       check(typeof answer === "string" && answer.trim() && answer.length <= 64000);
       return answer;
     },
-    async files(p, action, signal, grantId): Promise<FileResult> {
-      check(/^[a-f0-9-]{36}$/.test(grantId));
-      const result = await run(p, signal, "files", { file: action, grantId });
-      if (action.action === "list") {
-        check(Array.isArray(result.files));
-        return { files: result.files as FileResult["files"] };
+    async files(p, file, signal, grantId): Promise<FileResult> {
+      const { files, data, ok } = await run(resolve(p), signal, "files", { file, grantId });
+      if (file.action === "list") {
+        check(Array.isArray(files) && files.length <= 256);
+        return {
+          files: files.map((item: unknown) => {
+            check(isRecord(item));
+            const { name, size } = item;
+            check(
+              typeof name === "string" &&
+                name.length > 0 &&
+                name.length <= 150 &&
+                !/[\p{C}<>:"/\\|?*]/u.test(name) &&
+                !name.startsWith(".") &&
+                typeof size === "number" &&
+                Number.isSafeInteger(size) &&
+                size >= 0 &&
+                size <= 2097152,
+            );
+            return { name, size };
+          }),
+        };
       }
-      if (action.action === "download") {
-        check(typeof result.data === "string");
-        return { data: result.data };
+      if (file.action === "download") {
+        check(
+          typeof data === "string" &&
+            data.length <= 2796204 &&
+            Buffer.from(data, "base64").toString("base64") === data &&
+            Buffer.byteLength(data, "base64") <= 2097152,
+        );
+        return { data };
       }
-      check(result.ok === true);
-      return { ok: true };
+      check(ok === true);
+      return { ok };
     },
-  };
+  } satisfies DelegatedRuntime & { verify(r: HostRequest, signal: AbortSignal): Promise<void> };
 }

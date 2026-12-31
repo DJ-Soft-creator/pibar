@@ -3,10 +3,10 @@ import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "nod
 import { join } from "node:path";
 import express from "express";
 import type { DelegatedRuntime, Grant, GrantView, Profile, FileAction } from "./delegationTypes.js";
-import type { Store } from "./store.js";
 import type { HostRequest } from "./roomTypes.js";
+import type { Store } from "./store.js";
 import { isRecord } from "./validation.js";
-import { userHostFingerprint, userHostId } from "./userHosts.js";
+import { userProfile } from "./userHosts.js";
 
 // A profile is a dedicated OS identity, not a reusable operator connection.
 // Keep the owner lock after revocation: reassignment could expose an old home.
@@ -82,32 +82,9 @@ export class HostGrants {
     ]);
     return true;
   }
-  /** Grant for a user-supplied host whose request the admin approved. The secret stays in host-secrets.json. */
-  assignUserHost(r: HostRequest) {
-    if (r.status !== "approved" || this.rows.some((g) => g.requestId === r.id && !g.retired)) return false;
-    this.save([
-      ...this.rows,
-      {
-        id: randomUUID(),
-        profile: userHostId(r.id),
-        subject: JSON.stringify([r.address, r.port, r.login]),
-        fingerprint: userHostFingerprint(r),
-        userId: r.userId,
-        name: r.name,
-        files: "none",
-        requestId: r.id,
-      },
-    ]);
-    return true;
-  }
-  renameByRequest(requestId: string, name: string) {
-    if (!this.active().some((g) => g.requestId === requestId)) return false;
-    this.save(this.rows.map((g) => (g.requestId === requestId ? { ...g, name } : g)));
-    return true;
-  }
-  setFilesByRequest(requestId: string, files: GrantView["files"]) {
-    if (!this.active().some((g) => g.requestId === requestId)) return false;
-    this.save(this.rows.map((g) => (g.requestId === requestId ? { ...g, files } : g)));
+  configureFiles(id: string, userId: string, files: GrantView["files"]) {
+    if (!this.active(userId).some((g) => g.id === id)) return false;
+    this.save(this.rows.map((g) => (g.id === id ? { ...g, files } : g)));
     return true;
   }
 }
@@ -141,7 +118,6 @@ export function delegation(
 ) {
   const router = express.Router(),
     grants = store.grants;
-  const allProfiles = () => [...runtime.profiles(), ...(userHosts?.profiles() ?? [])];
   function approved(p: Profile, userId: string, requestId?: string) {
     return (
       store.users.has(userId) &&
@@ -150,27 +126,33 @@ export function delegation(
           .list(userId)
           .some(
             (r) =>
-              r.status === "approved" &&
-              r.address === p.address &&
-              r.port === p.port &&
-              r.id === requestId &&
-              (!r.login || r.login === p.login),
+              r.status === "approved" && r.address === p.address && r.port === p.port && r.id === requestId && !r.login,
           ))
     );
   }
   function bindings(userId: string) {
     const mine = grants.active(userId);
-    const profiles = mine.length ? allProfiles() : [];
-    return mine.flatMap((g) => {
+    const profiles = mine.length ? runtime.profiles() : [];
+    return mine.flatMap<{ g: Binding; profile: Profile; runtime: DelegatedRuntime; request?: HostRequest }>((g) => {
+      const request = g.requestId ? store.hostRequests.byId(g.requestId) : undefined;
+      if (request?.login && userHosts) {
+        const profile = userProfile(request);
+        return request.userId === userId &&
+          request.status === "approved" &&
+          profile?.id === g.profile &&
+          profile.fingerprint === g.fingerprint
+          ? [{ g, profile, runtime: userHosts, request }]
+          : [];
+      }
       const profile = profiles.find((p) => p.id === g.profile && p.fingerprint === g.fingerprint);
-      return profile && approved(profile, userId, g.requestId) ? [{ g, profile }] : [];
+      return profile && approved(profile, userId, g.requestId) ? [{ g, profile, runtime, request: undefined }] : [];
     });
   }
   function resolve(userId: string, id?: string) {
     return id ? bindings(userId).find((x) => x.g.id === id) : undefined;
   }
   function view(userId: string): GrantView[] {
-    return bindings(userId).map(({ g: { id, name, files } }) => ({ id, name, files }));
+    return bindings(userId).map(({ g: { id, name, files }, request }) => ({ id, name: request?.name ?? name, files }));
   }
   const plans = new Map<string, { key: string; confirmation: string; until: number }>();
   const jobs = new Map<AbortController, () => boolean>();
@@ -182,7 +164,7 @@ export function delegation(
   const busy = new Set<string>();
   router.get("/delegation", requireAdmin, (_req, res) => {
     res.json({
-      profiles: allProfiles().map(({ subject, ...profile }) => profile),
+      profiles: runtime.profiles().map(({ subject, ...profile }) => profile),
       grants: grants.active().map(({ subject, ...g }) => g),
     });
   });
@@ -191,7 +173,10 @@ export function delegation(
     if (!isRecord(b)) return res.sendStatus(400);
     const { action, userId, profile, fingerprint, requestId, files } = b;
     if (action === "revoke" && typeof b.id === "string" && Object.keys(b).length === 2) {
-      if (!grants.retire((g) => g.id === b.id)) return res.sendStatus(404);
+      const grant = grants.active().find((g) => g.id === b.id);
+      if (!grant) return res.sendStatus(404);
+      if (grant.requestId && grant.profile === `user-${grant.requestId}`) store.hostRequests.revoke(grant.requestId);
+      grants.retire((g) => g.id === b.id);
       return res.json({ ok: true });
     }
     if (
@@ -211,7 +196,7 @@ export function delegation(
       )
     )
       return res.sendStatus(400);
-    const p = allProfiles().find((q) => q.id === profile && q.fingerprint === fingerprint);
+    const p = runtime.profiles().find((q) => q.id === profile && q.fingerprint === fingerprint);
     if (!p || !approved(p, userId, requestId)) return res.sendStatus(403);
     if (action === "assign" && !fileRole(files)) return res.sendStatus(400);
     if (action !== "test" && !grants.available(p, userId)) return res.sendStatus(409);
@@ -232,7 +217,7 @@ export function delegation(
       store.userForToken(token) === actor &&
       actor.role === "admin" &&
       approved(p, userId, requestId) &&
-      allProfiles().some((q) => q.id === p.id && q.fingerprint === p.fingerprint);
+      runtime.profiles().some((q) => q.id === p.id && q.fingerprint === p.fingerprint);
     jobs.set(job, current);
     busy.add(p.id);
     try {
@@ -247,7 +232,7 @@ export function delegation(
         }
       } else {
         // Assignment never trusts an earlier browser test, nor a submitted address.
-        await (userHosts && p.id.startsWith("user-") ? userHosts : runtime).test(p, job.signal);
+        await runtime.test(p, job.signal);
         if (!current()) return res.sendStatus(409);
         if (action === "assign" && fileRole(files) && !grants.assign(p, userId, files, requestId))
           return res.sendStatus(409);
@@ -272,10 +257,19 @@ export function delegation(
     if (binding.g.files !== "write" && (f.action === "upload" || f.action === "delete")) return res.sendStatus(403);
     if (jobs.size >= 8) return res.sendStatus(429);
     const job = new AbortController();
-    const current = () => !job.signal.aborted && store.userForToken(req.authToken!) === user && !!resolve(user.id, id);
+    const current = () => {
+      const fresh = resolve(user.id, id);
+      return (
+        !job.signal.aborted &&
+        store.userForToken(req.authToken!) === user &&
+        !!fresh &&
+        fresh.request === binding.request &&
+        fresh.g.files === binding.g.files
+      );
+    };
     jobs.set(job, current);
     try {
-      const result = await runtime.files(binding.profile, f, job.signal, id);
+      const result = await binding.runtime.files(binding.profile, f, job.signal, id);
       if (!current()) return res.sendStatus(403);
       return res.json(result);
     } catch {
