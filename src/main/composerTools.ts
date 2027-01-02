@@ -58,6 +58,15 @@ export function currentAttachments(): Attachment[] {
   return attachments;
 }
 
+/** Put images taken back from a queue (edit) back into the composer as chips */
+export function addImageAttachments(images: { data: string; mimeType: string }[]): void {
+  for (const img of images) {
+    const ext = img.mimeType.split("/")[1]?.replace(/[^a-z0-9]/gi, "") || "png";
+    attachments.push({ name: `image.${ext}`, kind: "image", mimeType: img.mimeType, data: img.data });
+  }
+  renderChips();
+}
+
 // ---------- Reading files ----------
 
 export async function addFiles(files: FileList | File[]) {

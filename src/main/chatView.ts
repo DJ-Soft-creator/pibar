@@ -6,7 +6,14 @@ import type { AnswerMode, ChatMode, Theme } from "../shared/api";
 import { VIEWS } from "../shared/chatViews";
 import { $, h, errMsg, toast, wireCardToggle, wireImageZoom } from "../shared/dom";
 import { cleanTitle, shortPath, stripAnswerStyle, thinkingLabel, withContext, withFiles } from "../shared/format";
-import { hasAttachments, renderDock, swapAttachments, takeAttachments, wireComposerTools } from "./composerTools";
+import {
+  addImageAttachments,
+  hasAttachments,
+  renderDock,
+  swapAttachments,
+  takeAttachments,
+  wireComposerTools,
+} from "./composerTools";
 import { Msg, t } from "../shared/i18n";
 import { CONTEXT_SECTIONS, type ContextMode } from "../shared/contextMode";
 import { matchPreset } from "../shared/presets";
@@ -618,8 +625,13 @@ function renderQueue(tab: SessionTab | null) {
             : t("waits · {n}", { n: place }),
       ),
       h("span", { class: "queue-text" }, shown.replace(/\s+/g, " ")),
+      ...(item.images.length ? [h("span", { class: "queue-img" }, `🖼 ${item.images.length}`)] : []),
       act(t("Back into the input"), icon("edit", 13), () => {
-        if (removeQueued(item.id)) fillInput(shown);
+        const taken = removeQueued(item.id);
+        if (taken) {
+          fillInput(shown);
+          addImageAttachments(taken.images);
+        }
       }),
       act(t("Remove"), "×", () => void removeQueued(item.id)),
     );
@@ -628,12 +640,14 @@ function renderQueue(tab: SessionTab | null) {
     ...waiting.map(queued),
     ...items.map((it) => {
       const shown = stripPlanMode(stripAnswerStyle(it.text));
+      const imgCount = tab.queuedImagesFor(it.text).length;
       const other: QueueWhen = it.when === "steer" ? "followUp" : "steer";
       return h(
         "div",
         { class: "queue-item", title: shown },
         h("span", { class: `queue-when ${it.when}` }, it.when === "steer" ? t("in between") : t("after")),
         h("span", { class: "queue-text" }, shown.replace(/\s+/g, " ")),
+        ...(imgCount ? [h("span", { class: "queue-img" }, `🖼 ${imgCount}`)] : []),
         act(
           it.when === "steer" ? t("Only after Pi is done") : t("In between: before Pi's next step"),
           it.when === "steer" ? "⇣" : "⇡",
@@ -641,10 +655,12 @@ function renderQueue(tab: SessionTab | null) {
           () => edit((list) => list.map((x) => (same(x, it) ? { ...x, when: other } : x))),
         ),
         act(t("Back into the input"), icon("edit", 13), () => {
+          const imgs = tab.queuedImagesFor(it.text);
           void edit((list) => list.filter((x) => !same(x, it)));
           // a draft already in the input is parked and comes back after the edited message is sent
           if (elInput.value.trim() && parkedDraft === null) parkedDraft = elInput.value;
           fillInput(shown);
+          addImageAttachments(imgs);
         }),
         act(t("Remove"), "×", () => edit((list) => list.filter((x) => !same(x, it)))),
       );
