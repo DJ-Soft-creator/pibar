@@ -12,9 +12,11 @@ License
 
 ## Screenshots
 
-![Main window: sessions in coloured groups, chat, file tree with editor](docs/screenshots/main-window.jpg)
+![Main window: sessions in coloured groups, chat and file tree](docs/screenshots/main-window.jpg)
 
 ![Quick bar: opens anywhere with a double tap](docs/screenshots/quick-bar.jpg)
+
+![Webapp: the session list on the phone](docs/screenshots/webapp.jpg)
 
 ## Features
 
