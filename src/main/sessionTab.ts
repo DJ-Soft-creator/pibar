@@ -1086,8 +1086,7 @@ export class SessionTab {
     const exact = cached.get(text);
     if (exact) return [...exact];
     const plain = stripAnswerStyle(stripPlanMode(text));
-    for (const [key, imgs] of cached)
-      if (stripAnswerStyle(stripPlanMode(key)) === plain) return [...imgs];
+    for (const [key, imgs] of cached) if (stripAnswerStyle(stripPlanMode(key)) === plain) return [...imgs];
     return [];
   }
 
